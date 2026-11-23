@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-archive = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'tools/source-audit-2026-11-12/tfda.zip'
+archive = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'data-source/tfda.zip'
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 if digest != '755d2f0e4a7c1fe80ac0636863117e376773c9342cfd68e7b05e67d81e3c6064':
     raise ValueError('TFDA archive differs from the audited snapshot; review before changing the version')

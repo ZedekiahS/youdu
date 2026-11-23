@@ -1,7 +1,7 @@
 """Build a searchable SR Legacy library; retain the original CSV rows in lazy shards."""
 import csv,hashlib,io,json,pathlib,zipfile,collections
 root=pathlib.Path(__file__).resolve().parents[1]
-archive=root.parent/'data-source/usda-sr-legacy-2018.zip'
+archive=root/'data-source/usda-sr-legacy-2018.zip'
 digest=hashlib.sha256(archive.read_bytes()).hexdigest()
 assert digest=='b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0'
 z=zipfile.ZipFile(archive)

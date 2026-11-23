@@ -1,9 +1,9 @@
 """Rebuild the small verified catalog from the official, hash-pinned USDA archive.
-python scripts/build-food-catalog.py --archive ../data-source/usda-sr-legacy-2018.zip
+python scripts/build-food-catalog.py
 """
 import argparse,csv,io,json,zipfile,hashlib,pathlib
 root=pathlib.Path(__file__).resolve().parents[1]
-parser=argparse.ArgumentParser();parser.add_argument('--archive',default='../data-source/usda-sr-legacy-2018.zip');args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--archive',default=root/'data-source/usda-sr-legacy-2018.zip');args=parser.parse_args()
 archive=pathlib.Path(args.archive)
 sha=hashlib.sha256(archive.read_bytes()).hexdigest()
 assert sha=='b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0','Unexpected archive; review before updating'

@@ -11,7 +11,8 @@
 Windows PowerShell（已有 Node.js）：
 
 ```powershell
-Set-Location 'C:\Users\15827\Desktop\AI创业\work\prototypes\nourish-prototype\app'
+git clone https://github.com/ZedekiahS/youdu.git
+Set-Location youdu
 npm ci
 npm run dev:lan
 ```
@@ -51,23 +52,23 @@ node scripts/verify-motion.mjs
 `public/data/food-evidence.json` 保留原有 80 条的证据；完整库的来源、固定源包 SHA256、字段定义和分片校验在 `public/data/sr-legacy/manifest.json`。以官方固定包重建：
 
 ```powershell
-python scripts/build-food-catalog.py --archive '..\data-source\usda-sr-legacy-2018.zip'
+python scripts/build-food-catalog.py
 python scripts/build-full-food-library.py
 python scripts/build-food-names.py
 ```
 
-完整库脚本校验固定源包、食品编号和营养单位，并核对原有 80 条数值没有变化。中文名称脚本使用 `scripts/food-name-terms.tsv`，输出 `names-zh.json`，记录原文、术语、疑点、译名版本及索引/术语表校验值；没有外部翻译服务。源包下载地址在 manifest 中；源包位于仓库外，不随源码上传。24 个自编菜谱使用已有可核对原料，区分生重与熟重；营养按原料加总，未实测烹调损耗、残油或成品含水变化，不是外部标准菜肴或专业食谱。
+完整库脚本校验固定源包、食品编号和营养单位，并核对原有 80 条数值没有变化。中文名称脚本使用 `scripts/food-name-terms.tsv`，输出 `names-zh.json`，记录原文、术语、疑点、译名版本及索引/术语表校验值；没有外部翻译服务。源包下载地址在 manifest 中；仓库的 `data-source/` 保存了相同版本的原始 ZIP。24 个自编菜谱使用已有可核对原料，区分生重与熟重；营养按原料加总，未实测烹调损耗、残油或成品含水变化，不是外部标准菜肴或专业食谱。
 
 食药署补充库保留六项营养的 13,278 个位置，其中 916 个缺失值保持 null；不使用原始资料中无效的零克份量，不猜生熟。采用政府资料开放授权条款第 1 版，机构署名与许可见来源页和每条详情。数据及原始行摘录在 `public/data/tfda/`，约 8.7 MB，按分片加载。OpenCC 的固定字符表只生成简体检索提示，不修改官方中文名或营养值，没有新增运行时依赖。
 
 从本机已审核源包重建：
 
 ```powershell
-python scripts/build-tfda-food-library.py tools/source-audit-2026-11-12/tfda.zip
+python scripts/build-tfda-food-library.py
 python scripts/build-tfda-english.py
 ```
 
-也可传入其他位置的同一源包。下载地址、SHA256、字段定义和分片校验在 `public/data/tfda/manifest.json`。官方接口是动态文件；若下载包已更新，脚本会拒绝，必须重新审核并更换来源版本，不能绕过校验。原始 ZIP 留在本机未纳入 Git，分发文件保留所接入六项的原始行及行号。
+也可传入其他位置的同一源包。下载地址、SHA256、字段定义和分片校验在 `public/data/tfda/manifest.json`。官方接口是动态文件；若下载包已更新，脚本会拒绝，必须重新审核并更换来源版本，不能绕过校验。已审核的原始 ZIP 随仓库保存在 `data-source/tfda.zip`，分发文件保留所接入六项的原始行及行号。
 
 英文名称：食药署 1,772 条保留来源英文，441 条缺失英文另附项目补译；`names-en.json` 独立记录原文、限定条件、疑点和译名版本，不覆盖来源或营养值。译名支持英文检索，在食品详情的“数据来源与译名说明”内查看。所有项目译文仍是未经过专业审校的草稿；859 条有具体待核对说明，其中 38 条保留尚不能可靠翻译的限定词。覆盖完整不代表翻译已全部核准；本轮不提供全应用英文界面。构建使用 `scripts/tfda-english-supplements.tsv` 和 `scripts/tfda-english-qualifiers.tsv`，不调用翻译服务。2026-11-13 对上一版 93 条未解析限定词逐条复核，55 条补齐对应，38 条保留原文及原因；见 `qa/library/qualifier-review-2026-11-13.md`。
 

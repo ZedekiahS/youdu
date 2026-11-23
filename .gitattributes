@@ -7,3 +7,7 @@ public/licenses/opencc-Apache-2.0.txt -text whitespace=cr-at-eol
 # Preserve upstream license whitespace instead of altering the pinned source.
 scripts/vendor/opencc/LICENSE whitespace=cr-at-eol,-blank-at-eof
 public/licenses/opencc-Apache-2.0.txt whitespace=cr-at-eol,-blank-at-eof
+
+public/data/sr-legacy/*.json text eol=crlf
+scripts/food-name-terms.tsv text eol=lf
+data-source/*.zip binary
