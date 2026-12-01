@@ -11,6 +11,10 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     allowedHosts: ["terminal.local"],
+    watch: {
+      // Browsers can exclusively lock both partial downloads and the final backup on Windows.
+      ignored: [/\.backup(?: \(\d+\))?\.json$/i, /\.(?:crdownload|part)$/i],
+    },
     warmup: {
       clientFiles: ["./src/main.jsx"],
     },
