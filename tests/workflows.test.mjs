@@ -1,7 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {trainingFor,planTraining,proposeAdjustment,applyAdjustment,restoreAdjustment,beginTraining,finishTraining,remainingServings,portionItems} from '../src/workflows.js';
+import {trainingFor,planTraining,proposeAdjustment,applyAdjustment,restoreAdjustment,beginTraining,finishTraining,remainingServings,portionItems,parseTrainingCommand,adjustmentStatus} from '../src/workflows.js';
+import {localDate} from '../src/day-clock.js';
 const fresh=()=>({settings:{ai:true,autoAdjust:true},profile:{constraints:''},plans:[{id:'p',templateId:'home-basic',minutes:20,title:'示例训练'}],changes:[],workouts:[],activeWorkout:null,meals:[],batches:[]});
+
+test('only explicit training requests select an exact supported duration or pause',()=>{
+  const s=fresh();
+  for(const [text,minutes] of [['今天只有10分钟训练',10],['今天想练２０分钟',20],['今天想练三十分钟',30]]){
+    const command=parseTrainingCommand(text);assert.deepEqual(command,{minutes});
+    const change=proposeAdjustment(s,{id:text,planId:'p',...command});
+    assert.equal(change.after.minutes,minutes);assert.equal(s.plans[0].minutes,minutes===30?20:minutes);
+  }
+  assert.ok(parseTrainingCommand('今天不舒服，暂停调整').pauseReason);
+  for(const text of ['训练改为15分钟','今天想练130分钟','今天想练20分钟吗','今天想练20分钟？','不想训练','不要改成10分钟','取消暂停调整','今天比较忙','为什么要训练30分钟','训练记录'])assert.equal(parseTrainingCommand(text),null,text);
+});
+
+test('confirming a suggestion from a previous local day never changes that plan',()=>{
+  const s=fresh(),plan=s.plans[0];plan.date='2020-03-01';
+  const change=proposeAdjustment(s,{id:'old',planId:plan.id,date:plan.date,minutes:30});
+  const before=structuredClone(plan);assert.equal(change.status,'pending');
+  assert.equal(adjustmentStatus(change,plan.date),'pending');
+  assert.equal(adjustmentStatus(change,'2020-03-02'),'expired');
+  assert.equal(applyAdjustment(s,change.id),false);assert.equal(change.status,'expired');assert.deepEqual(plan,before);
+  const current=localDate();plan.date=current;
+  const freshChange=proposeAdjustment(s,{id:'current',planId:plan.id,date:current,minutes:30});
+  assert.equal(applyAdjustment(s,freshChange.id),true);assert.equal(plan.minutes,30);
+});
 
 test('discomfort pause persists across subsequent requests until explicitly released',()=>{
   const s=fresh();proposeAdjustment(s,{id:'pause',planId:'p',minutes:10,pauseReason:'暂停演示'});

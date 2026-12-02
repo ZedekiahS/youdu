@@ -4,6 +4,18 @@ export const recordKinds={indicators:'报告指标',pendingMeals:'待核对饮�
 export function invalidateMeals(state,...dates){state.completeness||={};for(const date of dates)if(date&&state.completeness[date]==='complete')state.completeness[date]='review'}
 export function addMeal(state,meal,ownerId=state.profileId){const target=ownerId===state.profileId?state:state.otherProfiles?.[ownerId];if(!target)throw Error('档案已不存在');if(target.meals.some(m=>m.id===meal.id))return false;checkPlacement(state,'meals',meal,undefined,target);target.meals.push(meal);invalidateMeals(target,meal.date);delete state.recordContext;return true}
 const copyRecord=r=>{const copy=structuredClone(r);delete copy.corrections;return copy};
+const hasOtherExecution=(state,planId,excludeId)=>state.activeWorkout?.planId===planId||state.workouts.some(w=>w.id!==excludeId&&w.planId===planId);
+export function workoutRestoreConflict(state,entry){
+ const {kind,record}=entry;if(kind!=='workouts'||!record.planId)return '';
+ const plan=state.plans.find(p=>p.id===record.planId);
+ if(!plan)return '原安排已不存在';
+ if(plan.skipped)return '原安排已跳过';
+ if(plan.date&&plan.date!==(entry.planDate||record.date))return '原安排已改期';
+ const revision=entry.planRevision??record.planRevision;
+ if(revision!=null&&(plan.revision||0)!==revision)return '原安排已修改';
+ if(hasOtherExecution(state,plan.id,record.id))return '原安排已有另一次训练';
+ return '';
+}
 function checkPlacement(state,kind,record,excludeId,profile=state){
  if(!recordKinds[kind])throw Error('不支持的记录类型');
  if(kind==='indicators'&&typeof record!=='undefined'&&!state.reports.some(r=>r.id===record.reportId))throw Error('对应报告已删除，无法恢复指标');
@@ -12,7 +24,7 @@ function checkPlacement(state,kind,record,excludeId,profile=state){
   if(!batch||!Number.isFinite(record.batchPortions)||record.batchPortions<=0||record.date<batch.date||record.batchPortions>remainingServings(state,record.batchId,excludeId))throw Error('本次制作的可记录份量不足或日期不符，请先核对其他摄入记录');
  }
  if(kind==='weights'&&state.weights.some(r=>r.id!==excludeId&&r.date===record.date))throw Error('该日期已有体重，请先核对现有记录，不会覆盖它');
- if(kind==='workouts'&&record.planId&&(state.workouts.some(r=>r.id!==excludeId&&r.planId===record.planId)||state.activeWorkout?.planId===record.planId))throw Error('关联安排已有另一次训练，请先核对，不会覆盖进度');
+ if(kind==='workouts'&&record.planId&&hasOtherExecution(state,record.planId,excludeId))throw Error('关联安排已有另一次训练，请先核对，不会覆盖进度');
 }
 function updatePlan(state,record){
  const plan=state.plans.find(p=>p.id===record.planId);if(!plan)return;
@@ -24,16 +36,26 @@ export function removeRecord(state,kind,id,now=new Date().toISOString()){
  if(!recordKinds[kind])throw Error('不支持的记录类型');
  const index=state[kind].findIndex(r=>r.id===id);if(index<0)return;
  const record=state[kind][index];state.deletedRecords||=[];
- state.deletedRecords.push({kind,record:structuredClone(record),deletedAt:now});state[kind].splice(index,1);
+ const entry={kind,record:structuredClone(record),deletedAt:now};
+ if(kind==='workouts'&&record.planId){
+  const plan=state.plans.find(p=>p.id===record.planId);
+  if(plan){entry.planDate=plan.date;entry.planRevision=plan.revision||0}
+ }
+ state.deletedRecords.push(entry);state[kind].splice(index,1);
  if(kind==='workouts')updatePlan(state,record);
  if(kind==='meals'||kind==='pendingMeals')invalidateMeals(state,record.date);
 }
-export function restoreRecord(state,kind,id){
+export function restoreRecord(state,kind,id,{detachPlan=false}={}){
  const index=(state.deletedRecords||[]).findIndex(d=>d.kind===kind&&d.record.id===id);if(index<0)return;
- const record=state.deletedRecords[index].record;
+ const entry=state.deletedRecords[index],record=structuredClone(entry.record);
  if(state[kind].some(r=>r.id===id))throw Error('这条记录已存在，不重复恢复');
+ if(detachPlan&&kind==='workouts')record.planId=null;
+ else {
+  const conflict=workoutRestoreConflict(state,entry);
+  if(conflict)throw Error(conflict+'，请仅恢复活动记录');
+ }
  checkPlacement(state,kind,record);
- state[kind].push(structuredClone(record));state[kind].sort((a,b)=>a.date.localeCompare(b.date));
+ state[kind].push(record);state[kind].sort((a,b)=>a.date.localeCompare(b.date));
  state.deletedRecords.splice(index,1);if(kind==='meals'||kind==='pendingMeals')invalidateMeals(state,record.date);if(kind==='workouts')updatePlan(state,record);
 }
 export function reviseRecord(state,kind,id,patch,now=new Date().toISOString()){

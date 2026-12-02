@@ -1,3 +1,4 @@
+import {mealEntryRoute} from './storage-core.js';
 import {subscribeToday,todaySnapshot,refreshToday} from './day-clock.js';
 import {planStatus} from './plan-state.js';
 import {PendingNotice} from './PendingFood';
@@ -7,7 +8,7 @@ import {SettingsPage,FamilyPage} from './Personal';
 import {MealPage,NutrientTrace} from './NutritionTrace';
 import React,{useState,useEffect,useRef,useSyncExternalStore} from 'react';
 import {Leaf,House,ForkKnife,Barbell,Heartbeat,CalendarDots,ChartLine,Sparkle,Users,Gear,Plus,ArrowRight,CheckCircle,Drop,Scales,List,BookOpen} from '@phosphor-icons/react';
-import {TODAY,STORE_KEY,loadState,totals} from './model';
+import {TODAY,STORE_KEY,loadState,totals,profileWriter} from './model';
 import {Btn,Section,Empty,Note,Stat,Nutri,fmt} from './ui';
 import {FoodPage,RecipePage,CookPage} from './Nutrition';
 import {ExercisePage} from './Movement';
@@ -21,23 +22,62 @@ export const nav=[['today','今日总览',House],['food','饮食与营养',ForkK
 const parse=()=>location.hash.replace(/^#\/?/,'').split('/').filter(Boolean);
 export function App(){
  useSyncExternalStore(subscribeToday,todaySnapshot);
- const [state,commitState]=useState(loadState),[route,setRoute]=useState(parse),[modal,setModal]=useState(null),[toast,setToast]=useState(''),[storageError,setStorageError]=useState(false);const timer=useRef();
+ const [state,commitState]=useState(()=>loadState(parse())),[route,setRoute]=useState(parse),[modal,setModal]=useState(null),[toast,setToast]=useState(''),[storageError,setStorageError]=useState(false);const timer=useRef();
  const notify=text=>{setToast(text);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(''),3800)};
- const stateRef=useRef(state);stateRef.current=state;
- const setState=value=>{const next=typeof value==='function'?value(stateRef.current):value;if(next.loadError)return false;
-  try{if(!next.loadError){localStorage.setItem(STORE_KEY,JSON.stringify(next));setStorageError(false)}}catch{setStorageError(true);return false}
+ const stateRef=useRef(state),stored=useRef(null),revision=useRef(0),ready=useRef(null);
+ const [access,setAccess]=useState('opening'),[edition,setEdition]=useState(0);
+ const token=profileWriter.token;
+ function save(value,owner){
+  if(!owner||owner!==profileWriter.token||owner!==ready.current){notify('当前页面未取得编辑权，本次更改未保存');return false}
+  const next=typeof value==='function'?value(stateRef.current):value;if(next.loadError)return false;
+  try{
+   if(localStorage.getItem(STORE_KEY)!==stored.current){setAccess('conflict');notify('资料已在其他页面更新，本次更改未保存');return false}
+   if(JSON.stringify(next)!==stored.current){
+    const number=revision.current+1;
+    next.localSaveRevision=number;
+    const raw=JSON.stringify(next);
+    profileWriter.persist(number,()=>localStorage.setItem(STORE_KEY,raw));
+    stored.current=raw;revision.current=number;
+   }
+   setStorageError(false);
+  }catch{setStorageError(true);return false}
   stateRef.current=next;commitState(next);return true;
- };
- const update=fn=>{try{const next=structuredClone(stateRef.current);fn(next);return setState(next)}catch(e){notify(e.message||'未能更改记录，原记录保持不变');return false}};
- const go=(path,context)=>{refreshToday();if(path==='food/foods'||path==='food'||context)update(s=>{if(context)s.recordContext=context;else delete s.recordContext});location.hash='/'+path};const open=(type,props={})=>{refreshToday();setModal({type,...props})};
- useEffect(()=>{const cb=()=>{const next=parse();if(!['food-detail','recipe','cook','batch'].includes(next[0])&&!(next[0]==='food'&&['foods','recipes'].includes(next[1])))update(s=>{delete s.recordContext});setRoute(next);setModal(null);window.scrollTo(0,0)};window.addEventListener('hashchange',cb);return()=>window.removeEventListener('hashchange',cb)},[]);
- useEffect(()=>{setState(stateRef.current);const pause=()=>{if(stateRef.current.activeWorkout){window.speechSynthesis?.cancel();update(s=>pauseSession(s.activeWorkout))}};const hide=()=>{if(document.hidden)pause()};window.addEventListener('pagehide',pause);document.addEventListener('visibilitychange',hide);return()=>{window.removeEventListener('pagehide',pause);document.removeEventListener('visibilitychange',hide)}},[]);
+ }
+ function change(fn,owner){try{const next=structuredClone(stateRef.current);fn(next);return save(next,owner)}catch(e){notify(e.message||'未能更改记录，原记录保持不变');return false}}
+ const update=fn=>change(fn,token),setState=value=>save(value,token);
+ function reload(){
+  let raw;
+  try{raw=localStorage.getItem(STORE_KEY)}catch{setAccess('unavailable');return}
+  const next=loadState(parse(),raw);
+  const number=Number.isSafeInteger(next.localSaveRevision)?next.localSaveRevision:0;
+  if(!profileWriter.acceptRevision(next.loadError?profileWriter.minimumRevision:number)){ready.current=null;setAccess('syncing');return}
+  revision.current=number;ready.current=profileWriter.token;
+  stored.current=raw;stateRef.current=next;commitState(next);setModal(null);setEdition(n=>n+1);setAccess('editing');
+  if(!next.loadError){
+   if(next.activeWorkout&&(parse()[0]!=='session'||document.hidden))pauseSession(next.activeWorkout);
+   save(next,profileWriter.token);
+  }
+ }
+ const takeOver=()=>{if(access==='syncing')location.reload();else if(profileWriter.token)reload();else profileWriter.acquire()};
+ const go=(path,context)=>{refreshToday();if((context||((path==='food/foods'||path==='food')&&stateRef.current.recordContext&&token))&&!update(s=>{if(context)s.recordContext=context;else delete s.recordContext}))return;location.hash='/'+path};const open=(type,props={})=>{refreshToday();setModal({type,...props})};
+ useEffect(()=>{const cb=()=>{const next=parse();if(profileWriter.token&&!mealEntryRoute(next)&&stateRef.current.recordContext)change(s=>{delete s.recordContext},profileWriter.token);setRoute(next);setModal(null);window.scrollTo(0,0)};window.addEventListener('hashchange',cb);return()=>window.removeEventListener('hashchange',cb)},[]);
+ useEffect(()=>{
+  const start=()=>profileWriter.start(status=>{if(status==='editing')reload();else setAccess(status)});
+  const pause=()=>{if(profileWriter.token&&stateRef.current.activeWorkout){window.speechSynthesis?.cancel();change(s=>pauseSession(s.activeWorkout),profileWriter.token)}};
+  const hide=()=>{if(document.hidden)pause()};
+  const leave=()=>{pause();profileWriter.stop()};
+  const resume=e=>{if(e.persisted)start()};
+  const external=e=>{if(e.storageArea!==localStorage||(e.key&&e.key!==STORE_KEY)||!profileWriter.token)return;if(ready.current!==profileWriter.token)reload();else if(localStorage.getItem(STORE_KEY)!==stored.current)setAccess('conflict')};
+  start();window.addEventListener('storage',external);window.addEventListener('pagehide',leave);window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',hide);
+  return()=>{profileWriter.stop();window.removeEventListener('storage',external);window.removeEventListener('pagehide',leave);window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',hide)};
+ },[]);
  useEffect(()=>{document.title='有度 · 私人试用版'},[]);
  useEffect(()=>{setModal(null)},[state.profileId]);
  const page=route[0]||'today';const active=['recipe','food-detail','cook','batch','meal','trace'].includes(page)?'food':['exercise','session','workout-plan'].includes(page)?'workout':page;const title=nav.find(n=>n[0]===active)?.[1]||'资料与来源';
- useEffect(()=>{if(page!=='session'&&stateRef.current.activeWorkout&&!stateRef.current.activeWorkout.pausedAt)update(s=>pauseSession(s.activeWorkout))},[page]);
- const common={state,update,setState,getState:()=>stateRef.current,go,open,notify,route};const screens={meal:MealPage,trace:NutrientTrace,today:Today,food:FoodPage,recipe:RecipePage,'food-detail':FoodDetail,cook:CookPage,batch:BatchPage,workout:WorkoutPage,'workout-plan':WorkoutPlanPage,exercise:ExercisePage,session:SessionPage,body:BodyPage,plan:PlanPage,progress:ProgressPage,assistant:AssistantPage,family:FamilyPage,settings:SettingsPage,sources:SourcesPage};const Screen=screens[page];
- return <div className="app"><a className="skip-content" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus()}}>跳至主要内容</a><aside className="sidebar"><button className="brand" onClick={()=>go('today')} aria-label="有度首页"><span className="brand-symbol"><Leaf size={28} weight="fill"/></span><span>有度<small>每一天，刚刚好</small></span></button><div className="nav-caption">我的健康空间</div><nav>{nav.map(([id,name,Icon])=><a key={id} href={'#/'+id} aria-label={name} aria-current={active===id?'page':undefined} className={active===id?'active':''}><Icon size={22} weight={active===id?'fill':'regular'}/><span>{name}</span>{id==='assistant'&&<span className="mini-badge">演示</span>}</a>)}</nav><div className="sidebar-bottom"><button className="profile-btn" onClick={()=>go('settings')}><span className="avatar">{state.profile.name.slice(0,1)}</span><span>{state.profile.name}<small>{state.demo?'演示档案':'本机个人档案'}</small></span><Gear size={19}/></button></div></aside><div className="main-shell"><header className="topbar"><div className="breadcrumbs"><span>我的空间</span><span>/</span><strong>{title}</strong></div><div className="mobile-brand"><Leaf weight="fill"/>有度</div><div className="header-right"><button className="icon-btn" aria-label="打开 AI 助手" onClick={()=>go('assistant')}><Sparkle size={22}/></button><span className="local-status"><span/>本地试用版</span><button className="icon-btn" aria-label="查看所有模块" onClick={()=>open('modules')}><List size={22}/></button></div></header><main className="main" id="main-content" tabIndex={-1}>{state.demo&&<div className="prototype-strip"><span>{state.demo?'正在体验示例档案，以下不是你的实际身体数据。':'个人记录仅保存在当前浏览器。'}</span><button onClick={()=>go('settings')}>{state.demo?'换成我的资料':'管理数据'}<ArrowRight size={14}/></button></div>}{state.loadError&&<Note tone="warning">{state.loadError}。已停止自动保存，请从备份恢复，原存储未改写。</Note>}{storageError&&<Note tone="warning">浏览器存储已满或不可用，本次更改未持久保存，请导出备份。</Note>}{Screen?<Screen key={state.profileId+route.join('/')} {...common}/>:<Empty title="页面不存在" action={<Btn onClick={()=>go('today')}>回到今日</Btn>}/>}<footer className="page-footer"><span>有度 · 私人试用版</span><button onClick={()=>go('sources')}>数据与内容来源<ArrowRight size={13}/></button></footer></main></div><nav className="bottom-nav">{[['today','今日',House],['food','饮食',ForkKnife],['workout','运动',Barbell],['body','身体',Heartbeat],['settings','我的',Gear]].map(([id,name,Icon])=><a href={'#/'+id} aria-current={active===id?'page':undefined} className={active===id?'active':''} key={id}><Icon size={22} weight={active===id?'fill':'regular'}/><span>{name}</span></a>)}</nav>{modal&&<Modal modal={modal} {...common} close={()=>setModal(null)}/>} {!!toast&&<div role="status" className="toast"><CheckCircle size={19} weight="fill"/>{toast}</div>}</div>
+ useEffect(()=>{if(token&&page!=='session'&&stateRef.current.activeWorkout&&!stateRef.current.activeWorkout.pausedAt)update(s=>pauseSession(s.activeWorkout))},[page]);
+ const accessNote=access==='editing'?null:<Note tone="warning">{access==='opening'?'正在读取本机档案…':access==='syncing'?'正在等候本页收到最新保存的资料。':access==='waiting'?'正在等待另一页面完成保存并交接编辑权。':access==='unavailable'?'无法取得本机存储的编辑权，请检查浏览器存储权限。':access==='conflict'?'资料已在其他页面更新。':'另一页面拥有编辑权。'}{!['opening','waiting'].includes(access)&&<> 本页可继续查看，重新载入会清空未保存的表单。 <button type="button" className="text-link" onClick={takeOver}>载入最新资料并在此编辑</button></>}</Note>;
+ const common={accessNote,state,update,setState,getState:()=>stateRef.current,go,open,notify,route};const screens={meal:MealPage,trace:NutrientTrace,today:Today,food:FoodPage,recipe:RecipePage,'food-detail':FoodDetail,cook:CookPage,batch:BatchPage,workout:WorkoutPage,'workout-plan':WorkoutPlanPage,exercise:ExercisePage,session:SessionPage,body:BodyPage,plan:PlanPage,progress:ProgressPage,assistant:AssistantPage,family:FamilyPage,settings:SettingsPage,sources:SourcesPage};const Screen=screens[page];
+ return <div className="app"><a className="skip-content" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus()}}>跳至主要内容</a><aside className="sidebar"><button className="brand" onClick={()=>go('today')} aria-label="有度首页"><span className="brand-symbol"><Leaf size={28} weight="fill"/></span><span>有度<small>每一天，刚刚好</small></span></button><div className="nav-caption">我的健康空间</div><nav>{nav.map(([id,name,Icon])=><a key={id} href={'#/'+id} aria-label={name} aria-current={active===id?'page':undefined} className={active===id?'active':''}><Icon size={22} weight={active===id?'fill':'regular'}/><span>{name}</span>{id==='assistant'&&<span className="mini-badge">演示</span>}</a>)}</nav><div className="sidebar-bottom"><button className="profile-btn" onClick={()=>go('settings')}><span className="avatar">{state.profile.name.slice(0,1)}</span><span>{state.profile.name}<small>{state.demo?'演示档案':'本机个人档案'}</small></span><Gear size={19}/></button></div></aside><div className="main-shell"><header className="topbar"><div className="breadcrumbs"><span>我的空间</span><span>/</span><strong>{title}</strong></div><div className="mobile-brand"><Leaf weight="fill"/>有度</div><div className="header-right"><button className="icon-btn" aria-label="打开 AI 助手" onClick={()=>go('assistant')}><Sparkle size={22}/></button><span className="local-status"><span/>本地试用版</span><button className="icon-btn" aria-label="查看所有模块" onClick={()=>open('modules')}><List size={22}/></button></div></header><main className="main" id="main-content" tabIndex={-1}>{state.demo&&<div className="prototype-strip"><span>{state.demo?'正在体验示例档案，以下不是你的实际身体数据。':'个人记录仅保存在当前浏览器。'}</span><button onClick={()=>go('settings')}>{state.demo?'换成我的资料':'管理数据'}<ArrowRight size={14}/></button></div>}{!modal&&accessNote}{state.loadError&&<Note tone="warning">{state.loadError}。已停止自动保存，请从备份恢复，原存储未改写。</Note>}{storageError&&<Note tone="warning">浏览器存储已满或不可用，本次更改未持久保存，请导出备份。</Note>}{Screen?<Screen key={edition+':'+state.profileId+route.join('/')} {...common}/>:<Empty title="页面不存在" action={<Btn onClick={()=>go('today')}>回到今日</Btn>}/>}<footer className="page-footer"><span>有度 · 私人试用版</span><button onClick={()=>go('sources')}>数据与内容来源<ArrowRight size={13}/></button></footer></main></div><nav className="bottom-nav">{[['today','今日',House],['food','饮食',ForkKnife],['workout','运动',Barbell],['body','身体',Heartbeat],['settings','我的',Gear]].map(([id,name,Icon])=><a href={'#/'+id} aria-current={active===id?'page':undefined} className={active===id?'active':''} key={id}><Icon size={22} weight={active===id?'fill':'regular'}/><span>{name}</span></a>)}</nav>{modal&&<Modal modal={modal} {...common} close={()=>setModal(null)}/>} {!!toast&&<div role="status" className="toast"><CheckCircle size={19} weight="fill"/>{toast}</div>}</div>
 }
 function Today({state,go,open,update}){
  const meals=state.meals.filter(m=>m.date===TODAY),n=totals(meals.flatMap(m=>m.items));const workouts=state.workouts.filter(w=>w.date===TODAY),last=state.weights.at(-1);

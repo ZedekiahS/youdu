@@ -6,7 +6,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Sparkle,ArrowRight,ArrowUpRight,PaperPlaneTilt,ArrowCounterClockwise,ForkKnife} from '@phosphor-icons/react';
 import {TODAY,recipeById,foodById,totals,uid} from './model';
 import {Btn,Section,Disclosure,Help,Note,fmt} from './ui';
-import {proposeAdjustment,applyAdjustment,restoreAdjustment,trainingSummary,isStructuredPlan} from './workflows';
+import {proposeAdjustment,applyAdjustment,restoreAdjustment,trainingSummary,isStructuredPlan,parseTrainingCommand,adjustmentStatus,adjustmentLabel,expiredAdjustmentMessage} from './workflows';
 
 export function AssistantPage({state,go,update,route,notify}) {
   const key=route.slice(1).join('/')||'general';
@@ -25,17 +25,17 @@ export function AssistantPage({state,go,update,route,notify}) {
     if(!text.trim()||request.current)return;if(context?.type==='food'&&!food){notify('食品来源尚未读取，请先打开对应食品核对');return}
     const messageId=uid(),changeId=uid(),owner=state.profileId;request.current=true;setBusy(true);setLookupError('');
     try{
-    const known=/训练|调整|忙|分钟|不舒服|今天|记录|复盘|体重|来源|这道|菜谱/.test(text);
+    const command=parseTrainingCommand(text),trainingTopic=!!command||/训练|调整|忙|分钟|不舒服/.test(text);
+    const known=trainingTopic||/今天|记录|复盘|体重|来源|这道|菜谱/.test(text);
     const matches=known?[]:assistantFoodMatches((await loadCatalog()).entries,text);
     if(!alive.current)return;
     update(s=>{if(s.profileId!==owner)return;
       const c=ensure(s);let answer,kind='links',foodRefs=[];
-      if(!s.demo&&/训练|调整|忙|分钟|不舒服/.test(text)){answer='个人档案目前可以查询资料和汇总记录，尚不能分析身体情况或自动调整训练。请到运动与训练中自行安排。';}
-      else if(/训练|调整|忙|分钟|不舒服/.test(text)) {
-        const minutes=/30|三十|延长/.test(text)?30:10;
-        const paused=/不舒服|疼痛|受伤|暂停/.test(text)?'你反馈身体不适，演示暂停调整，不生成新的训练安排。':'';
-        proposeAdjustment(s,{id:changeId,planId:target?.id,minutes,reason:text,pauseReason:paused,date:TODAY});
+      if(!s.demo&&trainingTopic){answer='个人档案目前可以查询资料和汇总记录，尚不能分析身体情况或自动调整训练。请到运动与训练中自行安排。';}
+      else if(command) {
+        proposeAdjustment(s,{id:changeId,planId:target?.id,reason:text,date:TODAY,...command});
         answer='以下是本地演示规则的处理结果。训练内容会与计划、执行页面同步；不会改动已记录的活动。';kind='adjust';
+      } else if(trainingTopic){answer='计划未改动。若要调整，可输入“今天想练10分钟”“今天想练20分钟”或“今天想练30分钟”；也可以选择“今天不舒服，暂停调整”。';
       } else if(matches.length){kind='food-search';foodRefs=matches.map(f=>({id:f.id,revision:f.revision,name:f.name,stateSummary:f.stateSummary,identityWarning:f.identityWarning,needsReview:f.needsReview}));answer='找到以下食品，请按实际生熟、品种和加工状态选择（最多显示 8 项）。';
       } else if(/来源|食材|营养|这道|菜谱/.test(text)) {
         answer=food?`${food.name}采用 ${food.state} 条目，原始基准为${food.basis}，数据来自 ${food.source}。点击下方回到具体食品核对。`:`${recipe?.name||'番茄炒蛋'}按原料用量与 USDA 条目计算。你可以查看食材，并返回这段对话继续。`;kind='recipe';
@@ -56,9 +56,9 @@ export function AssistantPage({state,go,update,route,notify}) {
       {context?.type==='plan'&&<button className="context-chip" onClick={()=>go('workout-plan/'+context.id)}>正在讨论：{target?.title||'原训练安排'}<ArrowUpRight size={16}/></button>}
       <div ref={scroll} className="chat-messages">
         {!messages.length&&<div className="chat-welcome"><span className="ai-avatar large"><Sparkle size={32}/></span><h2>从今天的小事聊起</h2><p>{state.settings.ai?'选择一个场景，查询来源或核对记录。':'开启本地助手后，可查询来源或核对记录。'}<br/>离开页面会保留对话。</p></div>}
-        {messages.map(m=>{const change=state.changes.find(c=>c.id===m.changeId);return <div key={m.id} className={`chat-message ${m.role}`}><span className="message-label">{m.role==='user'?'你':'有度 · 演示回答'}</span><p>{m.text}</p>
-          {change&&<div className="adjustment-card"><span className={'workflow-status '+change.status}>{({pending:'等待确认',applied:change.mode==='automatic'?'已自动调整':'已确认调整',paused:'暂停调整',restored:'已恢复'})[change.status]}</span><p>{change.status==='restored'?'已恢复调整前的安排；这张卡保留当时的修改记录。':change.explanation}</p>{change.before&&<div className="adjustment-diff"><span>原安排：{trainingSummary(change.before)}</span><strong>{change.status==='pending'?'拟调整':change.status==='restored'?'已撤销的修改':'调整后'}：{trainingSummary(change.after)}</strong></div>}
-            {change.status==='pending'&&<Btn disabled={!state.settings.ai} onClick={()=>update(s=>{applyAdjustment(s,change.id)})}>确认这次调整</Btn>}
+        {messages.map(m=>{const change=state.changes.find(c=>c.id===m.changeId),status=change&&adjustmentStatus(change);return <div key={m.id} className={`chat-message ${m.role}`}><span className="message-label">{m.role==='user'?'你':'有度 · 演示回答'}</span><p>{m.text}</p>
+          {change&&<div className="adjustment-card"><span className={'workflow-status '+status}>{adjustmentLabel(change,status)}</span><p>{status==='expired'?expiredAdjustmentMessage:change.explanation}</p>{change.before&&<div className="adjustment-diff"><span>原安排：{trainingSummary(change.before)}</span><strong>{status==='applied'?'调整后':status==='restored'?'已撤销的修改':'拟调整'}：{trainingSummary(change.after)}</strong></div>}
+            {status==='pending'&&<Btn disabled={!state.settings.ai} onClick={()=>update(s=>{applyAdjustment(s,change.id)})}>确认这次调整</Btn>}
             {change.status==='applied'&&<Btn kind="secondary" onClick={()=>{const copy=structuredClone(state),msg=restoreAdjustment(copy,change.id);if(copy.changes.find(c=>c.id===change.id).status==='restored')update(s=>{restoreAdjustment(s,change.id)});notify(msg)}}><ArrowCounterClockwise size={17}/>恢复这次调整</Btn>}
             {change.planId&&<button className="text-link block-link" onClick={()=>go('workout-plan/'+change.planId)}>查看对应训练安排<ArrowRight size={16}/></button>}
           </div>}

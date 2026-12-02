@@ -1,5 +1,6 @@
 import extraRecipes from './recipes-extra.json';
 import {migrateState} from './storage-core.js';
+import {createProfileWriter} from './profile-writer.js';
 import {calculate,revisionOf} from './nutrition-core.js';
 import foods from './foods.json';
 import motionExercises from './motion-exercises.json';
@@ -41,10 +42,11 @@ export function initialState(demo=true) {
  return migrateState(s,uid());
 }
 export const STORE_KEY='youdu-disposable-prototype-v1'+(typeof location!=='undefined'&&new URLSearchParams(location.search).has('sandbox')?'-qa':'');
-export function loadState(){
- const raw=localStorage.getItem(STORE_KEY);
+export const profileWriter=createProfileWriter(STORE_KEY);
+export function loadState(route,raw){
+ try{if(raw===undefined)raw=localStorage.getItem(STORE_KEY)}catch{const s=initialState(false);s.loadError='无法读取浏览器本机存储，请检查浏览器权限';return s}
  if(!raw)return initialState(typeof location!=='undefined'&&new URLSearchParams(location.search).has('sandbox'));
- try{const old=JSON.parse(raw);const s=migrateState(old);if(old.version===1&&!localStorage.getItem(STORE_KEY+'-before-v2'))localStorage.setItem(STORE_KEY+'-before-v2',raw);return s;}
+ try{const old=JSON.parse(raw);const s=migrateState(old,undefined,route);if(old.version===1&&!localStorage.getItem(STORE_KEY+'-before-v2'))localStorage.setItem(STORE_KEY+'-before-v2',raw);return s;}
  catch(e){try{localStorage.setItem(STORE_KEY+'-unreadable-'+Date.now(),raw)}catch{}const s=initialState(false);s.loadError=e.message;return s;}
 }
 export async function reportStore(mode,id,file) {

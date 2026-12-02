@@ -3,9 +3,17 @@ export let TODAY=localDate();
 const listeners=new Set();
 export function refreshToday(now=new Date()){const next=localDate(now);if(next!==TODAY){TODAY=next;for(const fn of listeners)fn()}return TODAY}
 export const todaySnapshot=()=>TODAY;
-export function subscribeToday(fn){
- listeners.add(fn);let timer;
- const tick=()=>{refreshToday();clearTimeout(timer);const now=new Date(),next=new Date(now);next.setHours(24,0,0,0);timer=setTimeout(tick,next-now+25)};
+function watchClock(notify,untilNextTick){
+ let timer;
+ const tick=()=>{clearTimeout(timer);const now=new Date();notify(now);timer=setTimeout(tick,untilNextTick(now))};
  window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);tick();
- return()=>{listeners.delete(fn);clearTimeout(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick)};
+ return()=>{clearTimeout(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick)};
+}
+export function subscribeToday(fn){
+ listeners.add(fn);
+ const stop=watchClock(refreshToday,now=>{const midnight=new Date(now);midnight.setHours(24,0,0,0);return midnight-now+25});
+ return()=>{listeners.delete(fn);stop()};
+}
+export function subscribeMinute(fn){
+ return watchClock(fn,now=>60_000-now.getTime()%60_000);
 }

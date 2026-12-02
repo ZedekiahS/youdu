@@ -9,7 +9,7 @@ import media from './motion.json';
 import {Plus,ArrowRight,ArrowLeft,Clock,Play,Check,Barbell,ArrowsClockwise,MagnifyingGlass} from '@phosphor-icons/react';
 import {TODAY,exercises,exerciseById,uid} from './model';
 import {Btn,Section,Disclosure,Help,Empty,Note} from './ui';
-import {planTraining,trainingFor,trainingSummary,isStructuredPlan,beginTraining,sessionPrescription,finishTraining,toggleTrainingSet} from './workflows';
+import {planTraining,trainingFor,trainingSummary,isStructuredPlan,beginTraining,sessionPrescription,finishTraining,toggleTrainingSet,adjustmentLabel} from './workflows';
 
 export function WorkoutPage({state,go,open,update,notify}) {
   const [tab,setTab]=useState('今日训练'),[q,setQ]=useState('');
@@ -37,7 +37,7 @@ export function WorkoutPlanPage({state,go,route,update,open,notify}) {
     <div className="workflow-actions">{structured?<Btn disabled={!!plan&&(plan.date!==TODAY||plan.done||plan.skipped||records.length>0)} onClick={start}><Play size={18}/>{state.activeWorkout?.planId===plan?.id&&state.activeWorkout?'继续本次训练':'开始这次训练'}</Btn>:<Btn disabled={plan.date>TODAY||plan.done||plan.skipped} onClick={()=>open('activity',{planId:plan.id,name:plan.title,date:plan.date})}>记录实际活动</Btn>}{plan&&<Btn kind="secondary" onClick={()=>go('assistant/plan/'+plan.id)}>讨论这次训练</Btn>}</div>
     {records.length>0&&<p className="muted">这项安排已有 {records.length} 次执行记录。需要再练一次时，请新建安排。</p>}
   </Section>{(!plan?.training)&&<><Note>这是示例训练，不是为你定制的运动建议。</Note><Help title="示例训练如何安排">10 分钟版为 2 个动作各 1 组，20 分钟版为 3 个动作各 2 组，30 分钟版为 3 个动作各 3 组。没有进行个体化运动评估。</Help></>}
-  {plan&&<Section title="这项安排的调整记录">{state.changes.filter(c=>c.planId===plan.id).slice().reverse().map(c=><div className="change-row" key={c.id}><strong>{c.reason}</strong><p>{c.status==='restored'||c.restored?'已恢复':c.status==='applied'?'已应用':c.status==='pending'?'等待确认':c.status==='paused'?'暂停调整':'历史调整'}</p>{c.before&&c.after&&<p>{trainingSummary(c.before)} → {trainingSummary(c.after)}</p>}</div>)}</Section>}</>;
+  {plan&&<Section title="这项安排的调整记录">{state.changes.filter(c=>c.planId===plan.id).slice().reverse().map(c=><div className="change-row" key={c.id}><strong>{c.reason}</strong><p>{c.restored?'已恢复':adjustmentLabel(c)}</p>{c.before&&c.after&&<p>{trainingSummary(c.before)} → {trainingSummary(c.after)}</p>}</div>)}</Section>}</>;
 }
 
 export function SessionPage({state,go,update,notify}) {

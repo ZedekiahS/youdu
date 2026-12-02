@@ -1,36 +1,50 @@
-import {validateProfileRecords} from './validate-profile.js';
+import {validateProfileRecords,validDate} from './validate-profile.js';
 import {batchEntries} from './workflows.js';
 import {pauseSession} from './follow-clock.js';
 export const SCHEMA_VERSION=2;
 const lists=['weights','meals','workouts','plans','reports','batches','changes','saved','shopping','sharedRecipes','family'];
 const owned=['weights','meals','workouts','plans','reports','batches','measurements','indicators','pendingMeals'];
-export function migrateState(input,id='legacy-local'){
+export function mealEntryRoute([page,tab]=[]){
+ return ['food-detail','recipe','cook','batch'].includes(page)||page==='food'&&['foods','recipes'].includes(tab);
+}
+export function migrateState(input,id='legacy-local',route){
  if(!input||![1,2].includes(input.version)||!input.profile||!Array.isArray(input.meals))throw Error('不支持的档案版本或结构；原数据未覆盖');
  const s=structuredClone(input);s.version=2;s.profileId||=id;s.otherProfiles||={};
  for(const k of lists)s[k]||=[];
  for(const k of ['measurements','indicators','combos','deletedRecords','pendingMeals'])s[k]||=[];
+ // Older forms accepted whitespace. Preserve the record and its evidence while
+ // making the missing text explicit, including recoverable records and history.
+ for(const record of [...s.pendingMeals,...s.deletedRecords.filter(d=>d?.kind==='pendingMeals').map(d=>d.record)]){
+  for(const item of [record,...(Array.isArray(record?.corrections)?record.corrections.map(c=>c?.before):[])]){
+   if(typeof item?.title==='string'&&!item.title.trim())item.title='未注明食品名称';
+   if(typeof item?.amountText==='string'&&!item.amountText.trim())item.amountText='未注明份量';
+  }
+ }
  if(s.removedMeal){if(!s.meals.some(m=>m.id===s.removedMeal.id)&&!s.deletedRecords.some(d=>d.kind==='meals'&&d.record.id===s.removedMeal.id))s.deletedRecords.push({kind:'meals',record:s.removedMeal,deletedAt:null});delete s.removedMeal;}
  for(const k of ['chats','water','moods','completeness','cookingDrafts','shoppingChecked','ingredientChecks'])s[k]||={};
- delete s.recordContext;
+ const context=s.recordContext;
+ if(!mealEntryRoute(route)||!validDate(context?.date)||!['早餐','午餐','晚餐','加餐'].includes(context.meal)||
+    (context.pendingId&&!s.pendingMeals.some(m=>m.id===context.pendingId&&m.date===context.date&&m.meal===context.meal)))delete s.recordContext;
  s.settings||={};s.settings.cloudAI=false;s.settings.sync=false;
  for(const k of owned)for(const r of s[k]||[])r.ownerId||=s.profileId;
  return s;
 }
-export function profileSnapshot(s){const copy=structuredClone(s);delete copy.otherProfiles;delete copy.loadError;if(copy.activeWorkout)pauseSession(copy.activeWorkout);return copy}
+export function profileSnapshot(s){const copy=structuredClone(s);delete copy.otherProfiles;delete copy.loadError;delete copy.localSaveRevision;delete copy.recordContext;if(copy.activeWorkout)pauseSession(copy.activeWorkout);return copy}
 // A single-profile backup reserves other members' allocations without exporting their records.
 export function backupSnapshot(state){const copy=profileSnapshot(state);for(const d of Object.values(copy.cookingDrafts||{}))pauseSession(d);for(const b of copy.batches)b.reservedPortions=Number(((b.reservedPortions||0)+batchEntries(state,b.id).filter(m=>m.profileId!==state.profileId).reduce((n,m)=>n+m.batchPortions,0)).toFixed(2));return copy}
 export function switchProfile(s,id){const target=s.otherProfiles[id];if(!target)throw Error('未找到本机档案');const next=migrateState(target);next.otherProfiles={...s.otherProfiles,[s.profileId]:profileSnapshot(s)};delete next.otherProfiles[id];return next}
 export function validateBackup(input){
  if(input?.format!=='youdu-backup'||input.version!==2||!input.state)throw Error('只接受有度 v2 备份；原档案保持不变');
  const s=migrateState(input.state);if(typeof s.profile.name!=='string'||s.profile.name.length>80)throw Error('档案名称无效');
- if(!Array.isArray(input.files)||input.files.length>100)throw Error('文件清单无效');
+ if(!Array.isArray(input.files)||input.files.length>50000)throw Error('文件清单无效');
  for(const key of owned){if(!Array.isArray(s[key])||s[key].length>50000)throw Error('记录集合无效');const ids=new Set();for(const r of s[key]){if(!r||typeof r.id!=='string'||ids.has(r.id))throw Error('记录编号无效或重复');ids.add(r.id);if(r.date&&!/^\d{4}-\d{2}-\d{2}$/.test(r.date))throw Error('记录日期无效');}}
  for(const meal of s.meals){if(!Array.isArray(meal.items)||!meal.items.length)throw Error('餐食结构无效');for(const i of meal.items){if(typeof i.foodId!=='string'||!Number.isFinite(i.grams)||i.grams<=0||!i.snapshot?.nutrients)throw Error('食品快照或份量无效');for(const v of Object.values(i.snapshot.nutrients))if(v!==null&&(!Number.isFinite(v)||v<0))throw Error('营养数值无效');}}
  validateProfileRecords(s);
- for(const f of input.files){if(!f||!s.reports.some(r=>r.id===f.id)||!['application/pdf','image/png','image/jpeg','image/webp'].includes(f.type)||typeof f.base64!=='string'||!f.base64.length||f.base64.length>22*1024*1024||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(f.base64))throw Error('报告文件结构无效');}
+ const reportIds=new Set(s.reports.map(r=>r.id));
+ for(const f of input.files){if(!f||!reportIds.has(f.id)||!['application/pdf','image/png','image/jpeg','image/webp'].includes(f.type)||typeof f.base64!=='string'||!f.base64.length||f.base64.length>22*1024*1024||f.base64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(f.base64))throw Error('报告文件结构无效');}
  const ids=new Set(input.files.map(f=>f.id));if(ids.size!==input.files.length)throw Error('文件重复');
  if(s.reports.some(r=>!ids.has(r.id)))throw Error('备份缺少报告原件');
- if(s.indicators.some(i=>!s.reports.some(r=>r.id===i.reportId)))throw Error('指标没有对应报告');
+ if(s.indicators.some(i=>!reportIds.has(i.reportId)))throw Error('指标没有对应报告');
  delete s.otherProfiles;return {state:s,files:input.files};
 }
 export function asNewProfile(backup,newId,makeId){
@@ -40,7 +54,7 @@ export function asNewProfile(backup,newId,makeId){
  for(const b of s.batches){b.id=batchIds.get(b.id);b.detachedFromFamily=true;}
  for(const r of [...s.meals,...s.deletedRecords.filter(d=>d.kind==='meals').map(d=>d.record)]){if(r.batchId)r.batchId=batchIds.get(r.batchId)||r.batchId;for(const c of r.corrections||[])if(c.before.batchId)c.before.batchId=batchIds.get(c.before.batchId)||c.before.batchId;}
  for(const d of Object.values(s.cookingDrafts)){d.id=makeId();pauseSession(d);}
- s.profileId=newId;s.profile.name+='（恢复）';s.settings.cloudAI=false;s.settings.sync=false;
+ s.profileId=newId;s.profile.name=s.profile.name.slice(0,76)+'（恢复）';s.settings.cloudAI=false;s.settings.sync=false;
  for(const k of owned)for(const r of s[k]){r.ownerId=newId;if(k==='reports')r.id=reportIds.get(r.id);if(k==='indicators')r.reportId=reportIds.get(r.reportId)||r.reportId;}
  for(const d of s.deletedRecords){d.record.ownerId=newId;if(d.kind==='indicators')d.record.reportId=reportIds.get(d.record.reportId)||d.record.reportId;}
  for(const records of [...owned.map(k=>s[k]),s.deletedRecords.map(d=>d.record)])for(const r of records)for(const c of r.corrections||[]){c.before.ownerId=newId;if(c.before.reportId)c.before.reportId=reportIds.get(c.before.reportId)||c.before.reportId;}

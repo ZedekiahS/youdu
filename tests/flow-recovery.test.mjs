@@ -39,6 +39,27 @@ test('session and follow clock pause together, reload unchanged, save only actua
  pauseSession(s.activeWorkout,71000);finishTraining(s,'2026-11-04');assert.equal(s.workouts[0].duration,1);assert.equal(s.workouts[0].sets,1);assert.equal(s.activeWorkout,null);
 });
 
+test('restoring an activity preserves its date and only updates its original, still available plan',()=>{
+ const original={id:'run',planId:'p',date:'2026-11-04',title:'散步',duration:12,sets:0,source:'手动记录'};
+ const freshDeletion=()=>{
+  const s=fresh();s.plans=[{id:'p',date:'2026-11-03',revision:2,done:true}];s.workouts=[structuredClone(original)];
+  removeRecord(s,'workouts','run');return s;
+ };
+ const unchanged=freshDeletion();restoreRecord(unchanged,'workouts','run');
+ assert.deepEqual(unchanged.workouts[0],original);assert.equal(unchanged.plans[0].done,true);
+ for(const conflict of [
+  s=>{s.plans[0].date='2026-11-10'},s=>{s.plans[0].skipped=true},s=>{s.plans[0].revision++},
+  s=>{s.plans=[]},s=>{s.activeWorkout={planId:'p'}},s=>{s.workouts.push({...original,id:'new'});s.plans[0].done=true},
+  s=>{delete s.deletedRecords[0].planDate;delete s.deletedRecords[0].planRevision;s.plans[0].date='2026-11-10'}
+ ]){
+  const s=freshDeletion();conflict(s);const before=structuredClone(s);
+  assert.throws(()=>restoreRecord(s,'workouts','run'),/仅恢复活动记录/);assert.deepEqual(s,before);
+  restoreRecord(s,'workouts','run',{detachPlan:true});restoreRecord(s,'workouts','run',{detachPlan:true});
+  assert.equal(s.deletedRecords.length,0);assert.deepEqual(s.plans,before.plans);assert.deepEqual(s.activeWorkout,before.activeWorkout);
+  assert.deepEqual(s.workouts,[...before.workouts,{...original,planId:null}]);
+ }
+});
+
 test('invalid backup dates, units, source fields and training states are refused without changing source',()=>{
  const s=fresh();for(const mutate of [p=>p.state.meals[0].date='2026-02-30',p=>p.state.meals[0].items[0].snapshot.basisUnit='ml',p=>p.state.meals[0].items[0].snapshot.fields={kcal:{value:999}},p=>p.state.activeWorkout={id:'run',startedAt:1000,prescription:[{exerciseId:'march',sets:2,reps:5}],checked:['march-9']},p=>p.state.deletedRecords=[{kind:'meals',record:meal('m1')}],p=>{p.state.reports=[{id:'r'}];p.files=[{id:'r',type:'image/png',base64:'A'}]}]){
   const p=pack(s);mutate(p);const before=structuredClone(p);assert.throws(()=>validateBackup(p));assert.deepEqual(p,before);
