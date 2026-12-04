@@ -1,0 +1,51 @@
+# 有度架构说明
+
+有度是纯前端的响应式 Web 应用（React 19 + Vite 6），没有后端。个人数据只保存在当前浏览器；公开资料以静态 JSON 随站点分发。
+
+## 目录
+
+| 位置 | 内容 |
+| --- | --- |
+| `src/Shell.jsx` | 应用外壳、hash 路由、状态读写与多页面保护 |
+| `src/*.jsx` | 各页面与弹窗 |
+| `src/*.js` | 不依赖界面的纯逻辑：迁移与备份（`storage-core.js`）、导入校验（`validate-profile.js`）、记录删除/恢复/更正（`record-history.js`）、训练与份量（`workflows.js`）、营养计算（`nutrition-core.js`）、资料库适配（`catalog*.js`、`tfda-core.js`、`search-names.js`） |
+| `public/data/` | USDA 与食药署资料分片、清单与名称表 |
+| `public/motion/` | 动作视频、封面与关键姿势 |
+| `scripts/` | 从固定源包重建资料的脚本 |
+| `worker/index.js` | Sites 部署用的 SPA 回退 Worker |
+| `tests/` | 逻辑测试（`*.test.mjs`）与浏览器冒烟测试（`e2e/`） |
+
+## 状态与存储
+
+整个应用只有一个状态对象，当前档案的记录在顶层，其他本机档案在 `otherProfiles` 下。每次修改都先复制当前状态，在副本上执行修改函数，成功后整体写入。修改函数抛出错误时，原状态不变，错误信息显示为提示。
+
+| 存储 | 键或库名 | 内容 |
+| --- | --- | --- |
+| localStorage | `youdu-disposable-prototype-v1`（测试档案加 `-qa`） | 全部档案，打包格式见下 |
+| localStorage | 同上加 `-rev` | 每次保存时更新的修订标记 |
+| localStorage | 同上加 `-before-v2`、`-unreadable-时间` | 升级前和无法读取时保留的原始副本 |
+| localStorage | 同上加 `-report-write-编号` | 报告原件写入日志，用于失败回滚和重试清理 |
+| IndexedDB | `youdu-prototype-files`（测试档案加 `-qa`） | 报告原件（图片或 PDF） |
+| sessionStorage | `youdu-food-view:…` | 食品详情的查看份量，只在当前标签页有效 |
+
+**打包格式。** 每条饮食记录、制作记录和更正历史都保存当时的完整食品快照，以保证资料库更新不改写历史。写入 localStorage 时，`packState` 把内容相同的快照只存一份，记录里改为 `{"$snapshot": 序号}`；读取时 `unpackState` 还原成独立的副本。旧的纯 JSON 存储仍可直接读取。导出的备份始终是展开后的格式。
+
+**多页面。** 保存前比较 `-rev` 修订标记；若另一个页面已经保存过，本页先载入最新记录并提示重新操作，不写入旧副本。其他页面通过 `storage` 事件得知更新并自动重新载入。
+
+**版本与迁移。** `SCHEMA_VERSION` 为 2。`migrateState` 补齐缺失字段、为记录补上 `ownerId`，并强制关闭云 AI 和同步设置。v1 升级前保留原始存储；无法读取时另存副本、停止自动保存并显示提示。
+
+## 备份与导入
+
+备份只包含当前档案及其报告原件（base64），格式为 `{format: "youdu-backup", version: 2, state, files}`。导入时 `validateBackup` 逐项检查结构、日期、营养数值、文字字段类型、记录编号、报告与指标的对应关系，然后 `asNewProfile` 为档案、报告和制作记录分配新编号，总是作为新档案加入，不覆盖已有档案。
+
+## 报告原件的写入与删除
+
+写入时先记录日志，再写 IndexedDB，最后保存档案；任何一步失败都会删除本次新写入且未被引用的文件，清理失败可在“我的”页重试。删除时先在档案中记下删除申请，再删 IndexedDB 文件，最后清除申请；未完成的删除会阻止导出备份，并可在报告页重试。
+
+## 资料库加载
+
+食品列表首次搜索时读取两份索引和两份精简名称文件（`names-zh-search.json`、`names-en-search.json`）。打开食品详情时再读取对应分片和完整名称表，并核对来源身份、单位与版本。精简名称文件由 `node scripts/build-search-names.mjs` 从完整名称表生成，测试会检查二者完全一致。
+
+## 出错时
+
+整个应用包在 `ErrorBoundary` 中。页面渲染出错时显示恢复界面：重新加载、下载原始存储内容，或另存副本后以空白档案启动。不会删除任何已保存的数据。
