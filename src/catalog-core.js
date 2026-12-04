@@ -18,7 +18,7 @@ export function expandFood(row, raw, manifest, translation) {
   for (const [nid, key] of Object.entries(manifest.keys)) {
     const r = raw.find((r) => r.nutrient_id === nid),
       d = manifest.derivations[r?.derivation_id],
-      value = r?.amount ? Number(r.amount) : null;
+      value = r?.amount == null || String(r.amount).trim() === "" ? null : Number(r.amount);
     nutrients[key] = value;
     fields[key] = {
       value,

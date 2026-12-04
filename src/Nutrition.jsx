@@ -209,7 +209,12 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           <div className="manual-record">
             <PendingFood state={state} update={update} notify={notify} go={go} date={date} />
           </div>
-          <CommonMeals state={state} open={(type, props) => open(type, { ...props, date })} />
+          <CommonMeals
+            state={state}
+            update={update}
+            notify={notify}
+            open={(type, props) => open(type, { ...props, date })}
+          />
           <PendingNotice state={state} from={date} />
           <Section title="当日已记录营养" sub="记录不完整时，不对全天摄入下结论">
             <Nutri value={totals(meals.flatMap((m) => m.items))} />

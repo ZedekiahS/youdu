@@ -114,7 +114,10 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         persist: () =>
           setState((latest) => ({
             ...data.state,
-            otherProfiles: { ...latest.otherProfiles, [latest.profileId]: profileSnapshot(latest) },
+            // An unreadable store shows a blank placeholder; do not keep it as a profile.
+            otherProfiles: latest.loadError
+              ? { ...latest.otherProfiles }
+              : { ...latest.otherProfiles, [latest.profileId]: profileSnapshot(latest) },
           })),
       });
       notify(warning || "已恢复为新档案，原有档案未覆盖");

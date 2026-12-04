@@ -484,6 +484,26 @@ export function PlanPage({ state, update, go, open, notify }) {
                   ))}
                 </select>
               </label>
+              {state.settings.reminderFrequency === "每周一次" && (
+                <label>
+                  每周哪天
+                  <select
+                    aria-label="每周提醒日"
+                    value={state.settings.reminderWeekday ?? 1}
+                    onChange={(e) =>
+                      update((s) => {
+                        s.settings.reminderWeekday = Number(e.target.value);
+                      })
+                    }
+                  >
+                    {["周日", "周一", "周二", "周三", "周四", "周五", "周六"].map((d, i) => (
+                      <option key={d} value={i}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <ReminderControls state={state} update={update} />
           </details>

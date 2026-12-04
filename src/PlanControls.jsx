@@ -1,5 +1,5 @@
 import { togglePlanSkipped } from "./plan-state.js";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { TODAY } from "./model";
 import { Btn, Section } from "./ui";
 export function PlanActions({ plan, state, update, notify }) {
@@ -109,11 +109,18 @@ export function reminderDue(settings, now = new Date()) {
     end = settings.quietEnd || "08:00";
   if (start < end ? time >= start && time < end : time >= start || time < end) return false;
   if (settings.reminderFrequency === "工作日" && [0, 6].includes(now.getDay())) return false;
-  if (settings.reminderFrequency === "每周一次" && now.getDay() !== 1) return false;
+  if (settings.reminderFrequency === "每周一次" && now.getDay() !== (settings.reminderWeekday ?? 1))
+    return false;
   return time >= (settings.reminderTime || "19:00");
 }
 export function TodayReminder({ state, go }) {
-  return reminderDue(state.settings) ? (
+  // Re-check every minute so the reminder appears while the page stays open.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(id);
+  }, []);
+  return reminderDue(state.settings, now) ? (
     <Section title="应用内提醒" sub="按你设置的时段显示">
       <p>核对今天的安排和记录，未记录不代表没有执行。</p>
       <Btn onClick={() => go("plan")}>查看今天安排</Btn>

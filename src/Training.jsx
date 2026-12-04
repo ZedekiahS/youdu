@@ -484,26 +484,37 @@ export function SessionPage({ state, go, update, notify }) {
               </div>
             ))}
             {!session.checked.some((k) => k.startsWith(m.exerciseId + "-")) && (
-              <button
-                className="text-link"
-                onClick={() => {
-                  const other = exercises.find(
-                    (e) => !prescription.some((p) => p.exerciseId === e.id),
-                  );
-                  if (
-                    other &&
-                    update((s) => {
-                      s.activeWorkout.prescription = structuredClone(prescription);
-                      s.activeWorkout.prescription[idx].exerciseId = other.id;
-                      s.activeWorkout.moves = s.activeWorkout.prescription.map((p) => p.exerciseId);
-                    })
-                  )
-                    notify("仅替换本次动作，安排和模板保持不变");
-                }}
-              >
+              <label className="swap-move">
                 <ArrowsClockwise size={17} />
-                换一个动作
-              </button>
+                换一个动作（仅本次）
+                <select
+                  aria-label={`把${exerciseById[m.exerciseId].name}换成`}
+                  value=""
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (
+                      id &&
+                      update((s) => {
+                        s.activeWorkout.prescription = structuredClone(prescription);
+                        s.activeWorkout.prescription[idx].exerciseId = id;
+                        s.activeWorkout.moves = s.activeWorkout.prescription.map(
+                          (p) => p.exerciseId,
+                        );
+                      })
+                    )
+                      notify("仅替换本次动作，安排和模板保持不变");
+                  }}
+                >
+                  <option value="">选择动作</option>
+                  {exercises
+                    .filter((e) => !prescription.some((p) => p.exerciseId === e.id))
+                    .map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name} · {e.equipment}
+                      </option>
+                    ))}
+                </select>
+              </label>
             )}
           </Section>
         ))}

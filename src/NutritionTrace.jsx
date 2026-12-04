@@ -121,18 +121,29 @@ export function NutrientTrace({ state, route, go }) {
     </>
   );
 }
-export function CommonMeals({ state, open }) {
+export function CommonMeals({ state, open, update, notify }) {
   return state.combos?.length ? (
     <Section title="常吃组合">
       {state.combos.map((c) => (
-        <button
-          className="source-row"
-          key={c.id}
-          onClick={() => open("meal", { name: c.title, items: c.items, servings: 1 })}
-        >
-          <strong>{c.title}</strong>
-          <span>核对份量后记录 →</span>
-        </button>
+        <div className="row-between" key={c.id}>
+          <button
+            className="source-row"
+            onClick={() => open("meal", { name: c.title, items: c.items, servings: 1 })}
+          >
+            <strong>{c.title}</strong>
+            <span>核对份量后记录 →</span>
+          </button>
+          <button
+            className="text-link"
+            aria-label={`移除常吃组合${c.title}`}
+            onClick={() => {
+              if (update((s) => void (s.combos = s.combos.filter((x) => x.id !== c.id))))
+                notify("已移除这个常吃组合，已有饮食记录不受影响");
+            }}
+          >
+            移除
+          </button>
+        </div>
       ))}
     </Section>
   ) : null;

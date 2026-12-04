@@ -162,8 +162,14 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       }, "体重已保存，趋势已更新");
     if (modal.type === "water")
       save((s) => {
-        s.water[TODAY] = (s.water[TODAY] || 0) + Number(f.amount);
-      }, "已记录饮水");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > TODAY) throw Error("请核对日期");
+        const amount = Number(f.amount);
+        if (!Number.isFinite(amount) || amount < 0) throw Error("请填写饮水量");
+        if (f.mode === "total") {
+          if (amount) s.water[f.date] = amount;
+          else delete s.water[f.date];
+        } else s.water[f.date] = (s.water[f.date] || 0) + amount;
+      }, "饮水已保存");
     if (modal.type === "meal" || modal.type === "editMeal") {
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(f.date) ||
@@ -428,7 +434,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
 
   return (
     <form className="form" onSubmit={submit}>
-      {["weight", "meal", "activity", "plan", "report", "editMeal"].includes(modal.type) && (
+      {["weight", "water", "meal", "activity", "plan", "report", "editMeal"].includes(
+        modal.type,
+      ) && (
         <label>
           日期
           <DateInput
@@ -463,18 +471,28 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         </>
       )}
       {modal.type === "water" && (
-        <label>
-          饮水量（毫升）
-          <input
-            name="amount"
-            type="number"
-            min="1"
-            max="3000"
-            step="1"
-            defaultValue="250"
-            required
-          />
-        </label>
+        <>
+          <label>
+            饮水量（毫升）
+            <input
+              name="amount"
+              type="number"
+              min="0"
+              max="6000"
+              step="1"
+              defaultValue="250"
+              required
+            />
+          </label>
+          <label>
+            记录方式
+            <select name="mode" defaultValue="add">
+              <option value="add">在当天已记录量上增加</option>
+              <option value="total">更正为当天总量（填 0 清除）</option>
+            </select>
+          </label>
+          <Note>今天已记录 {state.water[TODAY] || 0} 毫升。</Note>
+        </>
       )}
       {["meal", "editMeal"].includes(modal.type) && (
         <>
