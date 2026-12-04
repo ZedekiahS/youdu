@@ -1,0 +1,10 @@
+dist/
+node_modules/
+public/
+data-source/
+qa/
+docs/
+tools/
+package-lock.json
+*.md
+*.json
