@@ -87,11 +87,16 @@ export function App() {
       notify("另一个页面刚更新了记录，已载入最新内容；请重新操作一次");
       return false;
     }
+    // The revision is written first, so the result reports exactly whether
+    // the state itself was saved: if the state write fails after the
+    // revision changed, storage still holds the previous state, which is
+    // what this tab keeps in memory, and other tabs merely reload that same
+    // state. A failure can never report "not saved" for a saved state.
+    const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     try {
-      localStorage.setItem(STORE_KEY, packState(next));
-      const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       localStorage.setItem(REVISION_KEY, stamp);
       revision.current = stamp;
+      localStorage.setItem(STORE_KEY, packState(next));
       setStorageError(false);
     } catch {
       setStorageError(true);
@@ -164,7 +169,10 @@ export function App() {
     // Ask the browser not to evict local records (needs https or localhost).
     navigator.storage?.persist?.().catch(() => {});
     const changed = (e) => {
-      if (e.storageArea === localStorage && (e.key === REVISION_KEY || e.key === null))
+      if (
+        e.storageArea === localStorage &&
+        ([STORE_KEY, REVISION_KEY].includes(e.key) || e.key === null)
+      )
         if (reloadFromStorage()) notify("已载入另一个页面保存的最新记录");
     };
     window.addEventListener("storage", changed);

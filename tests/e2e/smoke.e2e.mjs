@@ -107,3 +107,26 @@ test("a broken stored record shows a recovery screen instead of a blank page", a
   await page.getByRole("button", { name: "下载原始数据" }).waitFor();
   await context.close();
 });
+
+test("a failed save is reported as failed and leaves storage unchanged", async () => {
+  const context = await browser.newContext();
+  const { page, errors } = await open(context);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "youdu-disposable-prototype-v1-qa")
+        throw new DOMException("full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  await page.getByRole("button", { name: "快捷记录" }).click();
+  await page.getByRole("button", { name: "记录体重" }).click();
+  await page.locator('input[name="value"]').fill("59.9");
+  await page.getByRole("button", { name: "确认保存" }).click();
+  await page.getByText("浏览器存储已满或不可用").waitFor();
+  await page.reload();
+  await page.getByRole("heading", { level: 1 }).first().waitFor();
+  assert.equal(await page.getByText("59.9").count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
