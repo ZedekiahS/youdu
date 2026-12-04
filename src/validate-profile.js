@@ -109,7 +109,80 @@ function record(kind, r, state, history = false) {
     }
   }
 }
+// Anything shown as text must be text: an object here would stop the page from rendering.
+const optText = (value) => value == null || typeof value === "string";
+const textFields = [
+  "title",
+  "name",
+  "note",
+  "source",
+  "meal",
+  "amountText",
+  "kind",
+  "unit",
+  "comparator",
+  "reference",
+  "originalText",
+  "location",
+  "status",
+  "type",
+  "time",
+  "quantityMethod",
+  "date",
+];
+function displayText(r) {
+  if (!r || typeof r !== "object") fail("记录结构无效");
+  for (const key of textFields) if (!optText(r[key])) fail("记录中的文字字段无效");
+  for (const c of Array.isArray(r.corrections) ? r.corrections : [])
+    if (c?.before) displayText(c.before);
+}
+function displayFields(s) {
+  const p = s.profile;
+  if (
+    !p ||
+    typeof p !== "object" ||
+    !["goal", "preference", "constraints"].every((k) => optText(p[k]))
+  )
+    fail("档案资料无效");
+  for (const k of ["height", "targetWeight", "kcal"])
+    if (p[k] != null && p[k] !== "" && !Number.isFinite(p[k])) fail("档案数值无效");
+  for (const key of [
+    "meals",
+    "pendingMeals",
+    "weights",
+    "measurements",
+    "workouts",
+    "indicators",
+    "reports",
+    "plans",
+    "batches",
+    "combos",
+    "family",
+    "changes",
+  ])
+    for (const r of s[key] || []) displayText(r);
+  for (const d of s.deletedRecords || []) displayText(d?.record);
+  for (const key of ["saved", "shopping", "sharedRecipes"])
+    if ((s[key] || []).some((id) => typeof id !== "string")) fail("菜谱列表无效");
+  for (const c of s.changes || [])
+    if (!optText(c.reason) || !optText(c.explanation)) fail("调整记录无效");
+  for (const v of Object.values(s.water || {}))
+    if (!Number.isFinite(v) || v < 0) fail("饮水记录无效");
+  for (const v of Object.values(s.moods || {})) if (typeof v !== "string") fail("状态记录无效");
+  for (const v of Object.values(s.completeness || {}))
+    if (!["partial", "complete", "review"].includes(v)) fail("记录完整度无效");
+  for (const chat of Object.values(s.chats || {})) {
+    if (!chat || !Array.isArray(chat.messages) || !optText(chat.draft)) fail("对话记录无效");
+    for (const m of chat.messages)
+      if (!m || typeof m.text !== "string" || (m.foodRefs || []).some((f) => !optText(f?.name)))
+        fail("对话记录无效");
+  }
+  for (const [key, value] of Object.entries(s.settings || {}))
+    if (value != null && !["string", "boolean", "number"].includes(typeof value))
+      fail("设置无效：" + key);
+}
 export function validateProfileRecords(s) {
+  displayFields(s);
   for (const key of [
     "settings",
     "chats",

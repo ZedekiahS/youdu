@@ -49,6 +49,14 @@ function EnglishNameDetails({ translation: t }) {
   );
 }
 
+function readView(key) {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+}
+
 export function FoodDetail({ state, go, route, open, update }) {
   const recordAt = route.indexOf("record"),
     revisionAt = route.indexOf("revision");
@@ -89,17 +97,19 @@ export function FoodDetail({ state, go, route, open, update }) {
   const currentGrams = current
     ? round((current.grams * draft.servings) / recipe.servings, 2)
     : null;
-  const viewKey = route[1] + "/" + (recipe?.id || "standard"),
-    saved = state.foodViews?.[viewKey];
+  // A viewing preference for this browser tab, not part of the profile or backup.
+  const viewKey = "youdu-food-view:" + route[1] + "/" + (recipe?.id || "standard"),
+    saved = readView(viewKey);
   const [mode, setMode] = useState(saved?.mode || (currentGrams != null ? "recipe" : "standard")),
     [manual, setManual] = useState(saved?.manual || 100);
   const selectView = (nextMode, nextManual) => {
     setMode(nextMode);
     setManual(nextManual);
-    update((s) => {
-      s.foodViews ||= {};
-      s.foodViews[viewKey] = { mode: nextMode, manual: nextManual };
-    });
+    try {
+      sessionStorage.setItem(viewKey, JSON.stringify({ mode: nextMode, manual: nextManual }));
+    } catch {
+      // The view still works for this visit without saving the preference.
+    }
   };
   if (loading) return <p role="status">正在读取食品原始数据…</p>;
   if (loadError)

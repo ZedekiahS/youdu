@@ -1,5 +1,5 @@
 import extraRecipes from "./recipes-extra.json";
-import { migrateState } from "./storage-core.js";
+import { migrateState, unpackState } from "./storage-core.js";
 import { calculate, revisionOf } from "./nutrition-core.js";
 import foods from "./foods.json";
 import motionExercises from "./motion-exercises.json";
@@ -260,19 +260,20 @@ export function initialState(demo = true) {
   }
   return migrateState(s, uid());
 }
-export const STORE_KEY =
-  "youdu-disposable-prototype-v1" +
-  (typeof location !== "undefined" && new URLSearchParams(location.search).has("sandbox")
-    ? "-qa"
-    : "");
+// Only ?sandbox=1 opens the separate QA profile store.
+export const SANDBOX =
+  typeof location !== "undefined" && new URLSearchParams(location.search).get("sandbox") === "1";
+export const STORE_KEY = "youdu-disposable-prototype-v1" + (SANDBOX ? "-qa" : "");
+// Changes whenever any tab saves; a tab whose copy is older must reload first.
+export const REVISION_KEY = STORE_KEY + "-rev";
+export function readStoredState(raw = localStorage.getItem(STORE_KEY)) {
+  return raw ? migrateState(unpackState(raw)) : null;
+}
 export function loadState() {
   const raw = localStorage.getItem(STORE_KEY);
-  if (!raw)
-    return initialState(
-      typeof location !== "undefined" && new URLSearchParams(location.search).has("sandbox"),
-    );
+  if (!raw) return initialState(SANDBOX);
   try {
-    const old = JSON.parse(raw);
+    const old = unpackState(raw);
     const s = migrateState(old);
     if (old.version === 1 && !localStorage.getItem(STORE_KEY + "-before-v2"))
       localStorage.setItem(STORE_KEY + "-before-v2", raw);
@@ -290,7 +291,7 @@ export function loadState() {
 }
 export async function reportStore(mode, id, file) {
   const db = await new Promise((resolve, reject) => {
-    const r = indexedDB.open("youdu-prototype-files", 1);
+    const r = indexedDB.open("youdu-prototype-files" + (SANDBOX ? "-qa" : ""), 1);
     r.onupgradeneeded = () => r.result.createObjectStore("reports");
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);

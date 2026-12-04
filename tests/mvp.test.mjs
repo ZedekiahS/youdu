@@ -89,7 +89,7 @@ test("migration and backup round trip retain snapshots, draft and report links w
         unit: "mmol/L",
       },
     ],
-    chats: { draft: "未发送的测试草稿" },
+    chats: { general: { messages: [], draft: "未发送的测试草稿", context: null } },
   };
   const s = migrateState(old, "test-a");
   assert.equal(old.version, 1);
@@ -107,7 +107,7 @@ test("migration and backup round trip retain snapshots, draft and report links w
   );
   assert.equal(restored.state.meals[0].items[0].grams, 150);
   assert.equal(restored.state.meals[0].items[0].snapshot.revision, "test-r1");
-  assert.equal(restored.state.chats.draft, old.chats.draft);
+  assert.equal(restored.state.chats.general.draft, old.chats.general.draft);
   assert.equal(restored.state.indicators[0].reportId, "restored-report");
   assert.equal(restored.files[0].id, "restored-report");
   assert.equal(restored.files[0].base64, pack.files[0].base64);

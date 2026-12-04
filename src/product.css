@@ -4509,3 +4509,9 @@ a.text-link {
 .food-browser .food-identity > strong {
   font-size: 14px;
 }
+
+.crash-screen {
+  max-width: 640px;
+  margin: 48px auto;
+  padding: 24px;
+}

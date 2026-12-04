@@ -32,6 +32,8 @@ export function AssistantPage({ state, go, update, route, notify }) {
           ? { type: "plan", id: route[2] }
           : null;
   const chat = state.chats?.[key] || { messages: [], draft: "", context };
+  // Typing stays in memory; the draft is saved on blur, not on every key.
+  const [draft, setDraft] = useState(chat.draft || "");
   const messages = chat.messages,
     scroll = useRef();
   const recipe =
@@ -93,8 +95,8 @@ export function AssistantPage({ state, go, update, route, notify }) {
     try {
       const known = /训练|调整|忙|分钟|不舒服|今天|记录|复盘|体重|来源|这道|菜谱/.test(text);
       const matches = known ? [] : assistantFoodMatches((await loadCatalog()).entries, text);
-      if (!alive.current) return;
-      update((s) => {
+      if (!alive.current) return false;
+      return update((s) => {
         if (s.profileId !== owner) return;
         const c = ensure(s);
         let answer,
@@ -429,25 +431,30 @@ export function AssistantPage({ state, go, update, route, notify }) {
             className="chat-compose"
             onSubmit={(e) => {
               e.preventDefault();
-              if (state.settings.ai) ask(chat.draft);
+              if (state.settings.ai)
+                ask(draft).then((sent) => {
+                  if (sent) setDraft("");
+                });
             }}
           >
             <input
               aria-label="给 AI 助手的消息"
               disabled={!state.settings.ai}
               placeholder={state.settings.ai ? "输入问题，或选择演示场景…" : "开启演示后可以提问"}
-              value={chat.draft}
-              onChange={(e) =>
-                update((s) => {
-                  ensure(s).draft = e.target.value;
-                })
-              }
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => {
+                if (draft !== (chat.draft || ""))
+                  update((s) => {
+                    ensure(s).draft = draft;
+                  });
+              }}
               maxLength="1000"
             />
             <button
               className="send-btn"
               aria-label="发送消息"
-              disabled={!state.settings.ai || busy || !chat.draft.trim()}
+              disabled={!state.settings.ai || busy || !draft.trim()}
             >
               <PaperPlaneTilt size={21} />
             </button>

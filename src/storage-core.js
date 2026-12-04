@@ -55,6 +55,8 @@ export function migrateState(input, id = "legacy-local") {
   ])
     s[k] ||= {};
   delete s.recordContext;
+  // Food view preferences now live in sessionStorage.
+  delete s.foodViews;
   s.settings ||= {};
   s.settings.cloudAI = false;
   s.settings.sync = false;
@@ -194,4 +196,51 @@ export function asNewProfile(backup, newId, makeId) {
   }
   data.files = data.files.map((f) => ({ ...f, id: reportIds.get(f.id) }));
   return data;
+}
+
+// Local storage keeps each distinct food snapshot once. Records keep a
+// reference, so a long diary does not repeat the same source evidence for
+// every meal, correction and deleted copy. Backups stay in the plain format.
+export const PACKED_FORMAT = "youdu-packed";
+export function packState(state) {
+  const ids = new Map(),
+    table = [];
+  const body = JSON.stringify(state, (key, value) => {
+    if (key === "snapshot" && value && typeof value === "object" && !Array.isArray(value)) {
+      const json = JSON.stringify(value);
+      let index = ids.get(json);
+      if (index === undefined) {
+        index = table.length;
+        ids.set(json, index);
+        table.push(json);
+      }
+      return { $snapshot: index };
+    }
+    return value;
+  });
+  return `{"format":"${PACKED_FORMAT}","version":1,"snapshots":[${table.join(",")}],"state":${body}}`;
+}
+function restoreSnapshots(node, table) {
+  if (Array.isArray(node)) {
+    for (const item of node) restoreSnapshots(item, table);
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "snapshot" && value && typeof value === "object" && "$snapshot" in value) {
+      const snapshot = table[value.$snapshot];
+      if (!Number.isInteger(value.$snapshot) || !snapshot || typeof snapshot !== "object")
+        throw Error("存储中的食品快照缺失；原数据未覆盖");
+      node[key] = structuredClone(snapshot);
+    } else restoreSnapshots(value, table);
+  }
+}
+// Accepts both the packed format and the earlier plain JSON.
+export function unpackState(text) {
+  const data = JSON.parse(text);
+  if (data?.format !== PACKED_FORMAT) return data;
+  if (data.version !== 1 || !Array.isArray(data.snapshots) || !data.state)
+    throw Error("存储格式无法识别；原数据未覆盖");
+  restoreSnapshots(data.state, data.snapshots);
+  return data.state;
 }

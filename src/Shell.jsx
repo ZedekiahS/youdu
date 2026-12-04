@@ -1,5 +1,6 @@
 import { subscribeToday, todaySnapshot, refreshToday } from "./day-clock.js";
 import { planStatus } from "./plan-state.js";
+import { backupDue } from "./backup-reminder.js";
 import { PendingNotice } from "./PendingFood";
 import { TodayReminder } from "./PlanControls";
 import { pauseSession } from "./follow-clock.js";
@@ -24,7 +25,8 @@ import {
   Scales,
   List,
 } from "@phosphor-icons/react";
-import { TODAY, STORE_KEY, loadState, totals } from "./model";
+import { TODAY, STORE_KEY, REVISION_KEY, loadState, readStoredState, totals } from "./model";
+import { packState } from "./storage-core.js";
 import { Btn, Section, Empty, Note, Stat, Nutri, fmt } from "./ui";
 import { FoodPage, RecipePage, CookPage } from "./Nutrition";
 import { ExercisePage } from "./Movement";
@@ -61,14 +63,36 @@ export function App() {
   };
   const stateRef = useRef(state);
   stateRef.current = state;
+  const revision = useRef(localStorage.getItem(REVISION_KEY));
+  // Another tab saved since this tab last read: load its records instead of
+  // writing an older copy over them.
+  const reloadFromStorage = () => {
+    try {
+      const latest = readStoredState();
+      revision.current = localStorage.getItem(REVISION_KEY);
+      if (!latest) return false;
+      stateRef.current = latest;
+      commitState(latest);
+      setModal(null);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const setState = (value) => {
     const next = typeof value === "function" ? value(stateRef.current) : value;
     if (next.loadError) return false;
+    if (localStorage.getItem(REVISION_KEY) !== revision.current) {
+      reloadFromStorage();
+      notify("另一个页面刚更新了记录，已载入最新内容；请重新操作一次");
+      return false;
+    }
     try {
-      if (!next.loadError) {
-        localStorage.setItem(STORE_KEY, JSON.stringify(next));
-        setStorageError(false);
-      }
+      localStorage.setItem(STORE_KEY, packState(next));
+      const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem(REVISION_KEY, stamp);
+      revision.current = stamp;
+      setStorageError(false);
     } catch {
       setStorageError(true);
       return false;
@@ -137,6 +161,14 @@ export function App() {
   }, []);
   useEffect(() => {
     document.title = "有度 · 私人试用版";
+    // Ask the browser not to evict local records (needs https or localhost).
+    navigator.storage?.persist?.().catch(() => {});
+    const changed = (e) => {
+      if (e.storageArea === localStorage && (e.key === REVISION_KEY || e.key === null))
+        if (reloadFromStorage()) notify("已载入另一个页面保存的最新记录");
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, []);
   useEffect(() => {
     setModal(null);
@@ -346,6 +378,15 @@ function Today({ state, go, open, update }) {
       </div>
       <TodayReminder state={state} go={go} />
       <PendingNotice state={state} />
+      {backupDue(state, TODAY) && (
+        <Note tone="warning">
+          {state.lastBackupAt ? "距离上次导出备份已超过两周。" : "这个档案还没有导出过备份。"}
+          记录只保存在此浏览器，可能被系统清除。
+          <button className="text-link" onClick={() => go("settings")}>
+            去导出备份
+          </button>
+        </Note>
+      )}
       <p className="current-goal">
         当前目标：{state.profile.goal} · {state.profile.name}
       </p>

@@ -81,6 +81,9 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
       a.download = "youdu-" + TODAY + ".backup.json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      update((s) => {
+        s.lastBackupAt = new Date().toISOString();
+      });
       notify("已导出当前档案，含本地报告原件");
     } catch (e) {
       setError(e.message);
@@ -234,6 +237,12 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         </button>
       </Section>
       <Section title="可恢复备份" sub="只导出当前档案；导入总是新增档案，不覆盖其他人">
+        <p>
+          {state.lastBackupAt
+            ? `上次导出：${state.lastBackupAt.slice(0, 10)}`
+            : "这个档案还没有导出过备份。"}
+          浏览器可能在长期未访问后清除本地资料，建议每两周导出一次。
+        </p>
         <div className="workflow-actions">
           <Btn disabled={busy} onClick={backup}>
             导出备份（含报告原件）
