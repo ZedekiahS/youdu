@@ -102,4 +102,14 @@ test("the weekly report averages recorded days only and compares with last week"
   assert.equal(previous.kcal.value, 1200);
   assert.equal(week.minutes, 30);
   assert.ok(notes[0].includes("2 天没有饮食记录"));
+  s.pendingMeals.push({
+    id: "p",
+    date: "2026-12-03",
+    meal: "晚餐",
+    title: "外卖",
+    amountText: "一份",
+  });
+  const withPending = weeklyReport(s, "2026-11-30", "2026-12-03");
+  assert.equal(withPending.week.pendingOnlyDays, 1);
+  assert.ok(withPending.notes[0].startsWith("1 天没有饮食记录，1 天只有待核对的饮食"));
 });

@@ -84,11 +84,12 @@ export default defineConfig({
         "youdu-raw-storage-*.json",
         "*.crdownload",
         "*.part",
+        "**/.youdu-sync/**",
       ],
     },
     watch: {
       // Browsers can exclusively lock both partial downloads and the final backup on Windows.
-      ignored: privateDownloads,
+      ignored: [...privateDownloads, "**/.youdu-sync/**"],
     },
     warmup: {
       clientFiles: ["./src/main.jsx"],

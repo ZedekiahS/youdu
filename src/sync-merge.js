@@ -120,7 +120,7 @@ const datedSort = (list) =>
 
 // Returns the merged profile and counts; neither input is changed. Throws when
 // the result would not be a valid profile, so nothing is saved.
-export function mergeProfiles(local, remote, now = new Date().toISOString()) {
+export function mergeProfiles(local, remote, now = new Date().toISOString(), { device } = {}) {
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
@@ -195,6 +195,34 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
       }
     }
   }
+  // Water is added up in steps, so two devices adding 250 ml each must give
+  // 500 ml, not whichever came last. Compare both sides with the amount both
+  // last agreed on (syncBase) and keep both changes.
+  const agreed = out.syncBase?.water || {},
+    ourWater = local.water || {},
+    theirWater = theirs.water || {};
+  for (const date of new Set([...Object.keys(ourWater), ...Object.keys(theirWater)])) {
+    const was = agreed[date] || 0,
+      mine = ourWater[date] || 0,
+      other = theirWater[date] || 0;
+    const value =
+      mine !== was && other !== was ? Math.max(0, mine + other - was) : mine !== was ? mine : other;
+    if (value) out.water[date] = value;
+    else delete out.water[date];
+  }
+  // Portions eaten by other profiles on other devices, per device. This device's
+  // own other profiles are counted directly, so its own entry is dropped.
+  const theirBatches = new Map((theirs.batches || []).map((b) => [b.id, b])),
+    ourBatches = new Map((local.batches || []).map((b) => [b.id, b]));
+  for (const b of out.batches) {
+    const held = {
+      ...(ourBatches.get(b.id)?.syncHeld || {}),
+      ...(theirBatches.get(b.id)?.syncHeld || {}),
+    };
+    if (device) delete held[device];
+    if (Object.keys(held).length) b.syncHeld = held;
+    else delete b.syncHeld;
+  }
   // A "complete" mark covers the diary that device saw. If the merged diary for
   // that day differs from it, ask for the day to be confirmed again.
   for (const [date, mark] of Object.entries(out.completeness))
@@ -211,10 +239,25 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
   out.syncTombstones = [...tombs.values()];
   if ((theirs.lastBackupAt || "") > (out.lastBackupAt || ""))
     out.lastBackupAt = theirs.lastBackupAt;
-  out.lastSyncAt = now;
+  markSynced(out, now);
   validateProfileRecords(out);
   const reportIds = new Set(out.reports.map((r) => r.id));
   if (out.indicators.some((i) => !reportIds.has(i.reportId)))
     throw Error("两边的报告与指标对应不上，未合并；两台设备的资料都没有改动");
   return { state: out, counts };
+}
+
+// Records what both devices now agree on; the next merge compares against it.
+export function markSynced(p, now = new Date().toISOString()) {
+  p.lastSyncAt = now;
+  p.syncBase = { water: { ...(p.water || {}) } };
+  return p;
+}
+export function dropOwnHolds(p, device) {
+  for (const b of p.batches || [])
+    if (b.syncHeld?.[device] != null) {
+      delete b.syncHeld[device];
+      if (!Object.keys(b.syncHeld).length) delete b.syncHeld;
+    }
+  return p;
 }

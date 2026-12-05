@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { buildBackupFile } from "./backup-file.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
-import { mergeProfiles } from "./sync-merge.js";
+import { mergeProfiles, markSynced, dropOwnHolds } from "./sync-merge.js";
+import { batchEntries, heldOnOtherDevices } from "./workflows.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
 import { profileWriter, reportStore, STORE_KEY, SANDBOX, uid } from "./model";
@@ -17,7 +18,16 @@ const readCode = () => {
     return "";
   }
 };
-const device = () =>
+function deviceId() {
+  try {
+    let id = localStorage.getItem("youdu-sync-device");
+    if (!id) localStorage.setItem("youdu-sync-device", (id = uid()));
+    return id;
+  } catch {
+    return "this-device";
+  }
+}
+const deviceName = () =>
   /iPhone|iPad/.test(navigator.userAgent)
     ? "iPhone/iPad"
     : /Android/.test(navigator.userAgent)
@@ -79,12 +89,31 @@ export function LanSync({ state, setState, getState, notify, update }) {
     setCode(value);
     check(value);
   }
-  async function upload(s) {
-    const blob = await buildBackupFile(s, (id) => reportStore("get", id), readBase64, {
-      snapshot: profileSnapshot,
-      extra: { device: device() },
+  // Sends profile `owner` as it is now. Each shared batch carries the portions
+  // that other profiles on this device have eaten, so the other device cannot
+  // hand them out again.
+  async function upload(owner) {
+    const latest = getState(),
+      p = latest.profileId === owner ? latest : latest.otherProfiles?.[owner];
+    if (!p) throw Error("这个档案已不在本机，未发送");
+    const me = deviceId();
+    const snapshot = (profile) => {
+      const copy = profileSnapshot(profile);
+      for (const b of copy.batches) {
+        const held = batchEntries(latest, b.id)
+          .filter((m) => m.profileId !== owner)
+          .reduce((n, m) => n + (m.batchPortions || 0), 0);
+        b.syncHeld = { ...(b.syncHeld || {}) };
+        if (held) b.syncHeld[me] = Number(held.toFixed(2));
+        else delete b.syncHeld[me];
+      }
+      return copy;
+    };
+    const blob = await buildBackupFile(p, (id) => reportStore("get", id), readBase64, {
+      snapshot,
+      extra: { device: deviceName(), deviceId: me },
     });
-    await call("profiles/" + encodeURIComponent(s.profileId), code, {
+    await call("profiles/" + encodeURIComponent(owner), code, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: blob,
@@ -107,7 +136,8 @@ export function LanSync({ state, setState, getState, notify, update }) {
   // Pull this profile from the computer, merge, save, then send the merged copy back.
   const syncNow = () =>
     run(async () => {
-      const base = getState();
+      const base = getState(),
+        owner = base.profileId;
       if (base.loadError) throw Error("本机档案读取失败，暂不能同步");
       if (base.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再同步");
       let text = null;
@@ -119,7 +149,25 @@ export function LanSync({ state, setState, getState, notify, update }) {
       let summary = "电脑上还没有这个档案，已发送本机记录";
       if (text) {
         const data = validateBackup(JSON.parse(text));
-        const { state: merged, counts } = mergeProfiles(profileSnapshot(base), data.state);
+        const { state: merged, counts } = mergeProfiles(
+          profileSnapshot(base),
+          data.state,
+          undefined,
+          {
+            device: deviceId(),
+          },
+        );
+        // Shared batches: all profiles on this device plus other devices' family
+        // portions must still fit in what was cooked.
+        const together = { ...merged, otherProfiles: base.otherProfiles };
+        for (const b of merged.batches) {
+          const used = batchEntries(together, b.id).reduce((n, m) => n + (m.batchPortions || 0), 0),
+            total = used + (b.reservedPortions || 0) + heldOnOtherDevices(b);
+          if (total > b.servings + 0.000001)
+            throw Error(
+              `“${b.title || "这次制作"}”在两台设备上一共记了 ${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份。请先在其中一台更正或删除多记的份量，再同步；两边资料都没有改动`,
+            );
+        }
         const incoming = newReports(base, merged).map((r) =>
           decodeOriginal(data.files.find((f) => f.id === r.id)),
         );
@@ -155,7 +203,13 @@ export function LanSync({ state, setState, getState, notify, update }) {
             ? `已合并：新增 ${counts.added} 条，更新 ${counts.updated} 条，移除 ${counts.removed} 条`
             : "两边记录一致") + (warning ? "；" + warning : "");
       }
-      await upload(getState());
+      // The profile that was open when sync started, even if another is open now.
+      await upload(owner);
+      if (!text)
+        update((s) => {
+          const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
+          if (p) markSynced(p);
+        });
       return summary;
     });
   const take = (entry) =>
@@ -165,7 +219,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
       const known = getState();
       if (known.profileId === entry.id || known.otherProfiles?.[entry.id])
         throw Error("本机已有这个档案，请切换到它再同步");
-      const added = { ...data.state, lastSyncAt: new Date().toISOString() };
+      const added = markSynced(dropOwnHolds(data.state, deviceId()));
       const warning = await writeReportFiles({
         files: data.files.map(decodeOriginal),
         operationId: uid(),
@@ -237,7 +291,8 @@ export function LanSync({ state, setState, getState, notify, update }) {
       {error && <p role="alert">{error}</p>}
       <Help title="同步怎么工作">
         <p>
-          电脑上的预览服务器只在内存里暂存每台设备最近发来的一份档案，不写入硬盘，关掉就清空。合并在设备上进行：同一条记录取最近修改的一边，在一边删除的记录在另一边也移到“已删除”，可以恢复。
+          电脑上的预览服务器保存每台设备最近发来的一份档案（在项目的 .youdu-sync
+          文件夹里，只在这台电脑上），重启后仍在。合并在设备上进行：同一条记录取最近修改的一边，在一边删除的记录在另一边也移到“已删除”，可以恢复；两边各自记的饮水会相加。
         </p>
         <p>
           点“同步”时，这台设备先取回电脑上最新的一份，合并后再发回去。所以在手机上记完点一次，回到电脑上再点一次，两边就一致了。报告原件也会同步；正在进行的训练不同步。同步不是备份，仍请定期导出备份。

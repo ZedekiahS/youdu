@@ -237,6 +237,12 @@ export function batchEntries(state, batchId) {
       .map((m) => ({ ...m, profileId: p.profileId, profileName: p.profile?.name })),
   );
 }
+// Portions other devices' family profiles took from this batch (LAN sync).
+export const heldOnOtherDevices = (batch) =>
+  Object.values(batch.syncHeld || {}).reduce(
+    (n, v) => n + (Number.isFinite(v) && v > 0 ? v : 0),
+    0,
+  );
 export function remainingServings(state, batchId, excludeMealId) {
   const batch = [state, ...Object.values(state.otherProfiles || {})]
     .flatMap((p) => p.batches || [])
@@ -245,7 +251,14 @@ export function remainingServings(state, batchId, excludeMealId) {
   const used = batchEntries(state, batchId)
     .filter((m) => m.id !== excludeMealId)
     .reduce((n, m) => n + (m.batchPortions || 0), 0);
-  return Math.max(0, Number((batch.servings - (batch.reservedPortions || 0) - used).toFixed(2)));
+  return Math.max(
+    0,
+    Number(
+      (batch.servings - (batch.reservedPortions || 0) - heldOnOtherDevices(batch) - used).toFixed(
+        2,
+      ),
+    ),
+  );
 }
 export function portionItems(batch, portion) {
   return batch.items.map((i) => ({

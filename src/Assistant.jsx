@@ -11,7 +11,7 @@ import {
   ArrowCounterClockwise,
   ForkKnife,
 } from "@phosphor-icons/react";
-import { TODAY, recipeById, foodById, totals, uid } from "./model";
+import { TODAY, recipeById, foodById, totals, uid, STORE_KEY } from "./model";
 import { Btn, Section, Disclosure, Help, Note, fmt } from "./ui";
 import {
   proposeAdjustment,
@@ -38,9 +38,25 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
   const chat = state.chats?.[key] || { messages: [], draft: "", context };
   // Typing stays in memory and is saved shortly after it pauses, when the page
   // is hidden, and when leaving; not a full write on every key.
-  const [draft, setDraft] = useState(chat.draft || "");
+  // Each keystroke also goes to sessionStorage (this tab only), so a refresh
+  // right after typing does not lose text the debounced save has not written.
+  const sessionKey = `youdu-assistant-draft:${STORE_KEY}:${state.profileId}:${key}`;
+  const [draft, setDraft] = useState(() => {
+    try {
+      return sessionStorage.getItem(sessionKey) ?? chat.draft ?? "";
+    } catch {
+      return chat.draft || "";
+    }
+  });
   const typed = useRef(draft);
   typed.current = draft;
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(sessionKey, draft);
+    } catch {
+      // The profile save below still keeps it.
+    }
+  }, [draft]);
   const saveDraft = useRef();
   saveDraft.current = () => {
     const text = typed.current,
@@ -59,9 +75,12 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
     const hide = () => {
       if (document.hidden) saveDraft.current();
     };
+    const leave = () => saveDraft.current();
     document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", leave);
     return () => {
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", leave);
       saveDraft.current();
     };
   }, []);

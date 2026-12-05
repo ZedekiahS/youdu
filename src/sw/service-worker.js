@@ -31,7 +31,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 async function fromCacheFirst(request, name) {
-  const hit = await caches.match(request);
+  const hit = await caches.match(request, { ignoreVary: true });
   if (hit) return hit;
   const response = await fetch(request);
   if (response.ok) (await caches.open(name)).put(request, response.clone());
@@ -39,7 +39,7 @@ async function fromCacheFirst(request, name) {
 }
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(DATA),
-    hit = await cache.match(request);
+    hit = await cache.match(request, { ignoreVary: true });
   const fresh = fetch(request)
     .then((response) => {
       if (response.ok) cache.put(request, response.clone());
@@ -56,7 +56,9 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     // Newest page when the computer is reachable, the cached app otherwise.
     event.respondWith(
-      fetch(request).catch(() => caches.match("/index.html").then((r) => r || Response.error())),
+      fetch(request).catch(() =>
+        caches.match("/index.html", { ignoreVary: true }).then((r) => r || Response.error()),
+      ),
     );
     return;
   }

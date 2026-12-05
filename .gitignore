@@ -15,3 +15,4 @@ youdu-raw-storage-*.json
 *.part
 __pycache__/
 certs/
+.youdu-sync/

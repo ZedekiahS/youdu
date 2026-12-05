@@ -491,7 +491,13 @@ function Today({ state, go, open, update }) {
           label="今日已记录摄入"
           value={fmt(n.kcal)}
           unit={state.profile.kcal ? `/ ${fmt(state.profile.kcal)} 千卡` : "千卡"}
-          sub={`${meals.length} 条记录 · 记录可能不完整`}
+          sub={
+            state.profile.kcal && n.kcal != null
+              ? n.kcal <= state.profile.kcal
+                ? `还可摄入约 ${fmt(state.profile.kcal - n.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
+                : `已超出参考值 ${fmt(n.kcal - state.profile.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
+              : `${meals.length} 条记录 · 记录可能不完整`
+          }
           icon={ForkKnife}
         />
         <Stat

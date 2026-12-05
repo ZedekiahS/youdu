@@ -1,15 +1,47 @@
-// LAN sync mailbox, served by the dev and preview servers. It holds the latest
-// copy each device sent, in memory only: nothing is written to disk and all of
-// it is gone when the server stops. Devices merge locally (src/sync-merge.js).
+// LAN sync mailbox, served by the dev and preview servers. It keeps the latest
+// copy each device sent, in memory and in .youdu-sync/ on this computer (ignored
+// by git), so a restart (for example switching from http to https) keeps it.
+// Devices merge locally (src/sync-merge.js).
 import { randomInt } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 const MAX_BYTES = 130 * 1024 * 1024,
   MAX_FAILURES = 20,
   PREFIX = "/__youdu-sync";
 
-export function lanSyncRelay(server, { log = false, code = process.env.YOUDU_SYNC_CODE } = {}) {
+export function lanSyncRelay(
+  server,
+  {
+    log = false,
+    code = process.env.YOUDU_SYNC_CODE,
+    dir = process.env.YOUDU_SYNC_DIR || ".youdu-sync",
+  } = {},
+) {
   const secret = /^\d{6}$/.test(code || "") ? code : String(randomInt(0, 1e6)).padStart(6, "0");
   const boxes = new Map();
+  if (dir)
+    try {
+      for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+        const box = JSON.parse(readFileSync(path.join(dir, name), "utf8"));
+        if (box?.id && box.space && typeof box.body === "string")
+          boxes.set(box.space + ":" + box.id, box);
+      }
+    } catch {
+      // No saved copies yet.
+    }
+  const keep = (box) => {
+    if (!dir) return;
+    try {
+      mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${box.space}-${box.id}.json`);
+      writeFileSync(file + ".tmp", JSON.stringify(box));
+      renameSync(file + ".tmp", file);
+    } catch (e) {
+      rmSync(path.join(dir, `${box.space}-${box.id}.json.tmp`), { force: true });
+      console.warn("有度同步：未能把副本写入 " + dir + "：" + e.message);
+    }
+  };
   let failures = 0;
   if (log)
     server.httpServer?.once("listening", () =>
@@ -74,7 +106,7 @@ export function lanSyncRelay(server, { log = false, code = process.env.YOUDU_SYN
         }
         if (meta?.format !== "youdu-backup" || meta.state?.profileId !== id)
           return send(response, 400, { error: "内容与档案编号不符" });
-        boxes.set(key, {
+        const box = {
           id,
           space,
           body,
@@ -82,7 +114,9 @@ export function lanSyncRelay(server, { log = false, code = process.env.YOUDU_SYN
           name: String(meta.state.profile?.name || "").slice(0, 80),
           device: String(meta.device || "").slice(0, 40),
           sentAt: new Date().toISOString(),
-        });
+        };
+        boxes.set(key, box);
+        keep(box);
         send(response, 200, { ok: true });
       });
       return;

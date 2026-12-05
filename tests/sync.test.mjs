@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { migrateState } from "../src/storage-core.js";
 import { removeRecord } from "../src/record-history.js";
-import { stampChanges, mergeProfiles } from "../src/sync-merge.js";
+import { stampChanges, mergeProfiles, markSynced } from "../src/sync-merge.js";
+import { remainingServings } from "../src/workflows.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { lanSyncRelay } from "../scripts/lan-sync-relay.mjs";
 
 const base = () =>
@@ -57,7 +61,7 @@ test("merge keeps both devices' new records and the newer side of each change", 
       ["w2", 69.5],
     ],
   );
-  assert.equal(state.water["2026-12-02"], 750, "phone's later water entry wins");
+  assert.equal(state.water["2026-12-02"], 1000, "both devices added water that day");
   assert.equal(state.profile.name, "电脑上改的名字", "only the computer changed the name");
   assert.deepEqual(counts, { added: 1, updated: 0, removed: 0 });
   // Merging the result back on the phone converges to the same records.
@@ -102,7 +106,10 @@ test("the relay needs the sync code and keeps copies apart per space", async () 
     req.url = req.url.slice(prefix.length) || "/";
     fn(req, res);
   });
-  lanSyncRelay({ middlewares: { use: (p, fn) => handlers.push([p, fn]) } }, { code: "123456" });
+  lanSyncRelay(
+    { middlewares: { use: (p, fn) => handlers.push([p, fn]) } },
+    { code: "123456", dir: false },
+  );
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}/__youdu-sync/`;
   const go = (path, code = "123456", init = {}) =>
@@ -148,4 +155,77 @@ test("a day marked complete on one device asks again when the other added a meal
   assert.equal(mergeProfiles(phone, pc, "T9").state.completeness["2026-12-01"], "review");
   const quiet = edit(start, (x) => (x.water["2026-12-01"] = 100), "T2");
   assert.equal(mergeProfiles(pc, quiet, "T9").state.completeness["2026-12-01"], "complete");
+});
+
+test("water added on both devices is added up, not overwritten", () => {
+  const start = markSynced(
+    edit(base(), (x) => (x.water["2026-12-01"] = 0), "T1"),
+    "T1",
+  );
+  const pc = edit(start, (x) => (x.water["2026-12-01"] = 250), "T2");
+  const phone = edit(start, (x) => (x.water["2026-12-01"] = 250), "T3");
+  // The computer syncs first (the computer's copy on the relay is still `start`),
+  // then the phone, then the computer again.
+  const pcSent = mergeProfiles(pc, start, "T4").state;
+  assert.equal(pcSent.water["2026-12-01"], 250);
+  const onPhone = mergeProfiles(phone, pcSent, "T5").state;
+  assert.equal(onPhone.water["2026-12-01"], 500);
+  // The computer then takes the phone's merged copy without counting twice.
+  assert.equal(mergeProfiles(pcSent, onPhone, "T6").state.water["2026-12-01"], 500);
+  // A later correction on one side wins over the agreed amount.
+  const fixed = edit(onPhone, (x) => (x.water["2026-12-01"] = 300), "T6");
+  assert.equal(mergeProfiles(onPhone, fixed, "T7").state.water["2026-12-01"], 300);
+});
+
+test("family portions held on another device stay reserved after sync", () => {
+  const egg = { id: "egg", basisUnit: "g", nutrients: { kcal: 150 } };
+  const batch = {
+    id: "b",
+    title: "炖菜",
+    date: "2026-12-01",
+    servings: 2,
+    items: [{ foodId: "egg", grams: 200, snapshot: egg }],
+    syncHeld: { pc: 1 },
+  };
+  const pcCopy = edit(base(), (x) => x.batches.push(structuredClone(batch)), "T1");
+  // The phone received the batch with the computer's family portion held.
+  const phone = mergeProfiles(base(), pcCopy, "T2", { device: "phone" }).state;
+  assert.equal(remainingServings(phone, "b"), 1);
+  // Back on the computer its own entry is dropped: it counts its own profiles directly.
+  const back = mergeProfiles(pcCopy, phone, "T3", { device: "pc" }).state;
+  assert.equal(back.batches[0].syncHeld, undefined);
+});
+
+test("the relay keeps sent copies across a restart", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "youdu-relay-"));
+  const handlers = [];
+  const fake = { middlewares: { use: (p, fn) => handlers.push(fn) } };
+  const call = (fn, method, url, body) =>
+    new Promise((resolve) => {
+      const req = new http.IncomingMessage();
+      Object.assign(req, { method, url, headers: { "x-youdu-sync-code": "111111" } });
+      const res = {
+        writeHead: (status) => ((res.status = status), res),
+        end: (b) => resolve({ status: res.status, body: b }),
+      };
+      fn(req, res);
+      if (body) req.push(body);
+      req.push(null);
+    });
+  try {
+    lanSyncRelay(fake, { code: "111111", dir });
+    const body = JSON.stringify({
+      format: "youdu-backup",
+      state: { profileId: "p1", profile: { name: "我" } },
+    });
+    assert.equal((await call(handlers[0], "PUT", "/profiles/p1", body)).status, 200);
+    lanSyncRelay(fake, { code: "111111", dir });
+    const list = JSON.parse((await call(handlers[1], "GET", "/profiles")).body);
+    assert.deepEqual(
+      list.map((x) => x.id),
+      ["p1"],
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

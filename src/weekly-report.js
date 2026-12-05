@@ -29,6 +29,7 @@ function summarize(state, start, today, lookup) {
     return {
       date,
       recorded: entries.length > 0,
+      pending: (state.pendingMeals || []).some((m) => m.date === date),
       complete: state.completeness?.[date] === "complete",
       n: entries.length
         ? calculate(
@@ -51,6 +52,8 @@ function summarize(state, start, today, lookup) {
     end: addDays(start, 6),
     daysElapsed: days.length,
     recordedDays: counted.length,
+    // Days with only entries still waiting for a matching food and amount.
+    pendingOnlyDays: perDay.filter((d) => d.pending && !d.recorded).length,
     completeDays: perDay.filter((d) => d.recorded && d.complete).length,
     kcal,
     protein: mean("protein"),
@@ -85,9 +88,15 @@ export function weeklyReport(state, start, today, lookup = {}) {
 // Plain observations from the numbers above; no inference about causes.
 function notesFor(w, prev, p) {
   const notes = [];
+  const none = w.daysElapsed - w.recordedDays - w.pendingOnlyDays;
   if (w.recordedDays < w.daysElapsed)
     notes.push(
-      `${w.daysElapsed - w.recordedDays} 天没有饮食记录，平均值只按有记录的 ${w.recordedDays} 天计算。`,
+      [
+        none ? `${none} 天没有饮食记录` : "",
+        w.pendingOnlyDays ? `${w.pendingOnlyDays} 天只有待核对的饮食，尚未计入营养` : "",
+      ]
+        .filter(Boolean)
+        .join("，") + `；平均值只按可计算的 ${w.recordedDays} 天计算。`,
     );
   if (w.kcal.value != null && p.kcal)
     notes.push(

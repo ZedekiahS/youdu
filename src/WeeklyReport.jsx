@@ -41,7 +41,7 @@ export function WeeklyReport({ state, go }) {
           value={w.kcal.value == null ? null : fmt(w.kcal.value)}
           unit="千卡/天"
           empty="暂无记录"
-          sub={`${w.recordedDays}/${w.daysElapsed} 天有记录 · ${change(w.kcal.value, prev.kcal.value, 0, " 千卡")}`}
+          sub={`${w.recordedDays}/${w.daysElapsed} 天可计算${w.pendingOnlyDays ? `（另有 ${w.pendingOnlyDays} 天待核对）` : ""} · ${change(w.kcal.value, prev.kcal.value, 0, " 千卡")}`}
           icon={ForkKnife}
         />
         <Stat
