@@ -5,19 +5,17 @@ import { backupDue } from "./backup-reminder.js";
 import { PendingNotice } from "./PendingFood";
 import { TodayReminder } from "./PlanControls";
 import { pauseSession } from "./follow-clock.js";
-import { SettingsPage, FamilyPage } from "./Personal";
-import { MealPage, NutrientTrace } from "./NutritionTrace";
-import React, { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { nav } from "./nav.js";
+import { TargetBars } from "./TargetBars";
+import React, { Suspense, lazy, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   Leaf,
   House,
   ForkKnife,
   Barbell,
   Heartbeat,
-  CalendarDots,
   ChartLine,
   Sparkle,
-  Users,
   Gear,
   Plus,
   ArrowRight,
@@ -28,26 +26,50 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, STORE_KEY, loadState, totals, profileWriter } from "./model";
 import { packState } from "./storage-core.js";
+import { stampChanges } from "./sync-merge.js";
 import { Btn, Section, Empty, Note, Stat, Nutri, fmt } from "./ui";
-import { FoodPage, RecipePage, CookPage } from "./Nutrition";
-import { ExercisePage } from "./Movement";
-import { WorkoutPage, WorkoutPlanPage, SessionPage } from "./Training";
-import { AssistantPage } from "./Assistant";
-import { BatchPage } from "./Prepared";
-import { FoodDetail } from "./FoodDetails";
-import { BodyPage, PlanPage, ProgressPage, SourcesPage } from "./Pages";
-import { Modal } from "./dialogs";
-export const nav = [
-  ["today", "今日总览", House],
-  ["food", "饮食与营养", ForkKnife],
-  ["workout", "运动与训练", Barbell],
-  ["body", "身体资料", Heartbeat],
-  ["plan", "目标与计划", CalendarDots],
-  ["progress", "进度与复盘", ChartLine],
-  ["assistant", "AI 助手", Sparkle],
-  ["family", "家庭协作", Users],
-  ["settings", "我的与隐私", Gear],
-];
+// Today is part of the first download; every other page and the dialogs load
+// on first use and are fetched in the background once the first screen is up.
+const loaders = {
+  nutrition: () => import("./Nutrition"),
+  trace: () => import("./NutritionTrace"),
+  personal: () => import("./Personal"),
+  movement: () => import("./Movement"),
+  training: () => import("./Training"),
+  assistant: () => import("./Assistant"),
+  prepared: () => import("./Prepared"),
+  details: () => import("./FoodDetails"),
+  pages: () => import("./Pages"),
+  dialogs: () => import("./dialogs"),
+};
+const later = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const Modal = later(loaders.dialogs, "Modal");
+const screens = {
+  meal: later(loaders.trace, "MealPage"),
+  trace: later(loaders.trace, "NutrientTrace"),
+  food: later(loaders.nutrition, "FoodPage"),
+  recipe: later(loaders.nutrition, "RecipePage"),
+  "food-detail": later(loaders.details, "FoodDetail"),
+  cook: later(loaders.nutrition, "CookPage"),
+  batch: later(loaders.prepared, "BatchPage"),
+  workout: later(loaders.training, "WorkoutPage"),
+  "workout-plan": later(loaders.training, "WorkoutPlanPage"),
+  exercise: later(loaders.movement, "ExercisePage"),
+  session: later(loaders.training, "SessionPage"),
+  body: later(loaders.pages, "BodyPage"),
+  plan: later(loaders.pages, "PlanPage"),
+  progress: later(loaders.pages, "ProgressPage"),
+  assistant: later(loaders.assistant, "AssistantPage"),
+  family: later(loaders.personal, "FamilyPage"),
+  settings: later(loaders.personal, "SettingsPage"),
+  sources: later(loaders.pages, "SourcesPage"),
+};
+const loading = (
+  <p role="status" className="muted">
+    正在载入…
+  </p>
+);
+export { nav };
 const parse = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
 export function App() {
   useSyncExternalStore(subscribeToday, todaySnapshot);
@@ -82,6 +104,8 @@ export function App() {
         notify("资料已在其他页面更新，本次更改未保存");
         return false;
       }
+      // Stamp what changed, so LAN sync can tell the newer side (sync-merge.js).
+      stampChanges(stateRef.current, next);
       // Packed form keeps each food snapshot once (see packState).
       if (packState(next) !== stored.current) {
         const number = revision.current + 1;
@@ -222,6 +246,12 @@ export function App() {
     document.title = "有度 · 私人试用版";
     // Ask the browser not to evict local records (needs https or localhost).
     navigator.storage?.persist?.().catch(() => {});
+    // Fetch the other pages while the phone is idle, so later taps (and offline use) do not wait.
+    const warm = () => Object.values(loaders).forEach((load) => load().catch(() => {}));
+    const idle = window.requestIdleCallback
+      ? window.requestIdleCallback(warm, { timeout: 4000 })
+      : setTimeout(warm, 2000);
+    return () => (window.cancelIdleCallback || clearTimeout)(idle);
   }, []);
   useEffect(() => {
     setModal(null);
@@ -278,28 +308,7 @@ export function App() {
     notify,
     route,
   };
-  const screens = {
-    meal: MealPage,
-    trace: NutrientTrace,
-    today: Today,
-    food: FoodPage,
-    recipe: RecipePage,
-    "food-detail": FoodDetail,
-    cook: CookPage,
-    batch: BatchPage,
-    workout: WorkoutPage,
-    "workout-plan": WorkoutPlanPage,
-    exercise: ExercisePage,
-    session: SessionPage,
-    body: BodyPage,
-    plan: PlanPage,
-    progress: ProgressPage,
-    assistant: AssistantPage,
-    family: FamilyPage,
-    settings: SettingsPage,
-    sources: SourcesPage,
-  };
-  const Screen = screens[page];
+  const Screen = page === "today" ? Today : screens[page];
   return (
     <div className="app">
       <a
@@ -396,7 +405,9 @@ export function App() {
             <Note tone="warning">浏览器存储已满或不可用，本次更改未持久保存，请导出备份。</Note>
           )}
           {Screen ? (
-            <Screen key={edition + ":" + state.profileId + route.join("/")} {...common} />
+            <Suspense fallback={loading}>
+              <Screen key={edition + ":" + state.profileId + route.join("/")} {...common} />
+            </Suspense>
           ) : (
             <Empty title="页面不存在" action={<Btn onClick={() => go("today")}>回到今日</Btn>} />
           )}
@@ -428,7 +439,11 @@ export function App() {
           </a>
         ))}
       </nav>
-      {modal && <Modal modal={modal} {...common} close={() => setModal(null)} />}{" "}
+      {modal && (
+        <Suspense fallback={null}>
+          <Modal modal={modal} {...common} close={() => setModal(null)} />
+        </Suspense>
+      )}{" "}
       {!!toast && (
         <div role="status" className="toast">
           <CheckCircle size={19} weight="fill" />
@@ -475,8 +490,14 @@ function Today({ state, go, open, update }) {
         <Stat
           label="今日已记录摄入"
           value={fmt(n.kcal)}
-          unit="千卡"
-          sub={`${meals.length} 条记录 · 记录可能不完整`}
+          unit={state.profile.kcal ? `/ ${fmt(state.profile.kcal)} 千卡` : "千卡"}
+          sub={
+            state.profile.kcal && n.kcal != null
+              ? n.kcal <= state.profile.kcal
+                ? `还可摄入约 ${fmt(state.profile.kcal - n.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
+                : `已超出参考值 ${fmt(n.kcal - state.profile.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
+              : `${meals.length} 条记录 · 记录可能不完整`
+          }
           icon={ForkKnife}
         />
         <Stat
@@ -567,6 +588,7 @@ function Today({ state, go, open, update }) {
           }
         >
           <Nutri value={n} />
+          <TargetBars profile={state.profile} value={n} onSet={() => open("goal")} />
           <div className="meal-mini">
             {meals.length ? (
               meals.slice(-2).map((m) => (
@@ -617,9 +639,9 @@ function Today({ state, go, open, update }) {
               </button>
             ))}
           </div>
-          <button className="insight-link" onClick={() => go("progress")}>
+          <button className="insight-link" onClick={() => go("progress/week")}>
             <ChartLine size={20} />
-            <span>看见自己的长期变化</span>
+            <span>看看这一周的周报</span>
             <ArrowRight size={17} />
           </button>
         </Section>

@@ -141,10 +141,18 @@ function displayFields(s) {
   if (
     !p ||
     typeof p !== "object" ||
-    !["goal", "preference", "constraints"].every((k) => optText(p[k]))
+    !["goal", "preference", "constraints", "sex", "activity"].every((k) => optText(p[k]))
   )
     fail("档案资料无效");
-  for (const k of ["height", "targetWeight", "kcal"])
+  for (const k of [
+    "height",
+    "targetWeight",
+    "kcal",
+    "proteinTarget",
+    "fiberTarget",
+    "sodiumLimit",
+    "birthYear",
+  ])
     if (p[k] != null && p[k] !== "" && !Number.isFinite(p[k])) fail("档案数值无效");
   for (const key of [
     "meals",
@@ -247,7 +255,10 @@ export function validateProfileRecords(s) {
     for (const r of s[kind]) record(kind, r, s);
   for (const b of s.batches) {
     const used = s.meals.filter((m) => m.batchId === b.id).reduce((n, m) => n + m.batchPortions, 0);
-    if (used + (b.reservedPortions || 0) > b.servings + 0.000001) fail("摄入份量超过本次制作");
+    const held = Object.values(b.syncHeld || {});
+    if (held.some((v) => !Number.isFinite(v) || v < 0)) fail("制作份量记录无效");
+    if (used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) > b.servings + 0.000001)
+      fail("摄入份量超过本次制作");
   }
   for (const c of s.combos) items(c.items);
   const deleted = new Set();

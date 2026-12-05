@@ -5,14 +5,22 @@ export function checkBackupSize(bytes) {
   if (bytes > MAX_BACKUP_BYTES)
     throw Error("备份文件超过 120 MiB，目前无法完整导出或导入该大小的单档案备份");
 }
-export async function buildBackupFile(state, getOriginal, encode) {
+// LAN sync sends the profile as it is (profileSnapshot), without reserving other
+// local members' batch portions the way a standalone backup does.
+export async function buildBackupFile(
+  state,
+  getOriginal,
+  encode,
+  { snapshot = backupSnapshot, extra = {} } = {},
+) {
   if (state.loadError) throw Error("本机档案读取失败，请先核对原有资料，当前无法导出");
   if (state.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再导出备份");
   const payload = {
     format: "youdu-backup",
     version: 2,
     exportedAt: new Date().toISOString(),
-    state: backupSnapshot(state),
+    ...extra,
+    state: snapshot(state),
     files: [],
   };
   let bytes = new Blob([JSON.stringify(payload)]).size;

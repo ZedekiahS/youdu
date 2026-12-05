@@ -1,86 +1,213 @@
-import React from "react";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
+import React, { useEffect, useState } from "react";
 import { Empty, fmt } from "./ui";
 
+// Small hand-drawn SVG charts. They replace a 380 KB chart library for two
+// simple charts: one line of measurements and one row of daily bars.
+const H = 245,
+  PAD = { top: 18, right: 16, bottom: 28, left: 46 },
+  TICK = { fontSize: 12, fill: "#586452" };
+
+// A callback ref, so measuring starts whenever the container appears (for
+// example after the first record replaces the empty state).
+function useWidth() {
+  const [el, ref] = useState(null),
+    [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const measure = () => setWidth(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [ref, width];
+}
+// Up to five rounded ticks covering [min, max].
+export function niceTicks(min, max, count = 4) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0];
+  if (min === max) return [min];
+  const raw = (max - min) / count,
+    mag = 10 ** Math.floor(Math.log10(raw)),
+    step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step)
+    out.push(Number(v.toFixed(6)));
+  return out;
+}
+function labelEvery(n, width) {
+  const fit = Math.max(2, Math.floor((width - PAD.left - PAD.right) / 46));
+  return Math.max(1, Math.ceil(n / fit));
+}
+function Grid({ ticks, y, width, digits }) {
+  return ticks.map((t) => (
+    <g key={t}>
+      <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="#e9ece6" />
+      <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" {...TICK}>
+        {fmt(t, digits)}
+      </text>
+    </g>
+  ));
+}
+
 export function WeightChart({ weights, unit = "千克", label = "体重" }) {
-  return weights.length ? (
-    <div className="chart-wrap">
-      <ResponsiveContainer width="100%" height={245}>
-        <LineChart
-          data={weights.map((w) => ({ ...w, label: w.date.slice(5) }))}
-          margin={{ left: 0, right: 16, top: 12, bottom: 4 }}
+  const [ref, width] = useWidth(),
+    [active, setActive] = useState(null);
+  if (!weights.length)
+    return <Empty title={"还没有" + label + "记录"} text="从一次测量开始，保留真实的变化。" />;
+  const values = weights.map((w) => w.value),
+    lo = Math.min(...values) - 0.5,
+    hi = Math.max(...values) + 0.5,
+    ticks = niceTicks(lo, hi),
+    min = Math.min(lo, ticks[0]),
+    max = Math.max(hi, ticks.at(-1)),
+    innerW = width - PAD.left - PAD.right,
+    x = (i) => PAD.left + (weights.length === 1 ? innerW / 2 : (innerW * i) / (weights.length - 1)),
+    y = (v) => PAD.top + ((max - v) / (max - min || 1)) * (H - PAD.top - PAD.bottom),
+    every = labelEvery(weights.length, width),
+    shown = active == null ? null : weights[active];
+  return (
+    <div className="chart-wrap" ref={ref}>
+      {width > 0 && (
+        <svg
+          width={width}
+          height={H}
+          role="img"
+          aria-label={`${label}趋势，${weights.length} 次记录，最近 ${fmt(values.at(-1), 1)} ${unit}`}
         >
-          <CartesianGrid vertical={false} stroke="#e9ece6" />
-          <XAxis
-            dataKey="label"
-            axisLine={false}
-            tickLine={false}
-            tick={{ fontSize: 12, fill: "#586452" }}
-          />
-          <YAxis
-            domain={["dataMin - 0.5", "dataMax + 0.5"]}
-            width={44}
-            axisLine={false}
-            tickLine={false}
-            tick={{ fontSize: 12, fill: "#586452" }}
-            tickFormatter={(v) => fmt(v, 1)}
-          />
-          <Tooltip
-            formatter={(v) => [`${v} ${unit}`, label]}
-            contentStyle={{ borderRadius: 12, border: "1px solid #e7e9e2" }}
-          />
-          <Line
-            type="linear"
-            dataKey="value"
+          <Grid ticks={ticks} y={y} width={width} digits={1} />
+          <polyline
+            fill="none"
             stroke="#4b6954"
-            strokeWidth={2.5}
-            dot={{ r: 4, fill: "#4b6954", stroke: "#fff", strokeWidth: 2 }}
-            isAnimationActive={false}
+            strokeWidth="2.5"
+            points={weights.map((w, i) => `${x(i)},${y(w.value)}`).join(" ")}
           />
-        </LineChart>
-      </ResponsiveContainer>
+          {weights.map((w, i) => (
+            <g key={w.id || w.date + i}>
+              {(i % every === 0 || i === weights.length - 1) && (
+                <text x={x(i)} y={H - 8} textAnchor="middle" {...TICK}>
+                  {w.date.slice(5)}
+                </text>
+              )}
+              <circle
+                cx={x(i)}
+                cy={y(w.value)}
+                r={active === i ? 6 : 4}
+                fill="#4b6954"
+                stroke="#fff"
+                strokeWidth="2"
+              />
+              <rect
+                x={x(i) - 14}
+                y={PAD.top}
+                width="28"
+                height={H - PAD.top - PAD.bottom}
+                fill="transparent"
+                onMouseEnter={() => setActive(i)}
+                onMouseLeave={() => setActive(null)}
+                onClick={() => setActive(active === i ? null : i)}
+              >
+                <title>{`${w.date} ${fmt(w.value, 1)} ${unit}`}</title>
+              </rect>
+            </g>
+          ))}
+        </svg>
+      )}
+      {shown && (
+        <p className="chart-readout" role="status">
+          {shown.date} · {label} {fmt(shown.value, 1)} {unit}
+        </p>
+      )}
     </div>
-  ) : (
-    <Empty title={"还没有" + label + "记录"} text="从一次测量开始，保留真实的变化。" />
   );
 }
 
-export function IntakeChart({ days }) {
+export function IntakeChart({ days, target }) {
+  const [ref, width] = useWidth(),
+    [active, setActive] = useState(null);
+  const values = days.map((d) => d.kcal).filter((v) => v != null),
+    top = Math.max(100, ...values, target || 0),
+    ticks = niceTicks(0, top),
+    max = Math.max(top, ticks.at(-1)),
+    innerW = Math.max(1, width - PAD.left - PAD.right),
+    slot = innerW / Math.max(1, days.length),
+    bar = Math.min(36, slot * 0.6),
+    y = (v) => PAD.top + ((max - v) / max) * (H - PAD.top - PAD.bottom),
+    every = labelEvery(days.length, width),
+    shown = active == null ? null : days[active];
   return (
-    <ResponsiveContainer width="100%" height={250}>
-      <BarChart data={days} margin={{ top: 20, right: 20, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke="#e9ece6" />
-        <XAxis
-          dataKey="label"
-          axisLine={false}
-          tickLine={false}
-          tick={{ fontSize: 12, fill: "#586452" }}
-        />
-        <YAxis
-          width={45}
-          axisLine={false}
-          tickLine={false}
-          tick={{ fontSize: 12, fill: "#586452" }}
-        />
-        <Tooltip formatter={(v) => [`${v} 千卡`, "已记录摄入"]} />
-        <Bar
-          dataKey="kcal"
-          fill="#759078"
-          radius={[6, 6, 0, 0]}
-          maxBarSize={36}
-          isAnimationActive={false}
-        />
-      </BarChart>
-    </ResponsiveContainer>
+    <div ref={ref}>
+      {width > 0 && (
+        <svg
+          width={width}
+          height={H}
+          role="img"
+          aria-label={`每日已记录热量，${values.length} 天有可计算数值${target ? `，参考值 ${target} 千卡` : ""}`}
+        >
+          <Grid ticks={ticks} y={y} width={width} digits={0} />
+          {days.map((d, i) => {
+            const cx = PAD.left + slot * i + slot / 2;
+            return (
+              <g key={d.date}>
+                {d.kcal != null && d.kcal > 0 && (
+                  <path
+                    d={roundedTop(cx - bar / 2, y(d.kcal), bar, y(0) - y(d.kcal), 6)}
+                    fill={active === i ? "#4b6954" : "#759078"}
+                  />
+                )}
+                {(i % every === 0 || i === days.length - 1) && (
+                  <text x={cx} y={H - 8} textAnchor="middle" {...TICK}>
+                    {d.label}
+                  </text>
+                )}
+                <rect
+                  x={cx - slot / 2}
+                  y={PAD.top}
+                  width={slot}
+                  height={H - PAD.top - PAD.bottom}
+                  fill="transparent"
+                  onMouseEnter={() => setActive(i)}
+                  onMouseLeave={() => setActive(null)}
+                  onClick={() => setActive(active === i ? null : i)}
+                >
+                  <title>{`${d.date} ${d.kcal == null ? "暂无可计算数值" : fmt(d.kcal) + " 千卡"}`}</title>
+                </rect>
+              </g>
+            );
+          })}
+          {target > 0 && (
+            <g>
+              <line
+                x1={PAD.left}
+                x2={width - PAD.right}
+                y1={y(target)}
+                y2={y(target)}
+                stroke="#bb7944"
+                strokeDasharray="5 4"
+                strokeWidth="1.5"
+              />
+              <text
+                x={width - PAD.right}
+                y={y(target) - 6}
+                textAnchor="end"
+                fontSize="12"
+                fill="#8a5528"
+              >
+                参考 {fmt(target)}
+              </text>
+            </g>
+          )}
+        </svg>
+      )}
+      {shown && (
+        <p className="chart-readout" role="status">
+          {shown.date} · {shown.kcal == null ? "暂无可计算数值" : `已记录 ${fmt(shown.kcal)} 千卡`}
+        </p>
+      )}
+    </div>
   );
+}
+function roundedTop(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }

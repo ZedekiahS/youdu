@@ -237,6 +237,15 @@ export function batchEntries(state, batchId) {
       .map((m) => ({ ...m, profileId: p.profileId, profileName: p.profile?.name })),
   );
 }
+// Portions of a shared batch that profiles on other devices ate (LAN sync).
+// Profiles kept on this device are counted from their own records instead.
+export function heldOnOtherDevices(batch, state) {
+  const here = new Set(state ? [state.profileId, ...Object.keys(state.otherProfiles || {})] : []);
+  return Object.entries(batch.syncHeld || {}).reduce(
+    (n, [id, v]) => n + (!here.has(id) && Number.isFinite(v) && v > 0 ? v : 0),
+    0,
+  );
+}
 export function remainingServings(state, batchId, excludeMealId) {
   const batch = [state, ...Object.values(state.otherProfiles || {})]
     .flatMap((p) => p.batches || [])
@@ -245,7 +254,17 @@ export function remainingServings(state, batchId, excludeMealId) {
   const used = batchEntries(state, batchId)
     .filter((m) => m.id !== excludeMealId)
     .reduce((n, m) => n + (m.batchPortions || 0), 0);
-  return Math.max(0, Number((batch.servings - (batch.reservedPortions || 0) - used).toFixed(2)));
+  return Math.max(
+    0,
+    Number(
+      (
+        batch.servings -
+        (batch.reservedPortions || 0) -
+        heldOnOtherDevices(batch, state) -
+        used
+      ).toFixed(2),
+    ),
+  );
 }
 export function portionItems(batch, portion) {
   return batch.items.map((i) => ({
