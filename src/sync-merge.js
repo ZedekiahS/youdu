@@ -7,6 +7,7 @@
 // keeps, for each record or value, the side changed most recently. Soft-deleted
 // records stay recoverable on both devices.
 import { validateProfileRecords } from "./validate-profile.js";
+import { batchReservations } from "./batch-portions.js";
 
 export const SYNC_LISTS = [
   "weights",
@@ -120,7 +121,7 @@ const datedSort = (list) =>
 
 // Returns the merged profile and counts; neither input is changed. Throws when
 // the result would not be a valid profile, so nothing is saved.
-export function mergeProfiles(local, remote, now = new Date().toISOString()) {
+export function mergeProfiles(local, remote, now = new Date().toISOString(), family = []) {
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
@@ -203,10 +204,25 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
     ourWater = local.water || {},
     theirWater = theirs.water || {},
     corrected = { ...(theirs.waterCorrected || {}), ...(local.waterCorrected || {}) };
-  for (const date of new Set([...Object.keys(ourWater), ...Object.keys(theirWater)])) {
+  // Before syncBase existed, synchronized profiles stored totals and per-day
+  // change stamps. Keep the keyed merge above on their first upgrade.
+  const legacyTotals = !local.syncBase?.water && (local.lastSyncAt || remote.lastSyncAt);
+  const waterDates = legacyTotals
+    ? []
+    : new Set([...Object.keys(ourWater), ...Object.keys(theirWater)]);
+  for (const date of waterDates) {
     const was = agreed[date] || 0,
       mine = ourWater[date] || 0,
       other = theirWater[date] || 0;
+    // The first upload in early versions did not mark either copy as synced.
+    // An unchanged total with the same original stamp is one historical entry.
+    if (
+      !local.syncBase?.water &&
+      !remote.syncBase?.water &&
+      mine === other &&
+      ourStamps["water:" + date] === theirStamps["water:" + date]
+    )
+      continue;
     const value =
       mine !== was && other !== was
         ? corrected[date]
@@ -220,20 +236,16 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
     if (value) out.water[date] = value;
     else delete out.water[date];
   }
-  // Portions of shared batches eaten by profiles on other devices, by profile.
-  // The sending device lists all its other profiles (0 when none), so a
-  // deleted portion is released here too.
   const theirBatches = new Map((theirs.batches || []).map((b) => [b.id, b])),
     ourBatches = new Map((local.batches || []).map((b) => [b.id, b]));
   for (const b of out.batches) {
-    const held = {
-      ...(ourBatches.get(b.id)?.syncHeld || {}),
-      ...(theirBatches.get(b.id)?.syncHeld || {}),
-    };
-    delete held[out.profileId];
-    for (const [k, v] of Object.entries(held)) if (!(v > 0)) delete held[k];
-    if (Object.keys(held).length) b.syncHeld = held;
-    else delete b.syncHeld;
+    Object.assign(
+      b,
+      batchReservations(ourBatches.get(b.id) || b, family, {
+        owner: out.profileId,
+        incoming: theirBatches.get(b.id),
+      }),
+    );
   }
   // A "complete" mark covers the diary that device saw. If the merged diary for
   // that day differs from it, ask for the day to be confirmed again.
@@ -269,4 +281,17 @@ export function markSynced(p, water = p.water, now = new Date().toISOString()) {
   p.syncBase = { water: { ...(water || {}) } };
   delete p.waterCorrected;
   return p;
+}
+
+// A relay receipt names the exact upload it committed, even when another
+// device has since written a newer version. Keep later local corrections.
+export function acknowledgeUpload(profile, receipt) {
+  const sent = profile.syncPendingUploads?.find((attempt) => attempt.id === receipt);
+  if (!sent) return;
+  const outstanding = Object.entries(profile.waterCorrected || {}).filter(
+    ([day]) => sent.corrections[day] !== (profile.syncStamps?.["water:" + day] || ""),
+  );
+  markSynced(profile, sent.water);
+  if (outstanding.length) profile.waterCorrected = Object.fromEntries(outstanding);
+  delete profile.syncPendingUploads;
 }
