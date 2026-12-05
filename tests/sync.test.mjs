@@ -5,7 +5,7 @@ import { migrateState } from "../src/storage-core.js";
 import { removeRecord } from "../src/record-history.js";
 import { stampChanges, mergeProfiles, markSynced } from "../src/sync-merge.js";
 import { remainingServings } from "../src/workflows.js";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { lanSyncRelay } from "../scripts/lan-sync-relay.mjs";
@@ -157,27 +157,96 @@ test("a day marked complete on one device asks again when the other added a meal
   assert.equal(mergeProfiles(pc, quiet, "T9").state.completeness["2026-12-01"], "complete");
 });
 
-test("water added on both devices is added up, not overwritten", () => {
-  const start = markSynced(
-    edit(base(), (x) => (x.water["2026-12-01"] = 0), "T1"),
-    "T1",
-  );
-  const pc = edit(start, (x) => (x.water["2026-12-01"] = 250), "T2");
-  const phone = edit(start, (x) => (x.water["2026-12-01"] = 250), "T3");
-  // The computer syncs first (the computer's copy on the relay is still `start`),
-  // then the phone, then the computer again.
-  const pcSent = mergeProfiles(pc, start, "T4").state;
-  assert.equal(pcSent.water["2026-12-01"], 250);
-  const onPhone = mergeProfiles(phone, pcSent, "T5").state;
-  assert.equal(onPhone.water["2026-12-01"], 500);
-  // The computer then takes the phone's merged copy without counting twice.
-  assert.equal(mergeProfiles(pcSent, onPhone, "T6").state.water["2026-12-01"], 500);
-  // A later correction on one side wins over the agreed amount.
-  const fixed = edit(onPhone, (x) => (x.water["2026-12-01"] = 300), "T6");
-  assert.equal(mergeProfiles(onPhone, fixed, "T7").state.water["2026-12-01"], 300);
+// A tiny model of the computer's copy and of LanSync's sync steps.
+const relay = () => ({ copy: null, version: 0 });
+function pull(device, box) {
+  const seen = { copy: box.copy && structuredClone(box.copy), version: box.version };
+  if (seen.copy) device.state = mergeProfiles(device.state, seen.copy, "M").state;
+  return seen;
+}
+function push(device, box, seen) {
+  if (box.version !== seen.version) return false; // 409: merge again
+  box.copy = structuredClone(device.state);
+  box.version++;
+  markSynced(device.state, box.copy.water);
+  return true;
+}
+function sync(device, box) {
+  for (let i = 0; i < 4; i++) if (push(device, box, pull(device, box))) return;
+  throw Error("never settled");
+}
+const day = "2026-12-01";
+const addWater = (device, ml, at) =>
+  (device.state = edit(device.state, (x) => (x.water[day] = (x.water[day] || 0) + ml), at));
+const setWater = (device, ml, at) =>
+  (device.state = edit(
+    device.state,
+    (x) => {
+      x.water[day] = ml;
+      x.waterCorrected = { ...x.waterCorrected, [day]: true };
+    },
+    at,
+  ));
+function pair(ml) {
+  const box = relay(),
+    a = { state: base() },
+    b = { state: null };
+  addWater(a, ml, "T0");
+  sync(a, box);
+  b.state = markSynced(structuredClone(box.copy));
+  return { box, a, b };
+}
+
+test("water added on both devices is added up, including when they sync at the same time", () => {
+  const { box, a, b } = pair(1000);
+  addWater(a, 100, "T1");
+  addWater(b, 200, "T2");
+  // Both read the computer's copy before either sends.
+  const seenA = pull(a, box),
+    seenB = pull(b, box);
+  assert.equal(push(a, box, seenA), true);
+  assert.equal(push(b, box, seenB), false, "the computer refuses a copy merged with an old one");
+  sync(b, box);
+  sync(a, box);
+  assert.equal(a.state.water[day], 1300);
+  assert.equal(b.state.water[day], 1300);
+  sync(b, box);
+  sync(a, box);
+  assert.equal(a.state.water[day], 1300, "syncing again does not count twice");
 });
 
-test("family portions held on another device stay reserved after sync", () => {
+test("a failed upload does not lose water on the next sync", () => {
+  const { box, a, b } = pair(700);
+  addWater(b, 100, "T1");
+  sync(b, box);
+  addWater(a, 0, "T2");
+  pull(a, box); // a now shows 800, then its upload fails
+  assert.equal(a.state.water[day], 800);
+  sync(a, box);
+  sync(b, box);
+  assert.equal(a.state.water[day], 800);
+  assert.equal(b.state.water[day], 800);
+});
+
+test("a corrected daily total is taken as it is, not added up", () => {
+  const { box, a, b } = pair(500);
+  setWater(a, 600, "T1");
+  setWater(b, 600, "T2");
+  sync(a, box);
+  sync(b, box);
+  sync(a, box);
+  assert.equal(a.state.water[day], 600);
+  assert.equal(b.state.water[day], 600);
+  // After that, added amounts add up again.
+  addWater(a, 100, "T3");
+  addWater(b, 50, "T4");
+  sync(a, box);
+  sync(b, box);
+  sync(a, box);
+  assert.equal(a.state.water[day], 750);
+});
+
+test("family portions on another device stay held, and are released when deleted there", () => {
   const egg = { id: "egg", basisUnit: "g", nutrients: { kcal: 150 } };
   const batch = {
     id: "b",
@@ -185,15 +254,28 @@ test("family portions held on another device stay reserved after sync", () => {
     date: "2026-12-01",
     servings: 2,
     items: [{ foodId: "egg", grams: 200, snapshot: egg }],
-    syncHeld: { pc: 1 },
   };
-  const pcCopy = edit(base(), (x) => x.batches.push(structuredClone(batch)), "T1");
-  // The phone received the batch with the computer's family portion held.
-  const phone = mergeProfiles(base(), pcCopy, "T2", { device: "phone" }).state;
+  // The computer's copy, as LanSync sends it: the family member ate 1.
+  const sent = edit(
+    base(),
+    (x) => x.batches.push({ ...structuredClone(batch), syncHeld: { fam: 1 } }),
+    "T1",
+  );
+  let phone = mergeProfiles(base(), sent, "T2").state;
   assert.equal(remainingServings(phone, "b"), 1);
-  // Back on the computer its own entry is dropped: it counts its own profiles directly.
-  const back = mergeProfiles(pcCopy, phone, "T3", { device: "pc" }).state;
-  assert.equal(back.batches[0].syncHeld, undefined);
+  // When the family member's profile is also on the phone, its own meal is
+  // counted and the held portion is not counted again.
+  const withFamily = {
+    ...phone,
+    otherProfiles: {
+      fam: { profileId: "fam", meals: [{ id: "m", batchId: "b", batchPortions: 1 }] },
+    },
+  };
+  assert.equal(remainingServings(withFamily, "b"), 1);
+  // The computer deleted that portion and now sends 0 for the family member.
+  const released = edit(sent, (x) => (x.batches[0].syncHeld = { fam: 0 }), "T3");
+  phone = mergeProfiles(phone, released, "T4").state;
+  assert.equal(remainingServings(phone, "b"), 2);
 });
 
 test("the relay keeps sent copies across a restart", async () => {
@@ -205,6 +287,7 @@ test("the relay keeps sent copies across a restart", async () => {
       const req = new http.IncomingMessage();
       Object.assign(req, { method, url, headers: { "x-youdu-sync-code": "111111" } });
       const res = {
+        setHeader() {},
         writeHead: (status) => ((res.status = status), res),
         end: (b) => resolve({ status: res.status, body: b }),
       };
@@ -219,6 +302,15 @@ test("the relay keeps sent copies across a restart", async () => {
       state: { profileId: "p1", profile: { name: "我" } },
     });
     assert.equal((await call(handlers[0], "PUT", "/profiles/p1", body)).status, 200);
+    // A copy that cannot be written to disk is reported as a failure.
+    const broken = [];
+    lanSyncRelay(
+      { middlewares: { use: (p, fn) => broken.push(fn) } },
+      { code: "111111", dir: path.join(dir, "p1.json", "x") },
+    );
+    await writeFile(path.join(dir, "p1.json"), "not a folder");
+    assert.equal((await call(broken[0], "PUT", "/profiles/p1", body)).status, 507);
+    assert.equal((await call(broken[0], "GET", "/profiles/p1")).status, 404);
     lanSyncRelay(fake, { code: "111111", dir });
     const list = JSON.parse((await call(handlers[1], "GET", "/profiles")).body);
     assert.deepEqual(

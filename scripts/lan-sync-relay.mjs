@@ -30,16 +30,17 @@ export function lanSyncRelay(
     } catch {
       // No saved copies yet.
     }
+  // Throws when the copy cannot be written, so the device is told it failed.
   const keep = (box) => {
     if (!dir) return;
+    const file = path.join(dir, `${box.space}-${box.id}.json`);
     try {
       mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `${box.space}-${box.id}.json`);
       writeFileSync(file + ".tmp", JSON.stringify(box));
       renameSync(file + ".tmp", file);
     } catch (e) {
-      rmSync(path.join(dir, `${box.space}-${box.id}.json.tmp`), { force: true });
-      console.warn("有度同步：未能把副本写入 " + dir + "：" + e.message);
+      rmSync(file + ".tmp", { force: true });
+      throw e;
     }
   };
   let failures = 0;
@@ -79,9 +80,9 @@ export function lanSyncRelay(
     const key = space + ":" + id;
     if (request.method === "GET") {
       const box = boxes.get(key);
-      return box
-        ? send(response, 200, box.body)
-        : send(response, 404, { error: "电脑上还没有这个档案" });
+      if (!box) return send(response, 404, { error: "电脑上还没有这个档案" });
+      response.setHeader("x-youdu-version", box.version || box.sentAt);
+      return send(response, 200, box.body);
     }
     if (request.method === "PUT") {
       const chunks = [];
@@ -106,7 +107,13 @@ export function lanSyncRelay(
         }
         if (meta?.format !== "youdu-backup" || meta.state?.profileId !== id)
           return send(response, 400, { error: "内容与档案编号不符" });
+        // Only replace the copy the device merged with; otherwise it must merge again.
+        const current = boxes.get(key),
+          seen = request.headers["x-youdu-base"];
+        if (seen !== undefined && seen !== (current ? current.version || current.sentAt : "none"))
+          return send(response, 409, { error: "电脑上的副本刚被另一台设备更新，请再同步一次" });
         const box = {
+          version: String(Date.now()) + "-" + randomInt(0, 1e9),
           id,
           space,
           body,
@@ -115,8 +122,14 @@ export function lanSyncRelay(
           device: String(meta.device || "").slice(0, 40),
           sentAt: new Date().toISOString(),
         };
+        try {
+          keep(box);
+        } catch (e) {
+          return send(response, 507, {
+            error: "电脑未能保存同步副本（" + e.code + "），本次没有发送成功，请检查磁盘后重试",
+          });
+        }
         boxes.set(key, box);
-        keep(box);
         send(response, 200, { ok: true });
       });
       return;

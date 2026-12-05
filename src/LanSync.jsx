@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { buildBackupFile } from "./backup-file.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
-import { mergeProfiles, markSynced, dropOwnHolds } from "./sync-merge.js";
+import { mergeProfiles, markSynced } from "./sync-merge.js";
 import { batchEntries, heldOnOtherDevices } from "./workflows.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
@@ -18,15 +18,6 @@ const readCode = () => {
     return "";
   }
 };
-function deviceId() {
-  try {
-    let id = localStorage.getItem("youdu-sync-device");
-    if (!id) localStorage.setItem("youdu-sync-device", (id = uid()));
-    return id;
-  } catch {
-    return "this-device";
-  }
-}
 const deviceName = () =>
   /iPhone|iPad/.test(navigator.userAgent)
     ? "iPhone/iPad"
@@ -89,35 +80,43 @@ export function LanSync({ state, setState, getState, notify, update }) {
     setCode(value);
     check(value);
   }
-  // Sends profile `owner` as it is now. Each shared batch carries the portions
-  // that other profiles on this device have eaten, so the other device cannot
-  // hand them out again.
-  async function upload(owner) {
+  // Sends profile `owner` as it is now, on top of the computer's copy
+  // `version` (the one this device just took in). If another device stored a
+  // newer copy meanwhile, the computer answers 409 and nothing is replaced.
+  // Each shared batch lists the portions every other profile on this device
+  // has eaten (0 included), so the other device neither hands them out again
+  // nor keeps holding portions deleted here.
+  async function upload(owner, version) {
     const latest = getState(),
       p = latest.profileId === owner ? latest : latest.otherProfiles?.[owner];
     if (!p) throw Error("这个档案已不在本机，未发送");
-    const me = deviceId();
+    const others = [latest, ...Object.values(latest.otherProfiles || {})].filter(
+      (x) => x.profileId !== owner,
+    );
     const snapshot = (profile) => {
       const copy = profileSnapshot(profile);
       for (const b of copy.batches) {
-        const held = batchEntries(latest, b.id)
-          .filter((m) => m.profileId !== owner)
-          .reduce((n, m) => n + (m.batchPortions || 0), 0);
         b.syncHeld = { ...(b.syncHeld || {}) };
-        if (held) b.syncHeld[me] = Number(held.toFixed(2));
-        else delete b.syncHeld[me];
+        for (const o of others)
+          b.syncHeld[o.profileId] = Number(
+            (o.meals || [])
+              .filter((m) => m.batchId === b.id)
+              .reduce((n, m) => n + (m.batchPortions || 0), 0)
+              .toFixed(2),
+          );
       }
       return copy;
     };
     const blob = await buildBackupFile(p, (id) => reportStore("get", id), readBase64, {
       snapshot,
-      extra: { device: deviceName(), deviceId: me },
+      extra: { device: deviceName() },
     });
     await call("profiles/" + encodeURIComponent(owner), code, {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-youdu-base": version },
       body: blob,
     });
+    return structuredClone(p.water || {});
   }
   async function run(task) {
     if (busy) return;
@@ -133,85 +132,93 @@ export function LanSync({ state, setState, getState, notify, update }) {
       setBusy(false);
     }
   }
-  // Pull this profile from the computer, merge, save, then send the merged copy back.
+  // Pull this profile from the computer, merge, save, then send the merged copy
+  // back. When another device stored its copy in between, start over from that
+  // copy (the local merge is already saved, so nothing is counted twice).
   const syncNow = () =>
     run(async () => {
-      const base = getState(),
-        owner = base.profileId;
-      if (base.loadError) throw Error("本机档案读取失败，暂不能同步");
-      if (base.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再同步");
-      let text = null;
-      try {
-        text = await (await call("profiles/" + encodeURIComponent(base.profileId), code)).text();
-      } catch (e) {
-        if (e.status !== 404) throw e;
-      }
-      let summary = "电脑上还没有这个档案，已发送本机记录";
-      if (text) {
-        const data = validateBackup(JSON.parse(text));
-        const { state: merged, counts } = mergeProfiles(
-          profileSnapshot(base),
-          data.state,
-          undefined,
-          {
-            device: deviceId(),
-          },
-        );
-        // Shared batches: all profiles on this device plus other devices' family
-        // portions must still fit in what was cooked.
-        const together = { ...merged, otherProfiles: base.otherProfiles };
-        for (const b of merged.batches) {
-          const used = batchEntries(together, b.id).reduce((n, m) => n + (m.batchPortions || 0), 0),
-            total = used + (b.reservedPortions || 0) + heldOnOtherDevices(b);
-          if (total > b.servings + 0.000001)
-            throw Error(
-              `“${b.title || "这次制作"}”在两台设备上一共记了 ${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份。请先在其中一台更正或删除多记的份量，再同步；两边资料都没有改动`,
-            );
+      const owner = getState().profileId;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await syncOnce(owner);
+        } catch (e) {
+          if (e.status !== 409 || attempt >= 3) throw e;
         }
-        const incoming = newReports(base, merged).map((r) =>
-          decodeOriginal(data.files.find((f) => f.id === r.id)),
-        );
-        const dropped = base.reports.filter((r) => !merged.reports.some((x) => x.id === r.id));
-        const warning = await writeReportFiles({
-          files: incoming,
-          operationId: uid(),
-          storage: localStorage,
-          key: STORE_KEY,
-          store: reportStore,
-          getState,
-          persist: () => {
-            if (getState() !== base) throw Error("同步期间有新的修改，请再点一次同步");
-            // Reports the other device deleted for good go through the usual
-            // deletion request, so a failed blob delete can be retried.
-            return setState((latest) => ({
-              ...merged,
-              reportDeletions: [
-                ...(latest.reportDeletions || []),
-                ...dropped.map((r) => ({ id: r.id, name: r.name })),
-              ],
-              activeWorkout: latest.activeWorkout,
-              otherProfiles: latest.otherProfiles,
-            }));
-          },
-        });
-        for (const r of dropped) {
-          await reportStore("delete", r.id);
-          update((s) => finishReportDeletion(s, base.profileId, r.id));
-        }
-        summary =
-          (counts.added || counts.updated || counts.removed
-            ? `已合并：新增 ${counts.added} 条，更新 ${counts.updated} 条，移除 ${counts.removed} 条`
-            : "两边记录一致") + (warning ? "；" + warning : "");
       }
-      // The profile that was open when sync started, even if another is open now.
-      await upload(owner);
-      if (!text)
-        update((s) => {
-          const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
-          if (p) markSynced(p);
-        });
-      return summary;
     });
+  async function syncOnce(owner) {
+    const latest = getState(),
+      base = latest.profileId === owner ? latest : null;
+    if (!base) throw Error("同步期间切换了档案；已同步的部分已保存，请切回该档案再同步一次");
+    if (base.loadError) throw Error("本机档案读取失败，暂不能同步");
+    if (base.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再同步");
+    let text = null,
+      version = "none";
+    try {
+      const response = await call("profiles/" + encodeURIComponent(owner), code);
+      version = response.headers.get("x-youdu-version") || "none";
+      text = await response.text();
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+    let summary = "电脑上还没有这个档案，已发送本机记录";
+    if (text) {
+      const data = validateBackup(JSON.parse(text));
+      const { state: merged, counts } = mergeProfiles(profileSnapshot(base), data.state);
+      // Shared batches: all profiles on this device plus other devices' family
+      // portions must still fit in what was cooked.
+      const together = { ...merged, otherProfiles: base.otherProfiles };
+      for (const b of merged.batches) {
+        const used = batchEntries(together, b.id).reduce((n, m) => n + (m.batchPortions || 0), 0),
+          total = used + (b.reservedPortions || 0) + heldOnOtherDevices(b, together);
+        if (total > b.servings + 0.000001)
+          throw Error(
+            `“${b.title || "这次制作"}”在两台设备上一共记了 ${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份。请先在其中一台更正或删除多记的份量，再同步；两边资料都没有改动`,
+          );
+      }
+      const incoming = newReports(base, merged).map((r) =>
+        decodeOriginal(data.files.find((f) => f.id === r.id)),
+      );
+      const dropped = base.reports.filter((r) => !merged.reports.some((x) => x.id === r.id));
+      const warning = await writeReportFiles({
+        files: incoming,
+        operationId: uid(),
+        storage: localStorage,
+        key: STORE_KEY,
+        store: reportStore,
+        getState,
+        persist: () => {
+          if (getState() !== base) throw Error("同步期间有新的修改，请再点一次同步");
+          // Reports the other device deleted for good go through the usual
+          // deletion request, so a failed blob delete can be retried.
+          return setState((now) => ({
+            ...merged,
+            reportDeletions: [
+              ...(now.reportDeletions || []),
+              ...dropped.map((r) => ({ id: r.id, name: r.name })),
+            ],
+            activeWorkout: now.activeWorkout,
+            otherProfiles: now.otherProfiles,
+          }));
+        },
+      });
+      for (const r of dropped) {
+        await reportStore("delete", r.id);
+        update((s) => finishReportDeletion(s, owner, r.id));
+      }
+      summary =
+        (counts.added || counts.updated || counts.removed
+          ? `已合并：新增 ${counts.added} 条，更新 ${counts.updated} 条，移除 ${counts.removed} 条`
+          : "两边记录一致") + (warning ? "；" + warning : "");
+    }
+    // Only a confirmed upload moves the starting point for the next merge.
+    const sent = await upload(owner, version);
+    update((s) => {
+      const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
+      if (p) markSynced(p, sent);
+    });
+    return summary;
+  }
   const take = (entry) =>
     run(async () => {
       const text = await (await call("profiles/" + encodeURIComponent(entry.id), code)).text();
@@ -219,7 +226,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
       const known = getState();
       if (known.profileId === entry.id || known.otherProfiles?.[entry.id])
         throw Error("本机已有这个档案，请切换到它再同步");
-      const added = markSynced(dropOwnHolds(data.state, deviceId()));
+      const added = markSynced(data.state);
       const warning = await writeReportFiles({
         files: data.files.map(decodeOriginal),
         operationId: uid(),

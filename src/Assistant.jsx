@@ -40,23 +40,30 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
   // is hidden, and when leaving; not a full write on every key.
   // Each keystroke also goes to sessionStorage (this tab only), so a refresh
   // right after typing does not lose text the debounced save has not written.
+  // It remembers which saved draft it was typed over: if the profile's draft
+  // changed since (another tab saved a newer one), the saved draft wins.
   const sessionKey = `youdu-assistant-draft:${STORE_KEY}:${state.profileId}:${key}`;
   const [draft, setDraft] = useState(() => {
     try {
-      return sessionStorage.getItem(sessionKey) ?? chat.draft ?? "";
+      const kept = JSON.parse(sessionStorage.getItem(sessionKey));
+      if (kept && kept.over === (chat.draft || "")) return kept.text;
     } catch {
-      return chat.draft || "";
+      // Fall back to the saved draft.
     }
+    return chat.draft || "";
   });
   const typed = useRef(draft);
   typed.current = draft;
   useEffect(() => {
     try {
-      sessionStorage.setItem(sessionKey, draft);
+      sessionStorage.setItem(
+        sessionKey,
+        JSON.stringify({ text: draft, over: getState().chats?.[key]?.draft || "" }),
+      );
     } catch {
       // The profile save below still keeps it.
     }
-  }, [draft]);
+  }, [draft, chat.draft]);
   const saveDraft = useRef();
   saveDraft.current = () => {
     const text = typed.current,

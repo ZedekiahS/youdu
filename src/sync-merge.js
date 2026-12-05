@@ -120,7 +120,7 @@ const datedSort = (list) =>
 
 // Returns the merged profile and counts; neither input is changed. Throws when
 // the result would not be a valid profile, so nothing is saved.
-export function mergeProfiles(local, remote, now = new Date().toISOString(), { device } = {}) {
+export function mergeProfiles(local, remote, now = new Date().toISOString()) {
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
@@ -195,23 +195,34 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), { d
       }
     }
   }
-  // Water is added up in steps, so two devices adding 250 ml each must give
-  // 500 ml, not whichever came last. Compare both sides with the amount both
-  // last agreed on (syncBase) and keep both changes.
-  const agreed = out.syncBase?.water || {},
+  // Water is usually added in steps, so two devices adding 100 and 200 ml must
+  // both count. Each side is compared with the amount in the computer's copy it
+  // last took in (syncBase): both changes are kept. A day whose total was
+  // corrected on either side since then is not added up; the newer entry wins.
+  const agreed = local.syncBase?.water || {},
     ourWater = local.water || {},
-    theirWater = theirs.water || {};
+    theirWater = theirs.water || {},
+    corrected = { ...(theirs.waterCorrected || {}), ...(local.waterCorrected || {}) };
   for (const date of new Set([...Object.keys(ourWater), ...Object.keys(theirWater)])) {
     const was = agreed[date] || 0,
       mine = ourWater[date] || 0,
       other = theirWater[date] || 0;
     const value =
-      mine !== was && other !== was ? Math.max(0, mine + other - was) : mine !== was ? mine : other;
+      mine !== was && other !== was
+        ? corrected[date]
+          ? newer("water:" + date)
+            ? other
+            : mine
+          : Math.max(0, mine + other - was)
+        : mine !== was
+          ? mine
+          : other;
     if (value) out.water[date] = value;
     else delete out.water[date];
   }
-  // Portions eaten by other profiles on other devices, per device. This device's
-  // own other profiles are counted directly, so its own entry is dropped.
+  // Portions of shared batches eaten by profiles on other devices, by profile.
+  // The sending device lists all its other profiles (0 when none), so a
+  // deleted portion is released here too.
   const theirBatches = new Map((theirs.batches || []).map((b) => [b.id, b])),
     ourBatches = new Map((local.batches || []).map((b) => [b.id, b]));
   for (const b of out.batches) {
@@ -219,7 +230,8 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), { d
       ...(ourBatches.get(b.id)?.syncHeld || {}),
       ...(theirBatches.get(b.id)?.syncHeld || {}),
     };
-    if (device) delete held[device];
+    delete held[out.profileId];
+    for (const [k, v] of Object.entries(held)) if (!(v > 0)) delete held[k];
     if (Object.keys(held).length) b.syncHeld = held;
     else delete b.syncHeld;
   }
@@ -239,7 +251,10 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), { d
   out.syncTombstones = [...tombs.values()];
   if ((theirs.lastBackupAt || "") > (out.lastBackupAt || ""))
     out.lastBackupAt = theirs.lastBackupAt;
-  markSynced(out, now);
+  // What this device has now taken in from the computer's copy. It moves on to
+  // the merged amounts only once the upload is confirmed (markSynced).
+  out.syncBase = { water: { ...(theirs.water || {}) } };
+  out.lastSyncAt = now;
   validateProfileRecords(out);
   const reportIds = new Set(out.reports.map((r) => r.id));
   if (out.indicators.some((i) => !reportIds.has(i.reportId)))
@@ -247,17 +262,11 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), { d
   return { state: out, counts };
 }
 
-// Records what both devices now agree on; the next merge compares against it.
-export function markSynced(p, now = new Date().toISOString()) {
+// After the computer confirmed it stored `water` for this profile: that copy is
+// now what both sides start from, and earlier total corrections are settled.
+export function markSynced(p, water = p.water, now = new Date().toISOString()) {
   p.lastSyncAt = now;
-  p.syncBase = { water: { ...(p.water || {}) } };
-  return p;
-}
-export function dropOwnHolds(p, device) {
-  for (const b of p.batches || [])
-    if (b.syncHeld?.[device] != null) {
-      delete b.syncHeld[device];
-      if (!Object.keys(b.syncHeld).length) delete b.syncHeld;
-    }
+  p.syncBase = { water: { ...(water || {}) } };
+  delete p.waterCorrected;
   return p;
 }
