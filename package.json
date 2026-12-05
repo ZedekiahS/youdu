@@ -11,6 +11,8 @@
     "build": "vite build && node scripts/prepare-sites-build.mjs",
     "preview": "vite preview",
     "preview:lan": "vite preview --host 0.0.0.0 --port 5178 --strictPort",
+    "preview:lan:http": "vite preview --config vite.http.config.mjs --host 0.0.0.0 --port 5178 --strictPort",
+    "cert:lan": "node scripts/lan-cert.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "test:e2e": "node --test tests/e2e/*.e2e.mjs",
@@ -22,8 +24,7 @@
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "recharts": "^3.10.1"
+    "react-dom": "19.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

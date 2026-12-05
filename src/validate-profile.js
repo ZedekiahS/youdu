@@ -141,10 +141,18 @@ function displayFields(s) {
   if (
     !p ||
     typeof p !== "object" ||
-    !["goal", "preference", "constraints"].every((k) => optText(p[k]))
+    !["goal", "preference", "constraints", "sex", "activity"].every((k) => optText(p[k]))
   )
     fail("档案资料无效");
-  for (const k of ["height", "targetWeight", "kcal"])
+  for (const k of [
+    "height",
+    "targetWeight",
+    "kcal",
+    "proteinTarget",
+    "fiberTarget",
+    "sodiumLimit",
+    "birthYear",
+  ])
     if (p[k] != null && p[k] !== "" && !Number.isFinite(p[k])) fail("档案数值无效");
   for (const key of [
     "meals",

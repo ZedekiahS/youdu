@@ -8,7 +8,7 @@ import { RemoveRecord, DeletedRecords, UndoCorrection } from "./RecordRecovery";
 import { BodyRecords } from "./BodyRecords";
 import { PlanActions, ReminderControls } from "./PlanControls";
 import { nutrientLabels } from "./nutrition-core.js";
-import React, { Suspense, lazy, useState } from "react";
+import React, { useState } from "react";
 import {
   Plus,
   ArrowRight,
@@ -28,17 +28,9 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, recipes, totals, round, dateOffset } from "./model";
 import { Btn, Section, Empty, Note, Stat, LinkOut, fmt } from "./ui";
-// Charts load on first use so the chart library stays out of the first download.
-const charts = () => import("./Charts.jsx");
-const LazyWeightChart = lazy(() => charts().then((m) => ({ default: m.WeightChart })));
-const IntakeChart = lazy(() => charts().then((m) => ({ default: m.IntakeChart })));
-export function WeightChart(props) {
-  return (
-    <Suspense fallback={<p role="status">正在载入图表…</p>}>
-      <LazyWeightChart {...props} />
-    </Suspense>
-  );
-}
+import { WeightChart, IntakeChart } from "./Charts.jsx";
+import { WeeklyReport } from "./WeeklyReport";
+export { WeightChart };
 export function BodyPage({ state, update, go, open, notify, route }) {
   const [tab, setTab] = useState(route[1] === "indicators" ? "测量与指标" : "身体概览");
   const last = state.weights.at(-1);
@@ -500,15 +492,16 @@ export function PlanPage({ state, update, go, open, notify }) {
     </>
   );
 }
-export function ProgressPage({ state, go, open }) {
-  const [range, setRange] = useState(7);
-  const from = dateOffset(-range + 1),
+export function ProgressPage({ state, go, open, route }) {
+  const [range, setRange] = useState(route?.[1] === "week" ? "week" : 7);
+  const span = range === "week" ? 7 : range;
+  const from = dateOffset(-span + 1),
     ms = state.meals.filter((m) => m.date >= from && m.date <= TODAY),
     ws = state.workouts.filter((w) => w.date >= from && w.date <= TODAY),
     weights = state.weights.filter((w) => w.date >= from && w.date <= TODAY);
   const pendingDates = new Set(state.pendingMeals.map((m) => m.date));
-  const days = Array.from({ length: range }, (_, i) => {
-    const date = dateOffset(-range + 1 + i),
+  const days = Array.from({ length: span }, (_, i) => {
+    const date = dateOffset(-span + 1 + i),
       entries = ms.filter((m) => m.date === date);
     const pending = pendingDates.has(date),
       recorded = pending || entries.length > 0;
@@ -538,113 +531,117 @@ export function ProgressPage({ state, go, open }) {
           <h1>看见每一点积累</h1>
         </div>
         <div className="chips no-margin">
-          {[7, 14].map((n) => (
+          {[7, 14, "week"].map((n) => (
             <button
               className={range === n ? "selected" : ""}
               aria-pressed={range === n}
               key={n}
               onClick={() => setRange(n)}
             >
-              近 {n} 天
+              {n === "week" ? "周报" : `近 ${n} 天`}
             </button>
           ))}
         </div>
       </div>
-      <div className="stat-grid">
-        <Stat
-          label="有饮食记录的天数"
-          value={`${recordedDays} / ${range}`}
-          sub="有记录不等于全天记录完整"
-          icon={ForkKnife}
-        />
-        <Stat
-          label="累计活动时间"
-          value={ws.reduce((a, w) => a + w.duration, 0)}
-          unit="分钟"
-          sub={`${ws.length} 次实际活动`}
-          icon={Barbell}
-          color="sage"
-        />
-        <Stat label="体重测量次数" value={weights.length} unit="次" icon={Scales} />
-      </div>
-      <PendingNotice state={state} from={from} to={TODAY} />
-      <Section
-        title="期间已记录营养"
-        sub="点击数值查看各餐明细"
-        helpTitle="营养统计说明"
-        help="合计来自这段时间已保存的食品及份量，不代表全天摄入。缺失字段不按零补齐，食品版本和计算依据可在明细中核对。"
-      >
-        <div className="chips">
-          {Object.entries(nutrientLabels).map(([k, label]) => (
-            <button key={k} onClick={() => go("trace/" + k + "/" + from + "/" + TODAY)}>
-              {label}：
-              {!periodNutrition
-                ? "暂无已核对数据"
-                : periodNutrition[k] == null
-                  ? "未计完整"
-                  : `${fmt(periodNutrition[k], 1)} ${k === "kcal" ? "千卡" : k === "sodium" ? "毫克" : "克"}`}{" "}
-              →
-            </button>
-          ))}
-        </div>
-      </Section>
-      <Section title="已记录的每日摄入" sub="仅显示已核对的热量；空白表示暂无可计算数值">
-        <div className="chart-wrap">
-          <Suspense fallback={<p role="status">正在载入图表…</p>}>
-            <IntakeChart days={days} />
-          </Suspense>
-        </div>
-        <div className="record-days">
-          {days.map((d) => (
-            <button
-              key={d.date}
-              className={d.recorded ? "recorded" : ""}
-              onClick={() => go("food/diary/" + d.date)}
-              title={d.date}
+      {range === "week" ? (
+        <WeeklyReport state={state} go={go} />
+      ) : (
+        <>
+          <div className="stat-grid">
+            <Stat
+              label="有饮食记录的天数"
+              value={`${recordedDays} / ${span}`}
+              sub="有记录不等于全天记录完整"
+              icon={ForkKnife}
+            />
+            <Stat
+              label="累计活动时间"
+              value={ws.reduce((a, w) => a + w.duration, 0)}
+              unit="分钟"
+              sub={`${ws.length} 次实际活动`}
+              icon={Barbell}
+              color="sage"
+            />
+            <Stat label="体重测量次数" value={weights.length} unit="次" icon={Scales} />
+          </div>
+          <PendingNotice state={state} from={from} to={TODAY} />
+          <Section
+            title="期间已记录营养"
+            sub="点击数值查看各餐明细"
+            helpTitle="营养统计说明"
+            help="合计来自这段时间已保存的食品及份量，不代表全天摄入。缺失字段不按零补齐，食品版本和计算依据可在明细中核对。"
+          >
+            <div className="chips">
+              {Object.entries(nutrientLabels).map(([k, label]) => (
+                <button key={k} onClick={() => go("trace/" + k + "/" + from + "/" + TODAY)}>
+                  {label}：
+                  {!periodNutrition
+                    ? "暂无已核对数据"
+                    : periodNutrition[k] == null
+                      ? "未计完整"
+                      : `${fmt(periodNutrition[k], 1)} ${k === "kcal" ? "千卡" : k === "sodium" ? "毫克" : "克"}`}{" "}
+                  →
+                </button>
+              ))}
+            </div>
+          </Section>
+          <Section title="已记录的每日摄入" sub="仅显示已核对的热量；空白表示暂无可计算数值">
+            <div className="chart-wrap">
+              <IntakeChart days={days} target={state.profile.kcal} />
+            </div>
+            <div className="record-days">
+              {days.map((d) => (
+                <button
+                  key={d.date}
+                  className={d.recorded ? "recorded" : ""}
+                  onClick={() => go("food/diary/" + d.date)}
+                  title={d.date}
+                >
+                  {d.label}
+                  <span>{d.status}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+          <div className="dashboard-lower">
+            <Section title="身体变化">
+              <WeightChart weights={weights} />
+              <button className="text-link" onClick={() => go("body")}>
+                核对测量记录
+                <ArrowRight size={16} />
+              </button>
+            </Section>
+            <Section
+              title="记录小结"
+              helpTitle="小结如何生成"
+              help="仅根据记录做简单汇总，不是 AI 健康评估。不会据此自动调整饮食目标，也不推断体重变化原因。"
             >
-              {d.label}
-              <span>{d.status}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
-      <div className="dashboard-lower">
-        <Section title="身体变化">
-          <WeightChart weights={weights} />
-          <button className="text-link" onClick={() => go("body")}>
-            核对测量记录
-            <ArrowRight size={16} />
-          </button>
-        </Section>
-        <Section
-          title="记录小结"
-          helpTitle="小结如何生成"
-          help="仅根据记录做简单汇总，不是 AI 健康评估。不会据此自动调整饮食目标，也不推断体重变化原因。"
-        >
-          <div className="observation">
-            <div>
-              <h3>先把记录补充完整</h3>
-              <p>
-                近 {range} 天中，{range - recordedDays} 天没有饮食记录，可补记或核对。
-              </p>
-            </div>
+              <div className="observation">
+                <div>
+                  <h3>先把记录补充完整</h3>
+                  <p>
+                    近 {span} 天中，{span - recordedDays} 天没有饮食记录，可补记或核对。
+                  </p>
+                </div>
+              </div>
+              <div className="observation">
+                <div>
+                  <h3>变化需要更多背景</h3>
+                  <p>
+                    {weights.length >= 2
+                      ? `这一期间首末测量相差 ${fmt(weights.at(-1).value - weights[0].value, 1)} 千克。测量条件可能影响结果。`
+                      : "当前测量不足两次，暂不计算体重变化。"}
+                  </p>
+                </div>
+              </div>
+              <button className="text-link" onClick={() => go("assistant/review")}>
+                带着这些记录聊一聊
+                <ArrowRight size={16} />
+              </button>
+            </Section>
           </div>
-          <div className="observation">
-            <div>
-              <h3>变化需要更多背景</h3>
-              <p>
-                {weights.length >= 2
-                  ? `这一期间首末测量相差 ${fmt(weights.at(-1).value - weights[0].value, 1)} 千克。测量条件可能影响结果。`
-                  : "当前测量不足两次，暂不计算体重变化。"}
-              </p>
-            </div>
-          </div>
-          <button className="text-link" onClick={() => go("assistant/review")}>
-            带着这些记录聊一聊
-            <ArrowRight size={16} />
-          </button>
-        </Section>
-      </div>
+        </>
+      )}
     </>
   );
 }

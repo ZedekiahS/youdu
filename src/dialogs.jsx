@@ -6,7 +6,7 @@ import { resolvePending } from "./pending-food";
 import { reviseRecord, addMeal } from "./record-history.js";
 import React, { useState, useEffect, useRef } from "react";
 import { X, BookOpen, ForkKnife, Scales, Drop, PersonSimpleWalk } from "@phosphor-icons/react";
-import { nav } from "./Shell";
+import { nav } from "./nav.js";
 import {
   foodById,
   recipeById,
@@ -19,6 +19,7 @@ import {
   STORE_KEY,
 } from "./model";
 import { remainingServings, portionItems } from "./workflows";
+import { estimateTargets, ACTIVITY } from "./targets.js";
 import { Btn, Note, Nutri, Empty, fmt } from "./ui";
 const titles = {
   weight: "记录体重",
@@ -35,6 +36,88 @@ const titles = {
   goal: "调整阶段目标",
   shopping: "备餐购物清单",
 };
+function GoalTargets({ state }) {
+  const p = state.profile,
+    [estimate, setEstimate] = useState(null);
+  const field = (name, label, min, max, value) => (
+    <label>
+      {label}
+      <input name={name} type="number" min={min} max={max} defaultValue={value || ""} />
+    </label>
+  );
+  function suggest(e) {
+    const form = e.currentTarget.form,
+      f = Object.fromEntries(new FormData(form));
+    const result = estimateTargets(
+      {
+        sex: f.sex,
+        birthYear: Number(f.birthYear),
+        height: p.height,
+        weight: state.weights.at(-1)?.value,
+        activity: f.activity,
+        goal: f.goal,
+      },
+      Number(TODAY.slice(0, 4)),
+    );
+    setEstimate(result);
+    if (result.missing.length) return;
+    form.elements.kcal.value = result.kcal;
+    form.elements.proteinTarget.value = result.protein;
+    if (!form.elements.fiberTarget.value) form.elements.fiberTarget.value = result.fiber;
+    if (!form.elements.sodiumLimit.value) form.elements.sodiumLimit.value = result.sodium;
+  }
+  return (
+    <>
+      <div className="form-grid">
+        {field("kcal", "每日热量参考值（千卡）", 500, 6000, p.kcal)}
+        {field("proteinTarget", "蛋白质（克/日）", 10, 400, p.proteinTarget)}
+        {field("fiberTarget", "膳食纤维（克/日）", 5, 100, p.fiberTarget)}
+        {field("sodiumLimit", "钠上限（毫克/日）", 300, 6000, p.sodiumLimit)}
+      </div>
+      <details className="inline-disclosure">
+        <summary>按身高、体重估算一组起始值</summary>
+        <div className="form-grid">
+          <label>
+            性别
+            <select name="sex" defaultValue={p.sex || ""}>
+              <option value="">未填写</option>
+              <option>女</option>
+              <option>男</option>
+            </select>
+          </label>
+          {field("birthYear", "出生年份", 1920, Number(TODAY.slice(0, 4)) - 18, p.birthYear)}
+          <label>
+            日常活动水平
+            <select name="activity" defaultValue={p.activity || ""}>
+              <option value="">未填写</option>
+              {Object.keys(ACTIVITY).map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <Btn type="button" kind="secondary" onClick={suggest}>
+          估算并填入上面
+        </Btn>
+        {estimate?.missing.length ? (
+          <p role="alert">还需要：{estimate.missing.join("、")}</p>
+        ) : estimate ? (
+          <p role="status">
+            静息消耗约 {estimate.bmr} 千卡，加上日常活动约 {estimate.tdee} 千卡；已按“
+            {state.profile.goal}”填入，可以再改。
+          </p>
+        ) : null}
+        <p className="muted">
+          用 Mifflin-St Jeor 公式和最近一次体重估算；减脂按日常消耗的
+          85%，且不低于静息消耗；蛋白质按每千克体重 1.0 到 1.6 克，膳食纤维 25
+          克，钠参考世界卫生组织每日 2000
+          毫克以下。孕期、哺乳期、慢性病或在医生指导下控制饮食时，以医生或营养师的建议为准。
+        </p>
+      </details>
+      <Note>这些值由你设定，仅作每日对照，不是专业评估建议。</Note>
+    </>
+  );
+}
 export function Modal({ modal, close, ...props }) {
   const ref = useRef();
   useEffect(() => {
@@ -269,9 +352,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           before: { ...s.profile },
           reason: "用户手动调整阶段目标",
         });
+        const num = (v) => (v ? Number(v) : null);
         s.profile.goal = f.goal;
-        s.profile.targetWeight = f.targetWeight ? Number(f.targetWeight) : null;
-        s.profile.kcal = f.kcal ? Number(f.kcal) : null;
+        s.profile.targetWeight = num(f.targetWeight);
+        s.profile.kcal = num(f.kcal);
+        s.profile.proteinTarget = num(f.proteinTarget);
+        s.profile.fiberTarget = num(f.fiberTarget);
+        s.profile.sodiumLimit = num(f.sodiumLimit);
+        s.profile.sex = f.sex || null;
+        s.profile.birthYear = num(f.birthYear);
+        s.profile.activity = f.activity || null;
       }, "目标已更新，保留了修改历史");
     if (modal.type === "report") {
       const file = f.file;
@@ -644,17 +734,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               defaultValue={state.profile.targetWeight || ""}
             />
           </label>
-          <label>
-            每日热量参考值（千卡）
-            <input
-              name="kcal"
-              type="number"
-              min="500"
-              max="6000"
-              defaultValue={state.profile.kcal || ""}
-            />
-          </label>
-          <Note>此值由你设定，仅作界面对照，不是专业评估建议。</Note>
+          <GoalTargets state={state} />
         </>
       )}
       {modal.type === "report" && (

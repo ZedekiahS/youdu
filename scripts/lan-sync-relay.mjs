@@ -1,0 +1,92 @@
+// LAN sync mailbox, served by the dev and preview servers. It holds the latest
+// copy each device sent, in memory only: nothing is written to disk and all of
+// it is gone when the server stops. Devices merge locally (src/sync-merge.js).
+import { randomInt } from "node:crypto";
+
+const MAX_BYTES = 130 * 1024 * 1024,
+  MAX_FAILURES = 20,
+  PREFIX = "/__youdu-sync";
+
+export function lanSyncRelay(server, { log = false, code = process.env.YOUDU_SYNC_CODE } = {}) {
+  const secret = /^\d{6}$/.test(code || "") ? code : String(randomInt(0, 1e6)).padStart(6, "0");
+  const boxes = new Map();
+  let failures = 0;
+  if (log)
+    server.httpServer?.once("listening", () =>
+      console.log(`\n  有度局域网同步码：${secret}（只在本次运行有效，重启后更换）\n`),
+    );
+  const send = (response, status, body) => {
+    response.writeHead(status, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    response.end(body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body));
+  };
+  server.middlewares.use(PREFIX, (request, response) => {
+    if (failures >= MAX_FAILURES)
+      return send(response, 423, { error: "同步码错误次数过多，请在电脑上重启预览服务器" });
+    if (request.headers["x-youdu-sync-code"] !== secret) {
+      failures++;
+      return send(response, 401, { error: "同步码不正确" });
+    }
+    const url = new URL(request.url, "http://local"),
+      space = url.searchParams.get("space") === "qa" ? "qa" : "main",
+      parts = url.pathname.split("/").filter(Boolean);
+    if (request.method === "GET" && parts[0] === "status") return send(response, 200, { ok: true });
+    if (parts[0] !== "profiles") return send(response, 404, { error: "未知地址" });
+    const id = parts[1] && decodeURIComponent(parts[1]);
+    if (id && !/^[\w-]{1,80}$/.test(id)) return send(response, 400, { error: "档案编号无效" });
+    if (request.method === "GET" && !id)
+      return send(
+        response,
+        200,
+        [...boxes.values()]
+          .filter((b) => b.space === space)
+          .map(({ id, name, device, sentAt, bytes }) => ({ id, name, device, sentAt, bytes })),
+      );
+    const key = space + ":" + id;
+    if (request.method === "GET") {
+      const box = boxes.get(key);
+      return box
+        ? send(response, 200, box.body)
+        : send(response, 404, { error: "电脑上还没有这个档案" });
+    }
+    if (request.method === "PUT") {
+      const chunks = [];
+      let bytes = 0,
+        aborted = false;
+      request.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes > MAX_BYTES && !aborted) {
+          aborted = true;
+          send(response, 413, { error: "档案超过 130 MiB，无法同步" });
+          request.destroy();
+        } else if (!aborted) chunks.push(chunk);
+      });
+      request.on("end", () => {
+        if (aborted) return;
+        const body = Buffer.concat(chunks).toString("utf8");
+        let meta;
+        try {
+          meta = JSON.parse(body);
+        } catch {
+          return send(response, 400, { error: "内容无法读取" });
+        }
+        if (meta?.format !== "youdu-backup" || meta.state?.profileId !== id)
+          return send(response, 400, { error: "内容与档案编号不符" });
+        boxes.set(key, {
+          id,
+          space,
+          body,
+          bytes,
+          name: String(meta.state.profile?.name || "").slice(0, 80),
+          device: String(meta.device || "").slice(0, 40),
+          sentAt: new Date().toISOString(),
+        });
+        send(response, 200, { ok: true });
+      });
+      return;
+    }
+    send(response, 405, { error: "不支持的操作" });
+  });
+}

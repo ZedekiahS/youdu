@@ -1,4 +1,6 @@
 import { buildBackupFile, checkBackupSize } from "./backup-file.js";
+import { readBase64, decodeOriginal } from "./report-files.js";
+import { LanSync } from "./LanSync";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
 import { remainingServings } from "./workflows.js";
@@ -7,20 +9,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY } from "./model";
 import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
 import { Btn, Section, Disclosure, Help, Note, Empty } from "./ui";
-import { nav } from "./Shell";
-const readBase64 = (blob) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result.split(",")[1]);
-    r.onerror = () => reject(r.error || Error("无法读取报告原件"));
-    r.readAsDataURL(blob);
-  });
-function decodeOriginal(file) {
-  const raw = atob(file.base64),
-    bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
-  return { id: file.id, blob: new Blob([bytes], { type: file.type }) };
-}
+import { nav } from "./nav.js";
 export function SettingsPage({ state, setState, getState, go, notify, update }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -212,7 +201,10 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         </label>
         <p>资料仅保存在此浏览器，请定期备份。</p>
         <Help title="数据使用与共享说明">
-          <p>暂不支持跨设备同步，也不会向云端 AI 发送资料。</p>
+          <p>
+            不会向云端 AI
+            发送资料。跨设备只能通过备份文件或下方的局域网同步（经由你自己电脑上的预览服务器，不经过互联网服务）。
+          </p>
           <p>
             家庭页仅代记明确选择的本次制作与份量，不展示报告和对话。同一浏览器中的档案不是安全账户隔离，共用设备的人仍可切换查看。
           </p>
@@ -268,6 +260,7 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         )}
         {error && <p role="alert">{error}</p>}
       </Section>
+      <LanSync state={state} setState={setState} getState={getState} notify={notify} />
     </>
   );
 }

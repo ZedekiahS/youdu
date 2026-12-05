@@ -35,6 +35,16 @@
 
 **版本与迁移。** `SCHEMA_VERSION` 为 2。`migrateState` 补齐缺失字段、为记录补上 `ownerId`，并强制关闭云 AI 和同步设置。v1 升级前保留原始存储；无法读取时另存副本、停止自动保存并显示提示。
 
+## 局域网同步
+
+`scripts/lan-sync-relay.mjs` 挂在开发和预览服务器的 `/__youdu-sync/` 下，用启动时生成的 6 位同步码（或环境变量 `YOUDU_SYNC_CODE`）校验，错误 20 次后停用到重启。它只在内存里保存每个档案最近收到的一份（备份格式，`?space=qa` 与测试档案分开），不写硬盘。
+
+合并在浏览器里进行（`src/sync-merge.js`）。每次保存时 `stampChanges` 比较前后状态（忽略食品快照）：变化的记录写 `syncAt`，饮水、状态等按键的值和档案资料、设置等整体值在 `syncStamps` 里记时间，没有留下可恢复副本就消失的记录（如永久删除的报告）记入 `syncTombstones`。`mergeProfiles` 对每条记录在“本机在用 / 本机已删除 / 墓碑 / 对方在用 / 对方已删除”中取时间最新的一个，相同时以本机为准；合并结果写 `lastSyncAt`，这次保存不再重新打时间。合并后通过 `validateProfileRecords` 校验，不通过则两边都不改。正在进行的训练、未完成的报告删除和其他本机档案不参与同步。
+
+## 离线与安装
+
+构建时生成 `sw.js`（模板在 `src/sw/service-worker.js`），预缓存应用外壳；`/data/`、`/images/`、`/motion/` 中的非视频文件用到时缓存。只在安全上下文（https 或本机地址）注册。`npm run cert:lan` 用 mkcert 生成 `certs/`，`vite.config.mjs` 发现证书后让预览服务器使用 https，并在 `/youdu-local-ca.crt` 提供根证书（只有公钥证书）。`vite.http.config.mjs` 保留 http，用于取回旧地址下的记录。
+
 ## 备份与导入
 
 备份只包含当前档案及其报告原件（base64），整个文件最多 120 MiB（`backup-file.js`），格式为 `{format: "youdu-backup", version: 2, state, files}`。导入时 `validateBackup` 逐项检查结构、日期、营养数值、文字字段类型、记录编号、报告与指标的对应关系，然后 `asNewProfile` 为档案、报告和制作记录分配新编号，总是作为新档案加入，不覆盖已有档案。

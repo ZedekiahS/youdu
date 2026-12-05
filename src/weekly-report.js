@@ -1,0 +1,111 @@
+// Week summary from saved records only. Days without records are reported as
+// unrecorded, never as zero intake.
+import { calculate } from "./nutrition-core.js";
+
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export function addDays(date, n) {
+  const d = new Date(date + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return iso(d);
+}
+// Monday of the week containing `date`.
+export function weekStart(date) {
+  const d = new Date(date + "T12:00:00");
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return iso(d);
+}
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+function summarize(state, start, today, lookup) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => d <= today);
+  const inWeek = (r) => r.date >= start && r.date <= days.at(-1);
+  const meals = state.meals.filter(inWeek),
+    workouts = state.workouts.filter(inWeek),
+    weights = state.weights.filter(inWeek).sort((a, b) => a.date.localeCompare(b.date)),
+    plans = state.plans.filter((p) => p.type === "workout" && inWeek(p));
+  const perDay = days.map((date) => {
+    const entries = meals.filter((m) => m.date === date);
+    return {
+      date,
+      recorded: entries.length > 0,
+      complete: state.completeness?.[date] === "complete",
+      n: entries.length
+        ? calculate(
+            entries.flatMap((m) => m.items),
+            lookup,
+          )
+        : null,
+    };
+  });
+  const counted = perDay.filter((d) => d.n),
+    mean = (k) => {
+      const xs = counted.filter((d) => d.n[k] != null).map((d) => d.n[k]);
+      return { value: avg(xs), days: xs.length };
+    };
+  const p = state.profile || {},
+    kcal = mean("kcal");
+  const water = days.map((d) => state.water?.[d]).filter((v) => v > 0);
+  return {
+    start,
+    end: addDays(start, 6),
+    daysElapsed: days.length,
+    recordedDays: counted.length,
+    completeDays: perDay.filter((d) => d.recorded && d.complete).length,
+    kcal,
+    protein: mean("protein"),
+    fiber: mean("fiber"),
+    sodium: mean("sodium"),
+    // Days within 10% of the calorie reference, among days marked complete.
+    onTargetDays: p.kcal
+      ? perDay.filter(
+          (d) => d.complete && d.n?.kcal != null && Math.abs(d.n.kcal / p.kcal - 1) <= 0.1,
+        ).length
+      : null,
+    sodiumOverDays: p.sodiumLimit
+      ? perDay.filter((d) => d.n?.sodium != null && d.n.sodium > p.sodiumLimit).length
+      : null,
+    workouts: workouts.length,
+    minutes: workouts.reduce((a, w) => a + (w.duration || 0), 0),
+    plannedWorkouts: plans.length,
+    plannedDone: plans.filter((x) => x.done).length,
+    weightFirst: weights[0] || null,
+    weightLast: weights.at(-1) || null,
+    weightAvg: avg(weights.map((w) => w.value)),
+    waterAvg: avg(water),
+    waterDays: water.length,
+    moods: days.map((d) => state.moods?.[d]).filter(Boolean),
+  };
+}
+export function weeklyReport(state, start, today, lookup = {}) {
+  const week = summarize(state, start, today, lookup),
+    previous = summarize(state, addDays(start, -7), today, lookup);
+  return { week, previous, notes: notesFor(week, previous, state.profile || {}) };
+}
+// Plain observations from the numbers above; no inference about causes.
+function notesFor(w, prev, p) {
+  const notes = [];
+  if (w.recordedDays < w.daysElapsed)
+    notes.push(
+      `${w.daysElapsed - w.recordedDays} 天没有饮食记录，平均值只按有记录的 ${w.recordedDays} 天计算。`,
+    );
+  if (w.kcal.value != null && p.kcal)
+    notes.push(
+      `有记录的日子平均 ${Math.round(w.kcal.value)} 千卡，参考值 ${p.kcal} 千卡` +
+        (w.completeDays
+          ? `；${w.completeDays} 天标记为完整记录，其中 ${w.onTargetDays} 天在参考值上下 10% 内。`
+          : "；还没有标记为完整记录的日子。"),
+    );
+  if (w.protein.value != null && p.proteinTarget)
+    notes.push(`蛋白质平均 ${Math.round(w.protein.value)} 克，参考 ${p.proteinTarget} 克。`);
+  if (w.sodiumOverDays) notes.push(`${w.sodiumOverDays} 天已记录的钠超过你设的上限。`);
+  if (w.workouts || prev.workouts)
+    notes.push(
+      `活动 ${w.workouts} 次、${w.minutes} 分钟，上周 ${prev.workouts} 次、${prev.minutes} 分钟。`,
+    );
+  if (w.weightAvg != null && prev.weightAvg != null)
+    notes.push(
+      `本周体重平均 ${w.weightAvg.toFixed(1)} 千克，比上周平均${w.weightAvg >= prev.weightAvg ? "高" : "低"} ${Math.abs(w.weightAvg - prev.weightAvg).toFixed(1)} 千克；单周变化受测量条件影响较大。`,
+    );
+  return notes;
+}

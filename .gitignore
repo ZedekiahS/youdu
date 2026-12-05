@@ -14,3 +14,4 @@ youdu-raw-storage-*.json
 *.crdownload
 *.part
 __pycache__/
+certs/
