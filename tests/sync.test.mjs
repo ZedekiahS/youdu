@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { migrateState } from "../src/storage-core.js";
+import { migrateState, backupSnapshot } from "../src/storage-core.js";
+import { batchReservations } from "../src/batch-portions.js";
 import { removeRecord } from "../src/record-history.js";
 import { stampChanges, mergeProfiles, markSynced } from "../src/sync-merge.js";
 import { remainingServings } from "../src/workflows.js";
@@ -246,6 +247,53 @@ test("a corrected daily total is taken as it is, not added up", () => {
   assert.equal(a.state.water[day], 750);
 });
 
+test("upgrading previously synced totals establishes one baseline for future additions", () => {
+  const old = edit(base(), (s) => (s.water[day] = 500), "T1");
+  assert.equal(mergeProfiles(old, structuredClone(old)).state.water[day], 500);
+  old.lastSyncAt = "T2";
+  const a = { state: structuredClone(old) },
+    b = { state: structuredClone(old) };
+  const box = { copy: structuredClone(old), version: 1 };
+  sync(a, box);
+  sync(b, box);
+  assert.equal(box.copy.water[day], 500);
+  addWater(a, 100, "T3");
+  addWater(b, 100, "T4");
+  sync(a, box);
+  sync(b, box);
+  assert.equal(box.copy.water[day], 700, "two genuine equal increments both count");
+});
+
+test("an older family profile cannot release another device's meals", () => {
+  const batch = { id: "b", servings: 2 },
+    member = { profileId: "fam", meals: [] };
+  const meal = { id: "first", batchId: "b", batchPortions: 1, syncAt: "T1" };
+  const sent = batchReservations(batch, [{ ...member, meals: [meal] }], { owner: "p1" });
+  const phone = { ...base(), batches: [{ ...batch, ...sent }], otherProfiles: { fam: member } };
+  assert.equal(remainingServings(phone, "b"), 1);
+  assert.deepEqual(batchReservations(phone.batches[0], [member], { owner: "p1" }).syncHeld, {
+    fam: 1,
+  });
+  const exported = backupSnapshot(phone).batches[0];
+  assert.equal(exported.reservedPortions, 1);
+  assert.equal(exported.syncPortions, undefined);
+  member.meals = [meal, { ...meal, id: "second", syncAt: "T2" }];
+  assert.equal(remainingServings(phone, "b"), 0);
+  assert.equal(remainingServings(phone, "b", "first"), 1);
+  member.meals = [member.meals[1]];
+  member.deletedRecords = [{ kind: "meals", record: meal, deletedAt: "T3" }];
+  const released = batchReservations(phone.batches[0], [member], { owner: "p1" });
+  assert.equal(released.syncHeld.fam, 1);
+  assert.equal(
+    batchReservations(
+      { ...batch, ...released },
+      [{ ...member, meals: [meal], deletedRecords: [] }],
+      { owner: "p1" },
+    ).syncHeld.fam,
+    1,
+  );
+});
+
 test("family portions on another device stay held, and are released when deleted there", () => {
   const egg = { id: "egg", basisUnit: "g", nutrients: { kcal: 150 } };
   const batch = {
@@ -278,18 +326,19 @@ test("family portions on another device stay held, and are released when deleted
   assert.equal(remainingServings(phone, "b"), 2);
 });
 
-test("the relay keeps sent copies across a restart", async () => {
+test("the relay keeps sent copies and each device's receipt across a restart", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "youdu-relay-"));
   const handlers = [];
   const fake = { middlewares: { use: (p, fn) => handlers.push(fn) } };
-  const call = (fn, method, url, body) =>
+  const call = (fn, method, url, body, headers = {}) =>
     new Promise((resolve) => {
       const req = new http.IncomingMessage();
-      Object.assign(req, { method, url, headers: { "x-youdu-sync-code": "111111" } });
+      Object.assign(req, { method, url, headers: { "x-youdu-sync-code": "111111", ...headers } });
+      const responseHeaders = {};
       const res = {
-        setHeader() {},
+        setHeader: (name, value) => (responseHeaders[name] = value),
         writeHead: (status) => ((res.status = status), res),
-        end: (b) => resolve({ status: res.status, body: b }),
+        end: (b) => resolve({ status: res.status, body: b, headers: responseHeaders }),
       };
       fn(req, res);
       if (body) req.push(body);
@@ -301,6 +350,17 @@ test("the relay keeps sent copies across a restart", async () => {
       format: "youdu-backup",
       state: { profileId: "p1", profile: { name: "我" } },
     });
+    const client = "a".repeat(36),
+      upload = "b".repeat(36);
+    assert.equal(
+      (
+        await call(handlers[0], "PUT", "/profiles/p1", body, {
+          "x-youdu-client": client,
+          "x-youdu-upload": upload,
+        })
+      ).status,
+      200,
+    );
     assert.equal((await call(handlers[0], "PUT", "/profiles/p1", body)).status, 200);
     // A copy that cannot be written to disk is reported as a failure.
     const broken = [];
@@ -312,6 +372,10 @@ test("the relay keeps sent copies across a restart", async () => {
     assert.equal((await call(broken[0], "PUT", "/profiles/p1", body)).status, 507);
     assert.equal((await call(broken[0], "GET", "/profiles/p1")).status, 404);
     lanSyncRelay(fake, { code: "111111", dir });
+    const restored = await call(handlers[1], "GET", "/profiles/p1", undefined, {
+      "x-youdu-client": client,
+    });
+    assert.equal(restored.headers["x-youdu-receipt"], upload);
     const list = JSON.parse((await call(handlers[1], "GET", "/profiles")).body);
     assert.deepEqual(
       list.map((x) => x.id),
