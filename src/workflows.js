@@ -1,5 +1,6 @@
 import { localDate } from "./day-clock.js";
 import { sessionElapsed } from "./follow-clock.js";
+import { batchReservations } from "./batch-portions.js";
 // Shared prototype workflow rules. No model calls or background health decisions.
 export const trainingFor = (minutes) => ({
   minutes,
@@ -237,34 +238,18 @@ export function batchEntries(state, batchId) {
       .map((m) => ({ ...m, profileId: p.profileId, profileName: p.profile?.name })),
   );
 }
-// Portions of a shared batch that profiles on other devices ate (LAN sync).
-// Profiles kept on this device are counted from their own records instead.
-export function heldOnOtherDevices(batch, state) {
-  const here = new Set(state ? [state.profileId, ...Object.keys(state.otherProfiles || {})] : []);
-  return Object.entries(batch.syncHeld || {}).reduce(
-    (n, [id, v]) => n + (!here.has(id) && Number.isFinite(v) && v > 0 ? v : 0),
-    0,
-  );
+export function allocatedServings(state, batch, excludeMealId) {
+  const profiles = [state, ...Object.values(state.otherProfiles || {})];
+  const { syncHeld } = batchReservations(batch, profiles, { excludeMealId });
+  return Object.values(syncHeld).reduce((a, b) => a + b, 0);
 }
 export function remainingServings(state, batchId, excludeMealId) {
   const batch = [state, ...Object.values(state.otherProfiles || {})]
     .flatMap((p) => p.batches || [])
     .find((b) => b.id === batchId);
   if (!batch) return 0;
-  const used = batchEntries(state, batchId)
-    .filter((m) => m.id !== excludeMealId)
-    .reduce((n, m) => n + (m.batchPortions || 0), 0);
-  return Math.max(
-    0,
-    Number(
-      (
-        batch.servings -
-        (batch.reservedPortions || 0) -
-        heldOnOtherDevices(batch, state) -
-        used
-      ).toFixed(2),
-    ),
-  );
+  const used = allocatedServings(state, batch, excludeMealId);
+  return Math.max(0, Number((batch.servings - (batch.reservedPortions || 0) - used).toFixed(2)));
 }
 export function portionItems(batch, portion) {
   return batch.items.map((i) => ({

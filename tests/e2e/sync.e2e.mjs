@@ -26,8 +26,8 @@ after(async () => {
   await new Promise((resolve) => server?.httpServer.close(resolve));
 });
 
-async function device() {
-  const context = await browser.newContext();
+async function device(options) {
+  const context = await browser.newContext(options);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -48,9 +48,10 @@ async function addWeight(page, date, value) {
   await page.getByRole("button", { name: "确认保存" }).click();
   await page.getByRole("status").filter({ hasText: "体重已保存" }).waitFor();
 }
-async function addWater(page) {
+async function addWater(page, amount = 250) {
   await page.goto(base + "today");
   await page.getByRole("button", { name: "记录饮水" }).click();
+  await page.locator('input[name="amount"]').fill(String(amount));
   await page.getByRole("button", { name: "确认保存" }).click();
   await page.getByRole("status").filter({ hasText: "饮水已保存" }).waitFor();
 }
@@ -116,6 +117,55 @@ test("two devices exchange new records of the same profile", async () => {
   assert.deepEqual([...a.errors, ...b.errors], []);
   await a.context.close();
   await b.context.close();
+});
+
+test("lost upload receipt survives reload and an intervening upload from another device", async () => {
+  const a = await device({ serviceWorkers: "block" }),
+    b = await device();
+  try {
+    await a.page.locator('form input[name="name"]').first().fill("回执回归");
+    await a.page.locator('form input[name="height"]').first().fill("170");
+    await a.page.getByRole("button", { name: "创建并开始个人试用" }).click();
+    await addWater(a.page, 500);
+    await a.page.goto(base + "settings");
+    await connect(a.page);
+    await sync(a.page);
+    await connect(b.page);
+    await b.page
+      .locator(".source-row")
+      .filter({ hasText: "回执回归" })
+      .getByRole("button", { name: "加到本机" })
+      .click();
+    await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
+    await addWater(a.page, 100);
+    await addWater(b.page, 200);
+    await sync(b.page);
+    const profileUrl = /__youdu-sync\/profiles\/[^?]+/;
+    let committed;
+    await a.page.route(profileUrl, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      committed = (await route.fetch()).status();
+      await route.abort("connectionreset");
+    });
+    await a.page.goto(base + "settings");
+    await a.page.getByRole("button", { name: "同步这个档案" }).click();
+    await a.page.getByRole("alert").filter({ hasText: "连不上电脑" }).waitFor();
+    assert.equal(committed, 200);
+    await a.page.unroute(profileUrl);
+    await a.page.reload();
+    await addWater(b.page, 50);
+    await sync(b.page);
+    await addWater(a.page, 25);
+    await sync(a.page);
+    await sync(b.page);
+    for (const { page } of [a, b]) {
+      await page.goto(base + "today");
+      await page.getByText("875 毫升已记录").waitFor();
+    }
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
 });
 
 test("the installed app opens offline after the first visit", async () => {

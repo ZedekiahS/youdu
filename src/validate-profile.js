@@ -256,6 +256,20 @@ export function validateProfileRecords(s) {
   for (const b of s.batches) {
     const used = s.meals.filter((m) => m.batchId === b.id).reduce((n, m) => n + m.batchPortions, 0);
     const held = Object.values(b.syncHeld || {});
+    if (
+      b.syncPortions != null &&
+      (!list(b.syncPortions) ||
+        b.syncPortions.some(
+          (entry) =>
+            !entry ||
+            typeof entry.member !== "string" ||
+            typeof entry.id !== "string" ||
+            typeof entry.at !== "string" ||
+            !Number.isFinite(entry.portions) ||
+            entry.portions < 0,
+        ))
+    )
+      fail("分餐同步记录无效");
     if (held.some((v) => !Number.isFinite(v) || v < 0)) fail("制作份量记录无效");
     if (used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) > b.servings + 0.000001)
       fail("摄入份量超过本次制作");

@@ -78,10 +78,20 @@ export function lanSyncRelay(
           .map(({ id, name, device, sentAt, bytes }) => ({ id, name, device, sentAt, bytes })),
       );
     const key = space + ":" + id;
+    const client = request.headers["x-youdu-client"];
+    const upload = request.headers["x-youdu-upload"];
+    const validToken = (value) => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+    if (
+      (client !== undefined && !validToken(client)) ||
+      (upload !== undefined && (!client || !validToken(upload)))
+    )
+      return send(response, 400, { error: "同步请求编号无效" });
     if (request.method === "GET") {
       const box = boxes.get(key);
       if (!box) return send(response, 404, { error: "电脑上还没有这个档案" });
       response.setHeader("x-youdu-version", box.version || box.sentAt);
+      if (client && box.receipts?.[client])
+        response.setHeader("x-youdu-receipt", box.receipts[client]);
       return send(response, 200, box.body);
     }
     if (request.method === "PUT") {
@@ -114,6 +124,7 @@ export function lanSyncRelay(
           return send(response, 409, { error: "电脑上的副本刚被另一台设备更新，请再同步一次" });
         const box = {
           version: String(Date.now()) + "-" + randomInt(0, 1e9),
+          receipts: { ...current?.receipts, ...(upload ? { [client]: upload } : {}) },
           id,
           space,
           body,
