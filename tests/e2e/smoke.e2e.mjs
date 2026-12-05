@@ -96,9 +96,23 @@ test("export a backup and import it as a new profile", async () => {
   await page.getByRole("button", { name: "导出备份（含报告原件）" }).click();
   const file = path.join(await mkdtemp(path.join(tmpdir(), "youdu-")), "backup.json");
   await (await download).saveAs(file);
+  await page.getByText("上次导出：").waitFor();
   await page.getByLabel("导入有度备份").setInputFiles(file);
   await page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
   await page.getByText("（恢复）").first().waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("an unsent assistant draft survives a reload", async () => {
+  const context = await browser.newContext();
+  const { page, errors } = await open(context, "assistant");
+  await page.getByRole("switch", { name: "开启 AI 流程演示" }).check();
+  await page.getByLabel("给 AI 助手的消息").fill("查询 鸡蛋 的来源");
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await page.getByRole("heading", { level: 1 }).first().waitFor();
+  assert.equal(await page.getByLabel("给 AI 助手的消息").inputValue(), "查询 鸡蛋 的来源");
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -115,7 +129,7 @@ test("a broken stored record shows a recovery screen instead of a blank page", a
   });
   await page.reload();
   await page.getByRole("heading", { name: "页面出错了" }).waitFor();
-  await page.getByRole("button", { name: "下载原始数据" }).waitFor();
+  await page.getByRole("button", { name: "下载原始数据（含本机全部档案）" }).waitFor();
   await context.close();
 });
 

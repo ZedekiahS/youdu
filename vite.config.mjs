@@ -2,7 +2,11 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { cpSync, existsSync } from "node:fs";
 
-const privateDownloads = [/\.backup(?: \(\d+\))?\.json$/i, /\.(?:crdownload|part)$/i];
+const privateDownloads = [
+  /\.backup(?: \(\d+\))?\.json$/i,
+  /(?:^|[\\/])youdu-raw-storage-[^\\/]*\.json$/i,
+  /\.(?:crdownload|part)$/i,
+];
 const isPrivateDownload = (filename) => privateDownloads.some((pattern) => pattern.test(filename));
 
 // Vite serves public/ before applying server.fs.deny.
@@ -54,6 +58,7 @@ export default defineConfig({
         "**/.git/**",
         "*.backup.json",
         "*.backup \\([0-9]*\\).json",
+        "youdu-raw-storage-*.json",
         "*.crdownload",
         "*.part",
       ],

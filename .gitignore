@@ -10,6 +10,7 @@ qa/**/*.mp4
 qa/**/*.json
 *.backup.json
 *.backup ([0-9]*).json
+youdu-raw-storage-*.json
 *.crdownload
 *.part
 __pycache__/

@@ -25,7 +25,7 @@ import {
   expiredAdjustmentMessage,
 } from "./workflows";
 
-export function AssistantPage({ state, go, update, route, notify }) {
+export function AssistantPage({ state, go, update, getState, route, notify, accessNote }) {
   const key = route.slice(1).join("/") || "general";
   const context =
     route[1] === "recipe"
@@ -36,8 +36,35 @@ export function AssistantPage({ state, go, update, route, notify }) {
           ? { type: "plan", id: route[2] }
           : null;
   const chat = state.chats?.[key] || { messages: [], draft: "", context };
-  // Typing stays in memory; the draft is saved on blur, not on every key.
+  // Typing stays in memory and is saved shortly after it pauses, when the page
+  // is hidden, and when leaving; not a full write on every key.
   const [draft, setDraft] = useState(chat.draft || "");
+  const typed = useRef(draft);
+  typed.current = draft;
+  const saveDraft = useRef();
+  saveDraft.current = () => {
+    const text = typed.current,
+      owner = state.profileId;
+    // A page without the editor role keeps the draft in memory only.
+    if (!accessNote && text !== (getState().chats?.[key]?.draft || ""))
+      update((s) => {
+        if (s.profileId === owner) ensure(s).draft = text;
+      });
+  };
+  useEffect(() => {
+    const timer = setTimeout(() => saveDraft.current(), 800);
+    return () => clearTimeout(timer);
+  }, [draft]);
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) saveDraft.current();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      saveDraft.current();
+    };
+  }, []);
   const messages = chat.messages,
     scroll = useRef();
   const recipe =
@@ -168,7 +195,8 @@ export function AssistantPage({ state, go, update, route, notify }) {
             changeId: kind === "adjust" ? changeId : null,
           },
         );
-        c.draft = "";
+        // Keep anything typed while the lookup was running.
+        c.draft = typed.current === text ? "" : typed.current;
       });
     } catch (e) {
       if (alive.current) setLookupError(e.message);
@@ -427,7 +455,7 @@ export function AssistantPage({ state, go, update, route, notify }) {
               e.preventDefault();
               if (state.settings.ai)
                 ask(draft).then((sent) => {
-                  if (sent) setDraft("");
+                  if (sent) setDraft((current) => (current === draft ? "" : current));
                 });
             }}
           >
@@ -437,12 +465,7 @@ export function AssistantPage({ state, go, update, route, notify }) {
               placeholder={state.settings.ai ? "输入问题，或选择演示场景…" : "开启演示后可以提问"}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => {
-                if (draft !== (chat.draft || ""))
-                  update((s) => {
-                    ensure(s).draft = draft;
-                  });
-              }}
+              onBlur={() => saveDraft.current()}
               maxLength="1000"
             />
             <button

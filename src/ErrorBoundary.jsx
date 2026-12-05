@@ -1,6 +1,7 @@
 import React from "react";
 import { STORE_KEY } from "./model";
 
+// The raw store holds every profile on this device, so the button says so.
 function downloadRaw() {
   const raw = localStorage.getItem(STORE_KEY) || "";
   const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
@@ -36,7 +37,9 @@ export class ErrorBoundary extends React.Component {
     return (
       <main className="main crash-screen" role="alert">
         <h1>页面出错了</h1>
-        <p>记录没有被删除。可以先回到首页或重新加载；如果仍然出错，请先下载原始数据再处理。</p>
+        <p>
+          记录没有被删除。可以先回到首页或重新加载；如果仍然出错，请先下载原始数据再处理。原始数据包含本机全部档案，请妥善保管，不要上传或分享。
+        </p>
         <p className="muted">{String(this.state.error?.message || this.state.error)}</p>
         <div className="workflow-actions">
           <button
@@ -49,7 +52,7 @@ export class ErrorBoundary extends React.Component {
             回到首页并重新加载
           </button>
           <button className="btn secondary" onClick={downloadRaw}>
-            下载原始数据
+            下载原始数据（含本机全部档案）
           </button>
           <button
             className="btn ghost"

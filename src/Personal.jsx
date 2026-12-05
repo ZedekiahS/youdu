@@ -61,6 +61,8 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     go("today");
   }
   async function backup() {
+    // Record the export on the profile it came from, even if the user switches meanwhile.
+    const owner = state.profileId;
     setBusy(true);
     setError("");
     try {
@@ -74,7 +76,8 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       update((s) => {
-        s.lastBackupAt = new Date().toISOString();
+        const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
+        if (p) p.lastBackupAt = new Date().toISOString();
       });
       notify("已导出当前档案，含本地报告原件");
     } catch (e) {

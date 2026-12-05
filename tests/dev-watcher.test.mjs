@@ -13,6 +13,7 @@ test("dev watch exclusions cover backup downloads and preserve source files", ()
     "downloads/youdu-2026-12-01.backup (1).json",
     "downloads/Unconfirmed 42.crdownload",
     "downloads/youdu-2026-12-01.backup.json.part",
+    "downloads/youdu-raw-storage-2026-12-05.json",
   ]) {
     assert.equal(included(file), false, file);
   }
@@ -31,6 +32,7 @@ test("private downloads stay outside Vite file access and the built public asset
     "sample.backup (12).json",
     "Unconfirmed 1.crdownload",
     "sample.backup.json.part",
+    "youdu-raw-storage-2026-12-05.json",
   ];
   for (const name of [...privateFiles, ".env.local", "key.pem", ".git/config"]) {
     assert.equal(isFileLoadingAllowed(resolved, normalizePath(path.join(root, name))), false, name);
