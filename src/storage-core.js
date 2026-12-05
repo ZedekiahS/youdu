@@ -1,4 +1,4 @@
-import { validateProfileRecords } from "./validate-profile.js";
+import { validateProfileRecords, validDate } from "./validate-profile.js";
 import { batchEntries } from "./workflows.js";
 import { pauseSession } from "./follow-clock.js";
 export const SCHEMA_VERSION = 2;
@@ -26,7 +26,13 @@ const owned = [
   "indicators",
   "pendingMeals",
 ];
-export function migrateState(input, id = "legacy-local") {
+export function mealEntryRoute([page, tab] = []) {
+  return (
+    ["food-detail", "recipe", "cook", "batch"].includes(page) ||
+    (page === "food" && ["foods", "recipes"].includes(tab))
+  );
+}
+export function migrateState(input, id = "legacy-local", route) {
   if (!input || ![1, 2].includes(input.version) || !input.profile || !Array.isArray(input.meals))
     throw Error("不支持的档案版本或结构；原数据未覆盖");
   const s = structuredClone(input);
@@ -36,6 +42,21 @@ export function migrateState(input, id = "legacy-local") {
   for (const k of lists) s[k] ||= [];
   for (const k of ["measurements", "indicators", "combos", "deletedRecords", "pendingMeals"])
     s[k] ||= [];
+  // Older forms accepted whitespace. Preserve the record and its evidence while
+  // making the missing text explicit, including recoverable records and history.
+  for (const record of [
+    ...s.pendingMeals,
+    ...s.deletedRecords.filter((d) => d?.kind === "pendingMeals").map((d) => d.record),
+  ]) {
+    for (const item of [
+      record,
+      ...(Array.isArray(record?.corrections) ? record.corrections.map((c) => c?.before) : []),
+    ]) {
+      if (typeof item?.title === "string" && !item.title.trim()) item.title = "未注明食品名称";
+      if (typeof item?.amountText === "string" && !item.amountText.trim())
+        item.amountText = "未注明份量";
+    }
+  }
   if (s.removedMeal) {
     if (
       !s.meals.some((m) => m.id === s.removedMeal.id) &&
@@ -54,7 +75,17 @@ export function migrateState(input, id = "legacy-local") {
     "ingredientChecks",
   ])
     s[k] ||= {};
-  delete s.recordContext;
+  const context = s.recordContext;
+  if (
+    !mealEntryRoute(route) ||
+    !validDate(context?.date) ||
+    !["早餐", "午餐", "晚餐", "加餐"].includes(context.meal) ||
+    (context.pendingId &&
+      !s.pendingMeals.some(
+        (m) => m.id === context.pendingId && m.date === context.date && m.meal === context.meal,
+      ))
+  )
+    delete s.recordContext;
   // Food view preferences now live in sessionStorage.
   delete s.foodViews;
   s.settings ||= {};
@@ -67,6 +98,8 @@ export function profileSnapshot(s) {
   const copy = structuredClone(s);
   delete copy.otherProfiles;
   delete copy.loadError;
+  delete copy.localSaveRevision;
+  delete copy.recordContext;
   if (copy.activeWorkout) pauseSession(copy.activeWorkout);
   return copy;
 }
@@ -98,7 +131,7 @@ export function validateBackup(input) {
     throw Error("只接受有度 v2 备份；原档案保持不变");
   const s = migrateState(input.state);
   if (typeof s.profile.name !== "string" || s.profile.name.length > 80) throw Error("档案名称无效");
-  if (!Array.isArray(input.files) || input.files.length > 100) throw Error("文件清单无效");
+  if (!Array.isArray(input.files) || input.files.length > 50000) throw Error("文件清单无效");
   for (const key of owned) {
     if (!Array.isArray(s[key]) || s[key].length > 50000) throw Error("记录集合无效");
     const ids = new Set();
@@ -123,23 +156,24 @@ export function validateBackup(input) {
     }
   }
   validateProfileRecords(s);
+  const reportIds = new Set(s.reports.map((r) => r.id));
   for (const f of input.files) {
     if (
       !f ||
-      !s.reports.some((r) => r.id === f.id) ||
+      !reportIds.has(f.id) ||
       !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(f.type) ||
       typeof f.base64 !== "string" ||
       !f.base64.length ||
       f.base64.length > 22 * 1024 * 1024 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(f.base64)
+      f.base64.length % 4 !== 0 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(f.base64)
     )
       throw Error("报告文件结构无效");
   }
   const ids = new Set(input.files.map((f) => f.id));
   if (ids.size !== input.files.length) throw Error("文件重复");
   if (s.reports.some((r) => !ids.has(r.id))) throw Error("备份缺少报告原件");
-  if (s.indicators.some((i) => !s.reports.some((r) => r.id === i.reportId)))
-    throw Error("指标没有对应报告");
+  if (s.indicators.some((i) => !reportIds.has(i.reportId))) throw Error("指标没有对应报告");
   delete s.otherProfiles;
   return { state: s, files: input.files };
 }
@@ -166,7 +200,7 @@ export function asNewProfile(backup, newId, makeId) {
     pauseSession(d);
   }
   s.profileId = newId;
-  s.profile.name += "（恢复）";
+  s.profile.name = s.profile.name.slice(0, 76) + "（恢复）";
   s.settings.cloudAI = false;
   s.settings.sync = false;
   for (const k of owned)

@@ -93,13 +93,13 @@ export function NutrientTrace({ state, route, go }) {
       </p>
       <PendingNotice state={state} from={from} to={to} />
       <Section
-        title={`已记录合计：${fmt(n[key], 1)} ${unit}`}
+        title={rows.length ? `已记录合计：${fmt(n[key], 1)} ${unit}` : "暂无已核对的营养数据"}
         sub="缺失字段不按零补齐；此处不是全天摄入或目标建议"
       >
         {!rows.length && (
           <Empty
-            title="这段时间还没有饮食记录"
-            text="记录实际吃过的食物后，可以在这里核对营养来源。"
+            title="这段时间还没有可追溯的营养明细"
+            text="确认食品和数量后，可以在这里核对营养来源。"
           />
         )}
         {rows.map((r, i) => (

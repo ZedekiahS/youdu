@@ -11,24 +11,35 @@ export function refreshToday(now = new Date()) {
   return TODAY;
 }
 export const todaySnapshot = () => TODAY;
-export function subscribeToday(fn) {
-  listeners.add(fn);
+function watchClock(notify, untilNextTick) {
   let timer;
   const tick = () => {
-    refreshToday();
     clearTimeout(timer);
-    const now = new Date(),
-      next = new Date(now);
-    next.setHours(24, 0, 0, 0);
-    timer = setTimeout(tick, next - now + 25);
+    const now = new Date();
+    notify(now);
+    timer = setTimeout(tick, untilNextTick(now));
   };
   window.addEventListener("focus", tick);
   document.addEventListener("visibilitychange", tick);
   tick();
   return () => {
-    listeners.delete(fn);
     clearTimeout(timer);
     window.removeEventListener("focus", tick);
     document.removeEventListener("visibilitychange", tick);
   };
+}
+export function subscribeToday(fn) {
+  listeners.add(fn);
+  const stop = watchClock(refreshToday, (now) => {
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    return midnight - now + 25;
+  });
+  return () => {
+    listeners.delete(fn);
+    stop();
+  };
+}
+export function subscribeMinute(fn) {
+  return watchClock(fn, (now) => 60_000 - (now.getTime() % 60_000));
 }

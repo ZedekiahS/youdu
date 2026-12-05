@@ -1,6 +1,6 @@
 import { togglePlanSkipped } from "./plan-state.js";
-import React, { useEffect, useState } from "react";
-import { TODAY } from "./model";
+import React, { useSyncExternalStore } from "react";
+import { localDate, subscribeMinute } from "./day-clock.js";
 import { Btn, Section } from "./ui";
 export function PlanActions({ plan, state, update, notify }) {
   const locked =
@@ -103,7 +103,7 @@ export function ReminderControls({ state, update }) {
   );
 }
 export function reminderDue(settings, now = new Date()) {
-  if (!settings.reminders || settings.pauseUntil >= TODAY) return false;
+  if (!settings.reminders || settings.pauseUntil >= localDate(now)) return false;
   const time = now.toTimeString().slice(0, 5),
     start = settings.quietStart || "22:00",
     end = settings.quietEnd || "08:00";
@@ -113,14 +113,12 @@ export function reminderDue(settings, now = new Date()) {
     return false;
   return time >= (settings.reminderTime || "19:00");
 }
+const skipClock = () => () => {};
 export function TodayReminder({ state, go }) {
-  // Re-check every minute so the reminder appears while the page stays open.
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60000);
-    return () => clearInterval(id);
-  }, []);
-  return reminderDue(state.settings, now) ? (
+  const due = useSyncExternalStore(state.settings.reminders ? subscribeMinute : skipClock, () =>
+    reminderDue(state.settings),
+  );
+  return due ? (
     <Section title="应用内提醒" sub="按你设置的时段显示">
       <p>核对今天的安排和记录，未记录不代表没有执行。</p>
       <Btn onClick={() => go("plan")}>查看今天安排</Btn>

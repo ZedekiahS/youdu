@@ -12,10 +12,10 @@ import {
   recipeById,
   TODAY,
   uid,
-  round,
   totals,
   makeMeal,
   reportStore,
+  profileWriter,
   STORE_KEY,
 } from "./model";
 import { remainingServings, portionItems } from "./workflows";
@@ -87,6 +87,7 @@ export function Modal({ modal, close, ...props }) {
             <X size={23} />
           </button>
         </div>
+        {props.accessNote}
         <Content
           key={modal.type + (modal.entry?.id || modal.batchId || "")}
           modal={modal}
@@ -100,10 +101,10 @@ export function Modal({ modal, close, ...props }) {
 function Content({ modal, state, update, getState, go, open, notify, close }) {
   const saving = useRef(false),
     entryId = useRef(uid());
-  const pending =
-    modal.type === "meal"
-      ? state.pendingMeals?.find((m) => m.id === state.recordContext?.pendingId)
-      : null;
+  const pendingId = useRef(
+    modal.type === "meal" ? state.recordContext?.pendingId : undefined,
+  ).current;
+  const pending = pendingId ? state.pendingMeals?.find((m) => m.id === pendingId) : null;
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [portion, setPortion] = useState(
@@ -144,6 +145,24 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     notify(msg);
     close();
   };
+  const isMeal = modal.type === "meal" || modal.type === "editMeal";
+  const usesPortion = modal.type === "meal" || Boolean(batch);
+  const amount = Number(portion);
+  const validPortion = Number.isFinite(amount) && amount > 0 && amount <= available;
+  const mealItems = usesPortion
+    ? validPortion
+      ? portionItems(batch || { items, servings }, amount)
+      : []
+    : items;
+  const validMeal =
+    mealItems.length > 0 && mealItems.every((i) => Number.isFinite(i.grams) && i.grams > 0);
+  const mealPreview = validMeal ? (
+    <Nutri value={totals(mealItems)} />
+  ) : (
+    <p role="status" className="muted">
+      {usesPortion ? "请核对份数与可记录的份量。" : "请输入大于零的食材克数。"}
+    </p>
+  );
   const submit = async (e) => {
     e.preventDefault();
     setError("");
@@ -170,23 +189,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           else delete s.water[f.date];
         } else s.water[f.date] = (s.water[f.date] || 0) + amount;
       }, "饮水已保存");
-    if (modal.type === "meal" || modal.type === "editMeal") {
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(f.date) ||
-        f.date > TODAY ||
-        items.some((i) => !Number.isFinite(i.grams) || i.grams <= 0)
-      ) {
+    if (isMeal) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > TODAY || !validMeal) {
         setError("请核对日期与食品克数");
-        return;
-      }
-      const amount = Number(f.portion);
-      if (
-        batch &&
-        (!Number.isFinite(amount) ||
-          amount <= 0 ||
-          amount > remainingServings(state, batch.id, modal.entry?.id))
-      ) {
-        setError("份量超过本次制作尚未记入的数量，请核对。");
         return;
       }
       if (batch && f.date < batch.date) {
@@ -194,25 +199,22 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         return;
       }
       if (modal.type === "meal") {
-        const final = batch
-          ? portionItems(batch, amount)
-          : items.map((i) => ({ ...i, grams: round((i.grams * amount) / servings, 3) }));
         save((s) => {
           if (s.meals.some((m) => m.id === entryId.current)) return;
           const meal = {
-            ...makeMeal(modal.name, final, f.meal, f.date),
+            ...makeMeal(modal.name, mealItems, f.meal, f.date),
             id: entryId.current,
             quantityMethod: f.quantityMethod,
             recipeId: modal.recipeId,
             ...(batch ? { batchId: batch.id, batchPortions: amount } : {}),
           };
-          if (pending) resolvePending(s, pending.id, meal);
+          if (pendingId) resolvePending(s, pendingId, meal);
           else addMeal(s, meal);
         }, "已保存实际摄入，制作记录保留");
       } else
         save((s) => {
           reviseRecord(s, "meals", modal.entry.id, {
-            items: batch ? portionItems(batch, amount) : items,
+            items: mealItems,
             ...(batch ? { batchPortions: amount } : {}),
             date: f.date,
             meal: f.meal,
@@ -291,26 +293,28 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       try {
         const id = uid(),
           owner = state.profileId;
-        const warning = await writeReportFiles({
-          files: [{ id, blob: file }],
-          operationId: id,
-          storage: localStorage,
-          key: STORE_KEY,
-          store: reportStore,
-          getState,
-          persist: () =>
-            update((s) =>
-              profileFor(s, owner).reports.push({
-                id,
-                name: file.name,
-                type: file.type,
-                size: file.size,
-                date: f.date,
-                note: f.note,
-                status: "未提取 · 待核对",
-              }),
-            ),
-        });
+        const warning = await profileWriter.withFiles(() =>
+          writeReportFiles({
+            files: [{ id, blob: file }],
+            operationId: id,
+            storage: localStorage,
+            key: STORE_KEY,
+            store: reportStore,
+            getState,
+            persist: () =>
+              update((s) =>
+                profileFor(s, owner).reports.push({
+                  id,
+                  name: file.name,
+                  type: file.type,
+                  size: file.size,
+                  date: f.date,
+                  note: f.note,
+                  status: "未提取 · 待核对",
+                }),
+              ),
+          }),
+        );
         notify(warning || "资料已保存至本机，未发送给 AI");
         close();
       } catch (e) {
@@ -527,17 +531,11 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                   max={available}
                   step="0.01"
                   value={portion}
-                  onChange={(e) => setPortion(Number(e.target.value))}
+                  onChange={(e) => setPortion(e.target.value)}
                   required
                 />
               </label>
-              <Nutri
-                value={totals(
-                  batch
-                    ? portionItems(batch, portion)
-                    : items.map((i) => ({ ...i, grams: (i.grams * portion) / servings })),
-                )}
-              />
+              {mealPreview}
               {batch && <p className="muted">这次制作可记录 {available} 份，吃多少记多少。</p>}
               <Note>保存实际吃掉的份量与当前数据版本；计划不会自动计入摄入。</Note>
             </>
@@ -548,14 +546,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                   {(i.snapshot || foodById[i.foodId]).name}（克）
                   <input
                     type="number"
-                    min="0.1"
-                    max="10000"
-                    step="0.1"
+                    min="0"
+                    max={Math.max(10000, modal.entry.items[idx].grams)}
+                    step="any"
                     value={i.grams}
                     onChange={(e) =>
                       setItems(
                         items.map((x, j) =>
-                          j === idx ? { ...x, grams: Number(e.target.value) } : x,
+                          j === idx
+                            ? { ...x, grams: e.target.value === "" ? "" : Number(e.target.value) }
+                            : x,
                         ),
                       )
                     }
@@ -563,7 +563,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                   />
                 </label>
               ))}
-              <Nutri value={totals(items)} />
+              {mealPreview}
             </>
           )}
         </>
@@ -676,6 +676,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         </>
       )}
       <>
+        {pendingId && !pending && <Note>待核对记录已变更，请关闭后重新选择。</Note>}
         {pending && (
           <Note>
             补全原记录：{pending.title} · {pending.amountText}
@@ -698,7 +699,10 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         <Btn kind="secondary" type="button" onClick={close}>
           取消
         </Btn>
-        <Btn type="submit" disabled={busy}>
+        <Btn
+          type="submit"
+          disabled={busy || (isMeal && (!validMeal || Boolean(pendingId && !pending)))}
+        >
           {busy ? "正在保存…" : "确认保存"}
         </Btn>
       </div>

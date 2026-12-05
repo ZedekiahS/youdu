@@ -98,7 +98,8 @@ export function FoodDetail({ state, go, route, open, update }) {
     ? round((current.grams * draft.servings) / recipe.servings, 2)
     : null;
   // A viewing preference for this browser tab, not part of the profile or backup.
-  const viewKey = "youdu-food-view:" + route[1] + "/" + (recipe?.id || "standard"),
+  const viewKey =
+      "youdu-food-view:" + state.profileId + "/" + route[1] + "/" + (recipe?.id || "standard"),
     saved = readView(viewKey);
   const [mode, setMode] = useState(saved?.mode || (currentGrams != null ? "recipe" : "standard")),
     [manual, setManual] = useState(saved?.manual || 100);

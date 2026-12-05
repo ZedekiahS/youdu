@@ -73,14 +73,14 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             aria-pressed={tab === id}
             onClick={() => {
               setQuery("");
-              go("food/" + id);
+              go("food/" + id, ["foods", "recipes"].includes(id) ? state.recordContext : undefined);
             }}
           >
             {name}
           </button>
         ))}
       </div>
-      {tab === "foods" && (
+      {["foods", "recipes"].includes(tab) && (
         <>
           <RecordContext state={state} />
           <PendingMatch state={state} update={update} />
@@ -326,7 +326,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
           返回 AI 对话
         </button>
       )}
-      <button className="back-link" onClick={() => go("food")}>
+      <button className="back-link" onClick={() => go("food/recipes", state.recordContext)}>
         <ArrowLeft />
         菜谱灵感
       </button>

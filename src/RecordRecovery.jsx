@@ -4,6 +4,7 @@ import {
   restoreRecord,
   undoRecordCorrection,
   recordKinds,
+  workoutRestoreConflict,
 } from "./record-history.js";
 import { Btn, Section } from "./ui";
 export function RemoveRecord({ kind, record, update, notify }) {
@@ -47,32 +48,39 @@ export function DeletedRecords({ kind, state, update, notify }) {
         {records
           .slice()
           .reverse()
-          .map(({ record }) => (
-            <div className="training-history" key={record.id}>
-              <strong>{record.title || record.kind || recordKinds[kind]}</strong>
-              <p>
-                {record.date} ·{" "}
-                {kind === "indicators"
-                  ? `${record.name} ${record.comparator} ${record.value} ${record.unit}`
-                  : kind === "pendingMeals"
-                    ? `${record.meal} · ${record.amountText}`
-                    : kind === "meals"
-                      ? record.meal
-                      : kind === "workouts"
-                        ? `${record.duration} 分钟 · ${record.sets} 组`
-                        : `${record.value} ${kind === "weights" ? "千克" : "厘米"}`}
-              </p>
-              <Btn
-                kind="secondary"
-                onClick={() => {
-                  if (update((s) => restoreRecord(s, kind, record.id)))
-                    notify("已恢复原记录及其历史版本");
-                }}
-              >
-                恢复这条记录
-              </Btn>
-            </div>
-          ))}
+          .map((entry) => {
+            const { record } = entry,
+              conflict = workoutRestoreConflict(state, entry);
+            return (
+              <div className="training-history" key={record.id}>
+                <strong>{record.title || record.kind || recordKinds[kind]}</strong>
+                <p>
+                  {record.date} ·{" "}
+                  {kind === "indicators"
+                    ? `${record.name} ${record.comparator} ${record.value} ${record.unit}`
+                    : kind === "pendingMeals"
+                      ? `${record.meal} · ${record.amountText}`
+                      : kind === "meals"
+                        ? record.meal
+                        : kind === "workouts"
+                          ? `${record.duration} 分钟 · ${record.sets} 组`
+                          : `${record.value} ${kind === "weights" ? "千克" : "厘米"}`}
+                </p>
+                {conflict && <p>{conflict}。可按原日期恢复这条活动，解除与安排的关联。</p>}
+                <Btn
+                  kind="secondary"
+                  onClick={() => {
+                    if (
+                      update((s) => restoreRecord(s, kind, record.id, { detachPlan: !!conflict }))
+                    )
+                      notify(conflict ? "已按原日期恢复活动记录" : "已恢复原记录及其历史版本");
+                  }}
+                >
+                  {conflict ? "仅恢复活动记录" : "恢复这条记录"}
+                </Btn>
+              </div>
+            );
+          })}
       </details>
     </Section>
   );

@@ -1,5 +1,6 @@
 import { ReportDeletion, PendingReportDeletions } from "./ReportDeletion";
 import { planStatus, togglePlanDone } from "./plan-state.js";
+import { adjustmentLabel } from "./workflows.js";
 import { PendingNotice } from "./PendingFood";
 import catalogMeta from "./catalog-meta.json";
 import tfdaMeta from "./tfda-meta.json";
@@ -478,12 +479,7 @@ export function PlanPage({ state, update, go, open, notify }) {
                     {c.restored
                       ? "已恢复"
                       : c.kind === "training"
-                        ? {
-                            applied: c.mode === "automatic" ? "已自动调整" : "已确认调整",
-                            pending: "等待确认",
-                            paused: "暂停调整",
-                            restored: "已恢复",
-                          }[c.status]
+                        ? adjustmentLabel(c)
                         : c.kind === "plan"
                           ? "仅影响今天的安排"
                           : "阶段目标已更新"}
@@ -510,17 +506,31 @@ export function ProgressPage({ state, go, open }) {
     ms = state.meals.filter((m) => m.date >= from && m.date <= TODAY),
     ws = state.workouts.filter((w) => w.date >= from && w.date <= TODAY),
     weights = state.weights.filter((w) => w.date >= from && w.date <= TODAY);
+  const pendingDates = new Set(state.pendingMeals.map((m) => m.date));
   const days = Array.from({ length: range }, (_, i) => {
     const date = dateOffset(-range + 1 + i),
       entries = ms.filter((m) => m.date === date);
+    const pending = pendingDates.has(date),
+      recorded = pending || entries.length > 0;
+    const status = pending
+      ? "有待核对"
+      : !recorded
+        ? "未记录"
+        : state.completeness[date] === "complete"
+          ? "完整记录"
+          : state.completeness[date] === "review"
+            ? "待重新确认"
+            : "部分记录";
     return {
       date,
       label: date.slice(5),
       kcal: entries.length ? round(totals(entries.flatMap((m) => m.items)).kcal) : null,
-      count: entries.length,
+      recorded,
+      status,
     };
   });
-  const recordedDays = days.filter((d) => d.count).length;
+  const recordedDays = days.filter((d) => d.recorded).length,
+    periodNutrition = ms.length ? totals(ms.flatMap((m) => m.items)) : null;
   return (
     <>
       <div className="page-heading">
@@ -568,15 +578,17 @@ export function ProgressPage({ state, go, open }) {
           {Object.entries(nutrientLabels).map(([k, label]) => (
             <button key={k} onClick={() => go("trace/" + k + "/" + from + "/" + TODAY)}>
               {label}：
-              {totals(ms.flatMap((m) => m.items))[k] == null
-                ? "未计完整"
-                : `${fmt(totals(ms.flatMap((m) => m.items))[k], 1)} ${k === "kcal" ? "千卡" : k === "sodium" ? "毫克" : "克"}`}{" "}
+              {!periodNutrition
+                ? "暂无已核对数据"
+                : periodNutrition[k] == null
+                  ? "未计完整"
+                  : `${fmt(periodNutrition[k], 1)} ${k === "kcal" ? "千卡" : k === "sodium" ? "毫克" : "克"}`}{" "}
               →
             </button>
           ))}
         </div>
       </Section>
-      <Section title="已记录的每日摄入" sub="空白表示未记录，不表示摄入为零">
+      <Section title="已记录的每日摄入" sub="仅显示已核对的热量；空白表示暂无可计算数值">
         <div className="chart-wrap">
           <Suspense fallback={<p role="status">正在载入图表…</p>}>
             <IntakeChart days={days} />
@@ -586,20 +598,12 @@ export function ProgressPage({ state, go, open }) {
           {days.map((d) => (
             <button
               key={d.date}
-              className={d.count ? "recorded" : ""}
+              className={d.recorded ? "recorded" : ""}
               onClick={() => go("food/diary/" + d.date)}
               title={d.date}
             >
               {d.label}
-              <span>
-                {d.count
-                  ? state.completeness?.[d.date] === "complete"
-                    ? "完整记录"
-                    : state.completeness?.[d.date] === "review"
-                      ? "待重新确认"
-                      : "部分记录"
-                  : "未记录"}
-              </span>
+              <span>{d.status}</span>
             </button>
           ))}
         </div>

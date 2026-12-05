@@ -1,3 +1,4 @@
+import { mealEntryRoute } from "./storage-core.js";
 import { subscribeToday, todaySnapshot, refreshToday } from "./day-clock.js";
 import { planStatus } from "./plan-state.js";
 import { backupDue } from "./backup-reminder.js";
@@ -25,7 +26,7 @@ import {
   Scales,
   List,
 } from "@phosphor-icons/react";
-import { TODAY, STORE_KEY, REVISION_KEY, loadState, readStoredState, totals } from "./model";
+import { TODAY, STORE_KEY, loadState, totals, profileWriter } from "./model";
 import { packState } from "./storage-core.js";
 import { Btn, Section, Empty, Note, Stat, Nutri, fmt } from "./ui";
 import { FoodPage, RecipePage, CookPage } from "./Nutrition";
@@ -50,7 +51,7 @@ export const nav = [
 const parse = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
 export function App() {
   useSyncExternalStore(subscribeToday, todaySnapshot);
-  const [state, commitState] = useState(loadState),
+  const [state, commitState] = useState(() => loadState(parse())),
     [route, setRoute] = useState(parse),
     [modal, setModal] = useState(null),
     [toast, setToast] = useState(""),
@@ -61,42 +62,35 @@ export function App() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(""), 3800);
   };
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const revision = useRef(localStorage.getItem(REVISION_KEY));
-  // Another tab saved since this tab last read: load its records instead of
-  // writing an older copy over them.
-  const reloadFromStorage = () => {
-    try {
-      const latest = readStoredState();
-      revision.current = localStorage.getItem(REVISION_KEY);
-      if (!latest) return false;
-      stateRef.current = latest;
-      commitState(latest);
-      setModal(null);
-      return true;
-    } catch {
+  const stateRef = useRef(state),
+    stored = useRef(null),
+    revision = useRef(0),
+    ready = useRef(null);
+  const [access, setAccess] = useState("opening"),
+    [edition, setEdition] = useState(0);
+  const token = profileWriter.token;
+  function save(value, owner) {
+    if (!owner || owner !== profileWriter.token || owner !== ready.current) {
+      notify("当前页面未取得编辑权，本次更改未保存");
       return false;
     }
-  };
-  const setState = (value) => {
     const next = typeof value === "function" ? value(stateRef.current) : value;
     if (next.loadError) return false;
-    if (localStorage.getItem(REVISION_KEY) !== revision.current) {
-      reloadFromStorage();
-      notify("另一个页面刚更新了记录，已载入最新内容；请重新操作一次");
-      return false;
-    }
-    // The revision is written first, so the result reports exactly whether
-    // the state itself was saved: if the state write fails after the
-    // revision changed, storage still holds the previous state, which is
-    // what this tab keeps in memory, and other tabs merely reload that same
-    // state. A failure can never report "not saved" for a saved state.
-    const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     try {
-      localStorage.setItem(REVISION_KEY, stamp);
-      revision.current = stamp;
-      localStorage.setItem(STORE_KEY, packState(next));
+      if (localStorage.getItem(STORE_KEY) !== stored.current) {
+        setAccess("conflict");
+        notify("资料已在其他页面更新，本次更改未保存");
+        return false;
+      }
+      // Packed form keeps each food snapshot once (see packState).
+      if (packState(next) !== stored.current) {
+        const number = revision.current + 1;
+        next.localSaveRevision = number;
+        const raw = packState(next);
+        profileWriter.persist(number, () => localStorage.setItem(STORE_KEY, raw));
+        stored.current = raw;
+        revision.current = number;
+      }
       setStorageError(false);
     } catch {
       setStorageError(true);
@@ -105,24 +99,64 @@ export function App() {
     stateRef.current = next;
     commitState(next);
     return true;
-  };
-  const update = (fn) => {
+  }
+  function change(fn, owner) {
     try {
       const next = structuredClone(stateRef.current);
       fn(next);
-      return setState(next);
+      return save(next, owner);
     } catch (e) {
       notify(e.message || "未能更改记录，原记录保持不变");
       return false;
     }
+  }
+  const update = (fn) => change(fn, token),
+    setState = (value) => save(value, token);
+  function reload() {
+    let raw;
+    try {
+      raw = localStorage.getItem(STORE_KEY);
+    } catch {
+      setAccess("unavailable");
+      return;
+    }
+    const next = loadState(parse(), raw);
+    const number = Number.isSafeInteger(next.localSaveRevision) ? next.localSaveRevision : 0;
+    if (!profileWriter.acceptRevision(next.loadError ? profileWriter.minimumRevision : number)) {
+      ready.current = null;
+      setAccess("syncing");
+      return;
+    }
+    revision.current = number;
+    ready.current = profileWriter.token;
+    stored.current = raw;
+    stateRef.current = next;
+    commitState(next);
+    setModal(null);
+    setEdition((n) => n + 1);
+    setAccess("editing");
+    if (!next.loadError) {
+      if (next.activeWorkout && (parse()[0] !== "session" || document.hidden))
+        pauseSession(next.activeWorkout);
+      save(next, profileWriter.token);
+    }
+  }
+  const takeOver = () => {
+    if (access === "syncing") location.reload();
+    else if (profileWriter.token) reload();
+    else profileWriter.acquire();
   };
   const go = (path, context) => {
     refreshToday();
-    if (path === "food/foods" || path === "food" || context)
-      update((s) => {
+    if (
+      (context ||
+        ((path === "food/foods" || path === "food") && stateRef.current.recordContext && token)) &&
+      !update((s) => {
         if (context) s.recordContext = context;
         else delete s.recordContext;
-      });
+      })
+    )
+      return;
     location.hash = "/" + path;
   };
   const open = (type, props = {}) => {
@@ -132,13 +166,10 @@ export function App() {
   useEffect(() => {
     const cb = () => {
       const next = parse();
-      if (
-        !["food-detail", "recipe", "cook", "batch"].includes(next[0]) &&
-        !(next[0] === "food" && ["foods", "recipes"].includes(next[1]))
-      )
-        update((s) => {
+      if (profileWriter.token && !mealEntryRoute(next) && stateRef.current.recordContext)
+        change((s) => {
           delete s.recordContext;
-        });
+        }, profileWriter.token);
       setRoute(next);
       setModal(null);
       window.scrollTo(0, 0);
@@ -147,20 +178,43 @@ export function App() {
     return () => window.removeEventListener("hashchange", cb);
   }, []);
   useEffect(() => {
-    setState(stateRef.current);
+    const start = () =>
+      profileWriter.start((status) => {
+        if (status === "editing") reload();
+        else setAccess(status);
+      });
     const pause = () => {
-      if (stateRef.current.activeWorkout) {
+      if (profileWriter.token && stateRef.current.activeWorkout) {
         window.speechSynthesis?.cancel();
-        update((s) => pauseSession(s.activeWorkout));
+        change((s) => pauseSession(s.activeWorkout), profileWriter.token);
       }
     };
     const hide = () => {
       if (document.hidden) pause();
     };
-    window.addEventListener("pagehide", pause);
+    const leave = () => {
+      pause();
+      profileWriter.stop();
+    };
+    const resume = (e) => {
+      if (e.persisted) start();
+    };
+    const external = (e) => {
+      if (e.storageArea !== localStorage || (e.key && e.key !== STORE_KEY) || !profileWriter.token)
+        return;
+      if (ready.current !== profileWriter.token) reload();
+      else if (localStorage.getItem(STORE_KEY) !== stored.current) setAccess("conflict");
+    };
+    start();
+    window.addEventListener("storage", external);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", hide);
     return () => {
-      window.removeEventListener("pagehide", pause);
+      profileWriter.stop();
+      window.removeEventListener("storage", external);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", hide);
     };
   }, []);
@@ -168,15 +222,6 @@ export function App() {
     document.title = "有度 · 私人试用版";
     // Ask the browser not to evict local records (needs https or localhost).
     navigator.storage?.persist?.().catch(() => {});
-    const changed = (e) => {
-      if (
-        e.storageArea === localStorage &&
-        ([STORE_KEY, REVISION_KEY].includes(e.key) || e.key === null)
-      )
-        if (reloadFromStorage()) notify("已载入另一个页面保存的最新记录");
-    };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
   }, []);
   useEffect(() => {
     setModal(null);
@@ -190,13 +235,40 @@ export function App() {
   const title = nav.find((n) => n[0] === active)?.[1] || "资料与来源";
   useEffect(() => {
     if (
+      token &&
       page !== "session" &&
       stateRef.current.activeWorkout &&
       !stateRef.current.activeWorkout.pausedAt
     )
       update((s) => pauseSession(s.activeWorkout));
   }, [page]);
+  const accessNote =
+    access === "editing" ? null : (
+      <Note tone="warning">
+        {access === "opening"
+          ? "正在读取本机档案…"
+          : access === "syncing"
+            ? "正在等候本页收到最新保存的资料。"
+            : access === "waiting"
+              ? "正在等待另一页面完成保存并交接编辑权。"
+              : access === "unavailable"
+                ? "无法取得本机存储的编辑权，请检查浏览器存储权限。"
+                : access === "conflict"
+                  ? "资料已在其他页面更新。"
+                  : "另一页面拥有编辑权。"}
+        {!["opening", "waiting"].includes(access) && (
+          <>
+            {" "}
+            本页可继续查看，重新载入会清空未保存的表单。{" "}
+            <button type="button" className="text-link" onClick={takeOver}>
+              载入最新资料并在此编辑
+            </button>
+          </>
+        )}
+      </Note>
+    );
   const common = {
+    accessNote,
     state,
     update,
     setState,
@@ -314,6 +386,7 @@ export function App() {
               </button>
             </div>
           )}
+          {!modal && accessNote}
           {state.loadError && (
             <Note tone="warning">
               {state.loadError}。已停止自动保存，请从备份恢复，原存储未改写。
@@ -323,7 +396,7 @@ export function App() {
             <Note tone="warning">浏览器存储已满或不可用，本次更改未持久保存，请导出备份。</Note>
           )}
           {Screen ? (
-            <Screen key={state.profileId + route.join("/")} {...common} />
+            <Screen key={edition + ":" + state.profileId + route.join("/")} {...common} />
           ) : (
             <Empty title="页面不存在" action={<Btn onClick={() => go("today")}>回到今日</Btn>} />
           )}

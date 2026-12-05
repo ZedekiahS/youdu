@@ -22,6 +22,40 @@ const stamp = (plan) =>
     revision: plan.revision || 0,
   });
 
+export function parseTrainingCommand(text) {
+  const input = text
+    .normalize("NFKC")
+    .trim()
+    .replace(/[。.!！]$/u, "")
+    .trim();
+  if (/^(?:今天不舒服[，,]\s*)?暂停调整$/u.test(input))
+    return { pauseReason: "你已要求暂停调整，请在助手中结束暂停后再调整训练。" };
+  const match =
+    /^(?:今天)?(?:想练|想训练|只有|把训练改为|训练改为|训练)\s*(10|20|30|十|二十|三十)\s*分钟(?:训练)?$/u.exec(
+      input,
+    );
+  if (!match) return null;
+  return { minutes: { 十: 10, 二十: 20, 三十: 30 }[match[1]] || Number(match[1]) };
+}
+
+export function adjustmentStatus(change, today = localDate()) {
+  if (change.status !== "pending") return change.status;
+  const suggestedOn = change.date || (change.time && localDate(new Date(change.time)));
+  return suggestedOn === today ? "pending" : "expired";
+}
+export function adjustmentLabel(change, status = adjustmentStatus(change)) {
+  return (
+    {
+      pending: "等待确认",
+      expired: "已过期",
+      applied: change.mode === "automatic" ? "已自动调整" : "已确认调整",
+      paused: "暂停调整",
+      restored: "已恢复",
+    }[status] || "历史调整"
+  );
+}
+export const expiredAdjustmentMessage = "建议只在提出当天有效，请为今天的训练重新提出调整。";
+
 function blockedReason(state, plan) {
   if (state.demo === false) return "当前个人档案不使用原型的固定时长规则；请自行编辑计划。";
   if (!state.settings.ai) return "AI 演示已关闭，计划未改变。";
@@ -48,14 +82,14 @@ export function proposeAdjustment(state, { id, planId, minutes, reason, pauseRea
     date,
     time: new Date().toISOString(),
     status: "pending",
-    after: trainingFor(minutes),
   };
   state.changes.push(change);
   if (pauseReason) state.settings.adjustmentHold = pauseReason;
   const blocked =
     pauseReason ||
     blockedReason(state, plan) ||
-    (date && plan.date !== date ? "本轮只演示今天的训练调整，其他日期的安排保持不变。" : "");
+    (date && plan.date !== date ? "本轮只演示今天的训练调整，其他日期的安排保持不变。" : "") ||
+    (![10, 20, 30].includes(minutes) ? "仅支持 10、20 或 30 分钟的演示安排。" : "");
   if (blocked) {
     change.status = "paused";
     change.explanation = blocked;
@@ -63,6 +97,7 @@ export function proposeAdjustment(state, { id, planId, minutes, reason, pauseRea
   }
   change.before = planTraining(plan);
   change.beforeStamp = stamp(plan);
+  change.after = trainingFor(minutes);
   if (change.before.minutes === minutes) {
     change.status = "paused";
     change.explanation = "当前安排已经是这个时长，无需重复调整。";
@@ -80,6 +115,11 @@ export function proposeAdjustment(state, { id, planId, minutes, reason, pauseRea
 export function applyAdjustment(state, id, mode = "confirmed") {
   const change = state.changes.find((c) => c.id === id && c.kind === "training");
   if (!change || change.status !== "pending") return false;
+  if (adjustmentStatus(change) === "expired") {
+    change.status = "expired";
+    change.explanation = expiredAdjustmentMessage;
+    return false;
+  }
   const plan = state.plans.find((p) => p.id === change.planId);
   const blocked =
     blockedReason(state, plan) ||
