@@ -1,6 +1,28 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lanSyncRelay } from "./scripts/lan-sync-relay.mjs";
+
+// `npm run cert:lan` writes these (mkcert). With them the LAN preview is https,
+// which phones need for persistent storage, offline use and installing the app.
+const cert = { key: "certs/lan-key.pem", cert: "certs/lan.pem", ca: "certs/youdu-local-ca.crt" };
+function lanHttps() {
+  return existsSync(cert.key) && existsSync(cert.cert)
+    ? { key: readFileSync(cert.key), cert: readFileSync(cert.cert) }
+    : undefined;
+}
+// The phone downloads the local root certificate from here once, to trust the preview.
+function serveLocalCa({ middlewares }) {
+  middlewares.use("/youdu-local-ca.crt", (request, response) => {
+    if (!existsSync(cert.ca)) return response.writeHead(404).end();
+    response.writeHead(200, {
+      "content-type": "application/x-x509-ca-cert",
+      "content-disposition": 'attachment; filename="youdu-local-ca.crt"',
+    });
+    response.end(readFileSync(cert.ca));
+  });
+}
 
 const privateDownloads = [
   /\.backup(?: \(\d+\))?\.json$/i,
@@ -47,6 +69,7 @@ export default defineConfig({
   optimizeDeps: {
     include: ["react", "react-dom/client"],
   },
+  preview: { https: lanHttps() },
   server: {
     host: "127.0.0.1",
     fs: {
@@ -61,11 +84,12 @@ export default defineConfig({
         "youdu-raw-storage-*.json",
         "*.crdownload",
         "*.part",
+        "**/.youdu-sync/**",
       ],
     },
     watch: {
       // Browsers can exclusively lock both partial downloads and the final backup on Windows.
-      ignored: privateDownloads,
+      ignored: [...privateDownloads, "**/.youdu-sync/**"],
     },
     warmup: {
       clientFiles: ["./src/main.jsx"],
@@ -75,14 +99,48 @@ export default defineConfig({
     react(),
     {
       name: "exclude-private-downloads",
-      configureServer: protectPublicDownloads,
-      configurePreviewServer: protectPublicDownloads,
+      configureServer(server) {
+        protectPublicDownloads(server);
+        lanSyncRelay(server, { log: true });
+      },
+      configurePreviewServer(server) {
+        protectPublicDownloads(server);
+        serveLocalCa(server);
+        lanSyncRelay(server, { log: true });
+      },
       generateBundle({ dir }, _bundle, isWrite) {
         const publicDir = this.environment.config.publicDir;
         if (!isWrite || !publicDir || !existsSync(publicDir)) return;
         cpSync(publicDir, dir, {
           recursive: true,
           filter: (source) => !isPrivateDownload(source),
+        });
+      },
+    },
+    {
+      // App-shell cache list for the service worker (src/sw/service-worker.js).
+      name: "service-worker",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        const files = Object.keys(bundle).map((f) => "/" + f);
+        const precache = [
+          "/",
+          "/index.html",
+          "/manifest.webmanifest",
+          "/icons/icon-192.png",
+          "/icons/icon-512.png",
+          ...files.filter((f) => f.startsWith("/assets/")),
+        ];
+        const version = createHash("sha256")
+          .update(files.sort().join("|"))
+          .digest("hex")
+          .slice(0, 12);
+        this.emitFile({
+          type: "asset",
+          fileName: "sw.js",
+          source:
+            `const PRECACHE = ${JSON.stringify(precache)};\nconst CACHE_VERSION = "${version}";\n` +
+            readFileSync("src/sw/service-worker.js", "utf8"),
         });
       },
     },

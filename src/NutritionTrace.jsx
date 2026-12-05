@@ -1,7 +1,8 @@
 import { PendingNotice } from "./PendingFood";
 import { UndoCorrection } from "./RecordRecovery";
 import React from "react";
-import { foodById, totals, TODAY, dateOffset } from "./model";
+import { foodById, totals, TODAY, dateOffset, uid } from "./model";
+import { recentMeals, copySource, copyMealSlot, dayBefore } from "./quick-log.js";
 import { contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 export function MealPage({ state, route, go, open, update, notify }) {
@@ -147,4 +148,52 @@ export function CommonMeals({ state, open, update, notify }) {
       ))}
     </Section>
   ) : null;
+}
+// Meals eaten in the last 30 days, one tap to log again after checking the amount.
+export function RecentMeals({ state, open, title = "最近吃过" }) {
+  const list = recentMeals(state.meals, { since: dateOffset(-30) });
+  return list.length ? (
+    <Section title={title} sub="点一下，核对份量后记录">
+      <div className="chips">
+        {list.map((m) => (
+          <button
+            key={m.id}
+            onClick={() =>
+              open("meal", {
+                name: m.title,
+                items: m.items,
+                servings: 1,
+                recipeId: m.recipeId,
+                meal: state.recordContext?.meal || m.meal,
+              })
+            }
+          >
+            {m.title} · {fmt(totals(m.items).kcal)} 千卡
+          </button>
+        ))}
+      </div>
+    </Section>
+  ) : null;
+}
+// "Copy Tuesday's lunch" for an empty meal slot.
+export function CopyMealSlot({ state, date, slot, update, notify }) {
+  const source = copySource(state.meals, date, slot);
+  if (!source) return null;
+  const label = source.date === dayBefore(date) ? "昨天" : source.date.slice(5);
+  return (
+    <button
+      className="text-link"
+      onClick={() => {
+        let n = 0;
+        if (
+          update((s) => {
+            n = copyMealSlot(s, { from: source.date, to: date, slot, makeId: uid });
+          })
+        )
+          notify(`已复制 ${n} 条${label}的${slot}，可点开更正份量或删除`);
+      }}
+    >
+      复制 {label} 的{slot}（{source.meals.map((m) => m.title).join("、")}）
+    </button>
+  );
 }

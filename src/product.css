@@ -4515,3 +4515,52 @@ a.text-link {
   margin: 48px auto;
   padding: 24px;
 }
+.chart-readout {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+.target-bars {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+.target-bar .row-between {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.target-bar .row-between span:last-child {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.target-bar .bar {
+  height: 8px;
+  border-radius: 99px;
+  background: #edf0e8;
+  overflow: hidden;
+}
+.target-bar .bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #759078;
+}
+.target-bar.over .bar span {
+  background: var(--accent);
+}
+.target-bar.over .row-between span:last-child {
+  color: #8a5528;
+}
+.report-week {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.report-notes {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.report-notes li {
+  margin-bottom: 6px;
+}

@@ -1,5 +1,5 @@
 import { validateProfileRecords, validDate } from "./validate-profile.js";
-import { batchEntries } from "./workflows.js";
+import { batchReservations } from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
@@ -106,16 +106,16 @@ export function profileSnapshot(s) {
 // A single-profile backup reserves other members' allocations without exporting their records.
 export function backupSnapshot(state) {
   const copy = profileSnapshot(state);
+  delete copy.syncPendingUploads;
   for (const d of Object.values(copy.cookingDrafts || {})) pauseSession(d);
-  for (const b of copy.batches)
-    b.reservedPortions = Number(
-      (
-        (b.reservedPortions || 0) +
-        batchEntries(state, b.id)
-          .filter((m) => m.profileId !== state.profileId)
-          .reduce((n, m) => n + m.batchPortions, 0)
-      ).toFixed(2),
-    );
+  const profiles = [state, ...Object.values(state.otherProfiles || {})];
+  for (const b of copy.batches) {
+    const { syncHeld } = batchReservations(b, profiles, { owner: state.profileId });
+    const held = Object.values(syncHeld).reduce((a, n) => a + n, 0);
+    b.reservedPortions = Number(((b.reservedPortions || 0) + held).toFixed(2));
+    delete b.syncHeld;
+    delete b.syncPortions;
+  }
   return copy;
 }
 export function switchProfile(s, id) {
@@ -130,6 +130,7 @@ export function validateBackup(input) {
   if (input?.format !== "youdu-backup" || input.version !== 2 || !input.state)
     throw Error("只接受有度 v2 备份；原档案保持不变");
   const s = migrateState(input.state);
+  delete s.syncPendingUploads;
   if (typeof s.profile.name !== "string" || s.profile.name.length > 80) throw Error("档案名称无效");
   if (!Array.isArray(input.files) || input.files.length > 50000) throw Error("文件清单无效");
   for (const key of owned) {

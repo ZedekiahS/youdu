@@ -8,7 +8,8 @@ import { sessionElapsed, pauseSession, resumeSession } from "./follow-clock.js";
 import { PendingFood, PendingNotice, PendingMatch } from "./PendingFood";
 import { FoodLibrary } from "./FoodLibrary";
 import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
-import { CommonMeals } from "./NutritionTrace";
+import { CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
+import { TargetBars } from "./TargetBars";
 import React, { useState, useEffect } from "react";
 import {
   ForkKnife,
@@ -167,21 +168,24 @@ export function FoodPage({ state, go, route, open, update, notify }) {
               )}
             </>
           ) : (
-            <FoodLibrary
-              query={query}
-              setQuery={setQuery}
-              fallback={
-                <PendingFood
-                  state={state}
-                  update={update}
-                  notify={notify}
-                  go={go}
-                  date={date}
-                  query={query}
-                  showHistory={false}
-                />
-              }
-            />
+            <>
+              {!query && <RecentMeals state={state} open={open} />}
+              <FoodLibrary
+                query={query}
+                setQuery={setQuery}
+                fallback={
+                  <PendingFood
+                    state={state}
+                    update={update}
+                    notify={notify}
+                    go={go}
+                    date={date}
+                    query={query}
+                    showHistory={false}
+                  />
+                }
+              />
+            </>
           )}
         </>
       ) : (
@@ -209,6 +213,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           <div className="manual-record">
             <PendingFood state={state} update={update} notify={notify} go={go} date={date} />
           </div>
+          <RecentMeals state={state} open={(type, props) => open(type, { ...props, date })} />
           <CommonMeals
             state={state}
             update={update}
@@ -218,6 +223,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           <PendingNotice state={state} from={date} />
           <Section title="当日已记录营养" sub="记录不完整时，不对全天摄入下结论">
             <Nutri value={totals(meals.flatMap((m) => m.items))} />
+            <TargetBars profile={state.profile} value={totals(meals.flatMap((m) => m.items))} />
             <label className="form">
               这一天的记录完整度
               <select
@@ -273,7 +279,16 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                     </div>
                   ))
               ) : (
-                <p className="muted empty-line">尚未记录，不代表没有吃。</p>
+                <>
+                  <p className="muted empty-line">尚未记录，不代表没有吃。</p>
+                  <CopyMealSlot
+                    state={state}
+                    date={date}
+                    slot={meal}
+                    update={update}
+                    notify={notify}
+                  />
+                </>
               )}
             </Section>
           ))}

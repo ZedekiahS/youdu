@@ -1,5 +1,6 @@
 import { localDate } from "./day-clock.js";
 import { sessionElapsed } from "./follow-clock.js";
+import { batchReservations } from "./batch-portions.js";
 // Shared prototype workflow rules. No model calls or background health decisions.
 export const trainingFor = (minutes) => ({
   minutes,
@@ -237,14 +238,17 @@ export function batchEntries(state, batchId) {
       .map((m) => ({ ...m, profileId: p.profileId, profileName: p.profile?.name })),
   );
 }
+export function allocatedServings(state, batch, excludeMealId) {
+  const profiles = [state, ...Object.values(state.otherProfiles || {})];
+  const { syncHeld } = batchReservations(batch, profiles, { excludeMealId });
+  return Object.values(syncHeld).reduce((a, b) => a + b, 0);
+}
 export function remainingServings(state, batchId, excludeMealId) {
   const batch = [state, ...Object.values(state.otherProfiles || {})]
     .flatMap((p) => p.batches || [])
     .find((b) => b.id === batchId);
   if (!batch) return 0;
-  const used = batchEntries(state, batchId)
-    .filter((m) => m.id !== excludeMealId)
-    .reduce((n, m) => n + (m.batchPortions || 0), 0);
+  const used = allocatedServings(state, batch, excludeMealId);
   return Math.max(0, Number((batch.servings - (batch.reservedPortions || 0) - used).toFixed(2)));
 }
 export function portionItems(batch, portion) {
