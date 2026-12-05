@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Empty, fmt } from "./ui";
 
 // Small hand-drawn SVG charts. They replace a 380 KB chart library for two
@@ -7,11 +7,12 @@ const H = 245,
   PAD = { top: 18, right: 16, bottom: 28, left: 46 },
   TICK = { fontSize: 12, fill: "#586452" };
 
+// A callback ref, so measuring starts whenever the container appears (for
+// example after the first record replaces the empty state).
 function useWidth() {
-  const ref = useRef(null),
+  const [el, ref] = useState(null),
     [width, setWidth] = useState(0);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const measure = () => setWidth(Math.max(240, Math.round(el.getBoundingClientRect().width)));
     measure();
@@ -19,7 +20,7 @@ function useWidth() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [el]);
   return [ref, width];
 }
 // Up to five rounded ticks covering [min, max].

@@ -260,7 +260,13 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         )}
         {error && <p role="alert">{error}</p>}
       </Section>
-      <LanSync state={state} setState={setState} getState={getState} notify={notify} />
+      <LanSync
+        state={state}
+        setState={setState}
+        getState={getState}
+        notify={notify}
+        update={update}
+      />
     </>
   );
 }

@@ -3,6 +3,7 @@ import { buildBackupFile } from "./backup-file.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { mergeProfiles } from "./sync-merge.js";
+import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
 import { profileWriter, reportStore, STORE_KEY, SANDBOX, uid } from "./model";
 import { Btn, Section, Help, Note } from "./ui";
@@ -46,7 +47,7 @@ async function call(path, code, options = {}) {
 const newReports = (local, merged) =>
   merged.reports.filter((r) => !local.reports.some((x) => x.id === r.id));
 
-export function LanSync({ state, setState, getState, notify }) {
+export function LanSync({ state, setState, getState, notify, update }) {
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
     [busy, setBusy] = useState(false),
@@ -132,15 +133,23 @@ export function LanSync({ state, setState, getState, notify }) {
           getState,
           persist: () => {
             if (getState() !== base) throw Error("同步期间有新的修改，请再点一次同步");
+            // Reports the other device deleted for good go through the usual
+            // deletion request, so a failed blob delete can be retried.
             return setState((latest) => ({
               ...merged,
+              reportDeletions: [
+                ...(latest.reportDeletions || []),
+                ...dropped.map((r) => ({ id: r.id, name: r.name })),
+              ],
               activeWorkout: latest.activeWorkout,
               otherProfiles: latest.otherProfiles,
             }));
           },
         });
-        // Reports the other device deleted for good are removed here too.
-        for (const r of dropped) await reportStore("delete", r.id).catch(() => {});
+        for (const r of dropped) {
+          await reportStore("delete", r.id);
+          update((s) => finishReportDeletion(s, base.profileId, r.id));
+        }
         summary =
           (counts.added || counts.updated || counts.removed
             ? `已合并：新增 ${counts.added} 条，更新 ${counts.updated} 条，移除 ${counts.removed} 条`

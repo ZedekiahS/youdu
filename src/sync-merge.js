@@ -105,6 +105,12 @@ export function stampChanges(prev, next, now = new Date().toISOString()) {
     stampProfile(before.get(p.profileId), p, now);
 }
 
+const dayRecords = (s, date) =>
+  sig(
+    ["meals", "pendingMeals"].map((k) =>
+      (s[k] || []).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)),
+    ),
+  );
 const stampOf = (r) =>
   r?.syncAt || r?.updatedAt || r?.corrections?.at(-1)?.changedAt || r?.createdAt || "";
 const datedSort = (list) =>
@@ -176,6 +182,7 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
   const ourStamps = out.syncStamps || {},
     theirStamps = theirs.syncStamps || {};
   const newer = (k) => (theirStamps[k] || "") > (ourStamps[k] || "");
+  const fromThem = new Set();
   for (const m of SYNC_MAPS) {
     out[m] ||= {};
     const their = theirs[m] || {};
@@ -184,9 +191,17 @@ export function mergeProfiles(local, remote, now = new Date().toISOString()) {
       if (newer(stamp) || (!(k in out[m]) && !ourStamps[stamp] && k in their)) {
         if (k in their) out[m][k] = their[k];
         else delete out[m][k];
+        fromThem.add(stamp);
       }
     }
   }
+  // A "complete" mark covers the diary that device saw. If the merged diary for
+  // that day differs from it, ask for the day to be confirmed again.
+  for (const [date, mark] of Object.entries(out.completeness))
+    if (mark === "complete") {
+      const seen = fromThem.has("completeness:" + date) ? remote : local;
+      if (dayRecords(seen, date) !== dayRecords(out, date)) out.completeness[date] = "review";
+    }
   for (const v of SYNC_VALUES) if (newer(v) && v in theirs) out[v] = theirs[v];
   // Device-only settings stay as they are on this device.
   out.settings = { ...out.settings, cloudAI: false, sync: false };

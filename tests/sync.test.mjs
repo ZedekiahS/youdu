@@ -127,3 +127,25 @@ test("the relay needs the sync code and keeps copies apart per space", async () 
     server.close();
   }
 });
+
+test("a day marked complete on one device asks again when the other added a meal", () => {
+  const egg = {
+    id: "egg",
+    basisUnit: "g",
+    nutrients: { kcal: 150, protein: 12, fat: 10, carbs: 1, fiber: 0, sodium: 140 },
+  };
+  const meal = (id) => ({
+    id,
+    date: "2026-12-01",
+    meal: "午餐",
+    title: "蛋",
+    items: [{ foodId: "egg", grams: 100, snapshot: egg }],
+  });
+  const start = edit(base(), (x) => x.meals.push(meal("m1")), "T1");
+  const pc = edit(start, (x) => (x.completeness["2026-12-01"] = "complete"), "T3");
+  const phone = edit(start, (x) => x.meals.push(meal("m2")), "T2");
+  assert.equal(mergeProfiles(pc, phone, "T9").state.completeness["2026-12-01"], "review");
+  assert.equal(mergeProfiles(phone, pc, "T9").state.completeness["2026-12-01"], "review");
+  const quiet = edit(start, (x) => (x.water["2026-12-01"] = 100), "T2");
+  assert.equal(mergeProfiles(pc, quiet, "T9").state.completeness["2026-12-01"], "complete");
+});
