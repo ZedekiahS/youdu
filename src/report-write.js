@@ -7,8 +7,8 @@ export function pendingReportWrites(storage, key) {
     (k) => k?.startsWith(prefix(key)) && !active.has(k),
   );
 }
-async function settle(storage, journal, store, getState) {
-  const ids = JSON.parse(storage.getItem(journal));
+async function settle(storage, journal, store, getState, knownIds) {
+  const ids = knownIds ?? JSON.parse(storage.getItem(journal));
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string"))
     throw Error("文件清理记录无法读取，未删除任何原件");
   const state = getState();
@@ -48,7 +48,13 @@ export async function writeReportFiles({
     saved = true;
   } catch (error) {
     try {
-      await settle(storage, journal, store, getState);
+      await settle(
+        storage,
+        journal,
+        store,
+        getState,
+        files.map((f) => f.id),
+      );
     } catch {
       throw Error(error.message + "；文件清理尚未完成，请到“我的”重试清理");
     }

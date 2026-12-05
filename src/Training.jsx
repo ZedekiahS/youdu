@@ -28,6 +28,7 @@ import {
   sessionPrescription,
   finishTraining,
   toggleTrainingSet,
+  adjustmentLabel,
 } from "./workflows";
 
 export function WorkoutPage({ state, go, open, update, notify }) {
@@ -312,17 +313,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
             .map((c) => (
               <div className="change-row" key={c.id}>
                 <strong>{c.reason}</strong>
-                <p>
-                  {c.status === "restored" || c.restored
-                    ? "已恢复"
-                    : c.status === "applied"
-                      ? "已应用"
-                      : c.status === "pending"
-                        ? "等待确认"
-                        : c.status === "paused"
-                          ? "暂停调整"
-                          : "历史调整"}
-                </p>
+                <p>{c.restored ? "已恢复" : adjustmentLabel(c)}</p>
                 {c.before && c.after && (
                   <p>
                     {trainingSummary(c.before)} → {trainingSummary(c.after)}

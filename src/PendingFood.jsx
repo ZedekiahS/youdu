@@ -21,7 +21,7 @@ export function PendingMatch({ state, update }) {
         className="text-link"
         onClick={() =>
           update((s) => {
-            delete s.recordContext.pendingId;
+            delete s.recordContext;
           })
         }
       >
@@ -79,7 +79,14 @@ export function PendingFood({
           <form className="form" onSubmit={save}>
             <label>
               食品或菜名
-              <input name="title" defaultValue={query} maxLength="100" required />
+              <input
+                name="title"
+                defaultValue={query}
+                maxLength="100"
+                pattern={String.raw`.*\S.*`}
+                title="请输入食品或菜名"
+                required
+              />
             </label>
             <div className="form-grid">
               <label>
@@ -106,6 +113,8 @@ export function PendingFood({
                 name="amountText"
                 placeholder="例如一碗、半包；称过可写克数"
                 maxLength="100"
+                pattern={String.raw`.*\S.*`}
+                title="请说明实际吃的份量"
                 required
               />
             </label>

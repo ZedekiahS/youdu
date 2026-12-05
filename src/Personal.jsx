@@ -1,19 +1,26 @@
+import { buildBackupFile, checkBackupSize } from "./backup-file.js";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
 import { remainingServings } from "./workflows.js";
 import { DateInput } from "./DateInput";
 import React, { useState, useRef, useEffect } from "react";
-import { initialState, uid, reportStore, STORE_KEY, TODAY } from "./model";
-import { profileSnapshot, backupSnapshot, switchProfile, asNewProfile } from "./storage-core";
+import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY } from "./model";
+import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
 import { Btn, Section, Disclosure, Help, Note, Empty } from "./ui";
 import { nav } from "./Shell";
 const readBase64 = (blob) =>
   new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result.split(",")[1]);
-    r.onerror = reject;
+    r.onerror = () => reject(r.error || Error("无法读取报告原件"));
     r.readAsDataURL(blob);
   });
+function decodeOriginal(file) {
+  const raw = atob(file.base64),
+    bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
+  return { id: file.id, blob: new Blob([bytes], { type: file.type }) };
+}
 export function SettingsPage({ state, setState, getState, go, notify, update }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -31,12 +38,9 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     setBusy(true);
     setError("");
     try {
-      await retryReportWrites({
-        storage: localStorage,
-        key: STORE_KEY,
-        store: reportStore,
-        getState,
-      });
+      await profileWriter.withFiles(() =>
+        retryReportWrites({ storage: localStorage, key: STORE_KEY, store: reportStore, getState }),
+      );
       notify("已清理未保存的原件，现有报告保留");
     } catch (e) {
       setError("清理未完成：" + e.message);
@@ -60,21 +64,9 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     setBusy(true);
     setError("");
     try {
-      if (state.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再导出备份");
-      const files = [];
-      for (const r of state.reports) {
-        const blob = await reportStore("get", r.id);
-        if (!blob) throw Error("未找到报告原件：" + r.name + "。备份未生成，请先核对。");
-        files.push({ id: r.id, type: r.type, name: r.name, base64: await readBase64(blob) });
-      }
-      const payload = {
-        format: "youdu-backup",
-        version: 2,
-        exportedAt: new Date().toISOString(),
-        state: backupSnapshot(state),
-        files,
-      };
-      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" }),
+      const blob = await profileWriter.withFiles(() =>
+          buildBackupFile(state, (id) => reportStore("get", id), readBase64),
+        ),
         url = URL.createObjectURL(blob),
         a = document.createElement("a");
       a.href = url;
@@ -98,27 +90,26 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     setBusy(true);
     setError("");
     try {
-      if (file.size > 120 * 1024 * 1024) throw Error("备份超过 120 MB");
-      const data = asNewProfile(JSON.parse(await file.text()), uid(), uid);
-      const files = data.files.map((f) => ({
-        id: f.id,
-        blob: new Blob([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], { type: f.type }),
-      }));
-      const warning = await writeReportFiles({
-        files,
-        operationId: uid(),
-        storage: localStorage,
-        key: STORE_KEY,
-        store: reportStore,
-        getState,
-        persist: () =>
-          setState((latest) => ({
-            ...data.state,
-            // An unreadable store shows a blank placeholder; do not keep it as a profile.
-            otherProfiles: latest.loadError
-              ? { ...latest.otherProfiles }
-              : { ...latest.otherProfiles, [latest.profileId]: profileSnapshot(latest) },
-          })),
+      const warning = await profileWriter.withFiles(async () => {
+        checkBackupSize(file.size);
+        const data = asNewProfile(JSON.parse(await file.text()), uid(), uid);
+        const files = data.files.map(decodeOriginal);
+        return writeReportFiles({
+          files,
+          operationId: uid(),
+          storage: localStorage,
+          key: STORE_KEY,
+          store: reportStore,
+          getState,
+          persist: () =>
+            setState((latest) => ({
+              ...data.state,
+              // An unreadable store shows a blank placeholder; do not keep it as a profile.
+              otherProfiles: latest.loadError
+                ? { ...latest.otherProfiles }
+                : { ...latest.otherProfiles, [latest.profileId]: profileSnapshot(latest) },
+            })),
+        });
       });
       notify(warning || "已恢复为新档案，原有档案未覆盖");
     } catch (e) {
@@ -239,7 +230,10 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
           查看资料来源
         </button>
       </Section>
-      <Section title="可恢复备份" sub="只导出当前档案；导入总是新增档案，不覆盖其他人">
+      <Section
+        title="可恢复备份"
+        sub="备份含当前档案与报告原件，单个备份文件最多 120 MiB。导入时会新增档案。"
+      >
         <p>
           {state.lastBackupAt
             ? `上次导出：${state.lastBackupAt.slice(0, 10)}`

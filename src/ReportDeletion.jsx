@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { reportStore } from "./model";
+import { reportStore, profileWriter } from "./model";
 import { stageReportDeletion, finishReportDeletion } from "./report-management.js";
 import { Btn, Section, Note } from "./ui";
 export function ReportDeletion({ report, state, update, notify, pending = false }) {
@@ -11,11 +11,13 @@ export function ReportDeletion({ report, state, update, notify, pending = false 
     setBusy(true);
     setError("");
     try {
-      if (!pending && !update((s) => stageReportDeletion(s, owner, report.id)))
-        throw Error("删除申请未保存，原件保持不变");
-      await reportStore("delete", report.id);
-      if (!update((s) => finishReportDeletion(s, owner, report.id)))
-        throw Error("原件已清除，状态保存失败，请重试完成");
+      await profileWriter.withFiles(async () => {
+        if (!pending && !update((s) => stageReportDeletion(s, owner, report.id)))
+          throw Error("删除申请未保存，原件保持不变");
+        await reportStore("delete", report.id);
+        if (!update((s) => finishReportDeletion(s, owner, report.id)))
+          throw Error("原件已清除，状态保存失败，请重试完成");
+      });
       notify("已删除此报告原件及关联指标；此前导出的备份不受影响");
     } catch (e) {
       setError(e.message);

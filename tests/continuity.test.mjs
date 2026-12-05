@@ -225,6 +225,33 @@ test("one cooking batch shares real frozen portions across profiles, edits, reco
 });
 
 import { resolvePending } from "../src/pending-food.js";
+test("reload resumes the active diary or match only on meal-entry routes", () => {
+  const context = { date: old, meal: "晚餐", pendingId: "pending" };
+  const state = {
+    version: 2,
+    profileId: "a",
+    profile: { name: "test" },
+    meals: [],
+    pendingMeals: [{ id: "pending", date: old, meal: "晚餐" }],
+    recordContext: context,
+  };
+  const reload = (route) => migrateState(state, undefined, route);
+  const resumed = reload(["food-detail", "egg"]);
+  assert.deepEqual(resumed.recordContext, context);
+  assert.equal(profileSnapshot(resumed).recordContext, undefined);
+  assert.equal(reload(["food", "diary", old]).recordContext, undefined);
+  resolvePending(resumed, "pending", { id: "one", date: old, meal: "晚餐", items: [] });
+  assert.equal(resumed.recordContext, undefined);
+  assert.equal(resumed.meals[0].pendingOriginal.id, "pending");
+  assert.throws(() =>
+    resolvePending(resumed, "pending", { id: "two", date: old, meal: "晚餐", items: [] }),
+  );
+  assert.equal(resumed.meals.length, 1);
+  state.pendingMeals = [];
+  assert.equal(reload(["recipe", "tomato-eggs"]).recordContext, undefined);
+  state.recordContext = { date: old, meal: "早餐" };
+  assert.deepEqual(reload(["food", "foods"]).recordContext, state.recordContext);
+});
 test("resolving a pending meal on another date invalidates both days without losing duplicate conflicts", () => {
   const s = migrateState({
     version: 2,

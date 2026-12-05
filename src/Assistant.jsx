@@ -19,6 +19,10 @@ import {
   restoreAdjustment,
   trainingSummary,
   isStructuredPlan,
+  parseTrainingCommand,
+  adjustmentStatus,
+  adjustmentLabel,
+  expiredAdjustmentMessage,
 } from "./workflows";
 
 export function AssistantPage({ state, go, update, route, notify }) {
@@ -93,7 +97,9 @@ export function AssistantPage({ state, go, update, route, notify }) {
     setBusy(true);
     setLookupError("");
     try {
-      const known = /训练|调整|忙|分钟|不舒服|今天|记录|复盘|体重|来源|这道|菜谱/.test(text);
+      const command = parseTrainingCommand(text),
+        trainingTopic = !!command || /训练|调整|忙|分钟|不舒服/.test(text);
+      const known = trainingTopic || /今天|记录|复盘|体重|来源|这道|菜谱/.test(text);
       const matches = known ? [] : assistantFoodMatches((await loadCatalog()).entries, text);
       if (!alive.current) return false;
       return update((s) => {
@@ -102,25 +108,23 @@ export function AssistantPage({ state, go, update, route, notify }) {
         let answer,
           kind = "links",
           foodRefs = [];
-        if (!s.demo && /训练|调整|忙|分钟|不舒服/.test(text)) {
+        if (!s.demo && trainingTopic) {
           answer =
             "个人档案目前可以查询资料和汇总记录，尚不能分析身体情况或自动调整训练。请到运动与训练中自行安排。";
-        } else if (/训练|调整|忙|分钟|不舒服/.test(text)) {
-          const minutes = /30|三十|延长/.test(text) ? 30 : 10;
-          const paused = /不舒服|疼痛|受伤|暂停/.test(text)
-            ? "你反馈身体不适，演示暂停调整，不生成新的训练安排。"
-            : "";
+        } else if (command) {
           proposeAdjustment(s, {
             id: changeId,
             planId: target?.id,
-            minutes,
             reason: text,
-            pauseReason: paused,
             date: TODAY,
+            ...command,
           });
           answer =
             "以下是本地演示规则的处理结果。训练内容会与计划、执行页面同步；不会改动已记录的活动。";
           kind = "adjust";
+        } else if (trainingTopic) {
+          answer =
+            "计划未改动。若要调整，可输入“今天想练10分钟”“今天想练20分钟”或“今天想练30分钟”；也可以选择“今天不舒服，暂停调整”。";
         } else if (matches.length) {
           kind = "food-search";
           foodRefs = matches.map((f) => ({
@@ -256,7 +260,8 @@ export function AssistantPage({ state, go, update, route, notify }) {
               </div>
             )}
             {messages.map((m) => {
-              const change = state.changes.find((c) => c.id === m.changeId);
+              const change = state.changes.find((c) => c.id === m.changeId),
+                status = change && adjustmentStatus(change);
               return (
                 <div key={m.id} className={`chat-message ${m.role}`}>
                   <span className="message-label">
@@ -265,35 +270,24 @@ export function AssistantPage({ state, go, update, route, notify }) {
                   <p>{m.text}</p>
                   {change && (
                     <div className="adjustment-card">
-                      <span className={"workflow-status " + change.status}>
-                        {
-                          {
-                            pending: "等待确认",
-                            applied: change.mode === "automatic" ? "已自动调整" : "已确认调整",
-                            paused: "暂停调整",
-                            restored: "已恢复",
-                          }[change.status]
-                        }
+                      <span className={"workflow-status " + status}>
+                        {adjustmentLabel(change, status)}
                       </span>
-                      <p>
-                        {change.status === "restored"
-                          ? "已恢复调整前的安排；这张卡保留当时的修改记录。"
-                          : change.explanation}
-                      </p>
+                      <p>{status === "expired" ? expiredAdjustmentMessage : change.explanation}</p>
                       {change.before && (
                         <div className="adjustment-diff">
                           <span>原安排：{trainingSummary(change.before)}</span>
                           <strong>
-                            {change.status === "pending"
-                              ? "拟调整"
-                              : change.status === "restored"
+                            {status === "applied"
+                              ? "调整后"
+                              : status === "restored"
                                 ? "已撤销的修改"
-                                : "调整后"}
+                                : "拟调整"}
                             ：{trainingSummary(change.after)}
                           </strong>
                         </div>
                       )}
-                      {change.status === "pending" && (
+                      {status === "pending" && (
                         <Btn
                           disabled={!state.settings.ai}
                           onClick={() =>

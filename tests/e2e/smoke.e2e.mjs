@@ -64,16 +64,27 @@ test("search a food and record it in the diary", async () => {
   await context.close();
 });
 
-test("a second tab loads records saved in the first instead of overwriting them", async () => {
+test("only one tab edits at a time and a takeover loads the latest records", async () => {
   const context = await browser.newContext();
-  const a = await open(context),
-    b = await open(context);
+  const a = await open(context);
   await addWeight(a.page, 61.2);
-  await b.page.getByRole("status").filter({ hasText: "另一个页面保存" }).waitFor();
+  // Opening a second tab hands it the editor role; the first becomes read-only.
+  const b = await open(context);
   await b.page.getByText("61.2").first().waitFor();
+  await a.page.getByText("另一页面拥有编辑权").waitFor();
   await addWeight(b.page, 61.4);
+  await a.page.getByRole("button", { name: "载入最新资料并在此编辑" }).click();
+  await a.page.getByText("61.4").first().waitFor();
+  await b.page.getByText("另一页面拥有编辑权").waitFor();
+  // The tab without the editor role cannot overwrite the other one.
+  await b.page.getByRole("button", { name: "快捷记录" }).click();
+  await b.page.getByRole("button", { name: "记录体重" }).click();
+  await b.page.locator('input[name="value"]').fill("70.0");
+  await b.page.getByRole("button", { name: "确认保存" }).click();
+  await b.page.getByText("当前页面未取得编辑权").waitFor();
   await a.page.reload();
   await a.page.getByText("61.4").first().waitFor();
+  assert.equal(await a.page.getByText("70.0").count(), 0);
   assert.deepEqual([...a.errors, ...b.errors], []);
   await context.close();
 });

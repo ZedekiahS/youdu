@@ -9,4 +9,7 @@ qa/**/*.png
 qa/**/*.mp4
 qa/**/*.json
 *.backup.json
+*.backup ([0-9]*).json
+*.crdownload
+*.part
 __pycache__/

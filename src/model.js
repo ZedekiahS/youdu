@@ -1,5 +1,6 @@
 import extraRecipes from "./recipes-extra.json";
 import { migrateState, unpackState } from "./storage-core.js";
+import { createProfileWriter } from "./profile-writer.js";
 import { calculate, revisionOf } from "./nutrition-core.js";
 import foods from "./foods.json";
 import motionExercises from "./motion-exercises.json";
@@ -264,17 +265,19 @@ export function initialState(demo = true) {
 export const SANDBOX =
   typeof location !== "undefined" && new URLSearchParams(location.search).get("sandbox") === "1";
 export const STORE_KEY = "youdu-disposable-prototype-v1" + (SANDBOX ? "-qa" : "");
-// Changes whenever any tab saves; a tab whose copy is older must reload first.
-export const REVISION_KEY = STORE_KEY + "-rev";
-export function readStoredState(raw = localStorage.getItem(STORE_KEY)) {
-  return raw ? migrateState(unpackState(raw)) : null;
-}
-export function loadState() {
-  const raw = localStorage.getItem(STORE_KEY);
+export const profileWriter = createProfileWriter(STORE_KEY);
+export function loadState(route, raw) {
+  try {
+    if (raw === undefined) raw = localStorage.getItem(STORE_KEY);
+  } catch {
+    const s = initialState(false);
+    s.loadError = "无法读取浏览器本机存储，请检查浏览器权限";
+    return s;
+  }
   if (!raw) return initialState(SANDBOX);
   try {
     const old = unpackState(raw);
-    const s = migrateState(old);
+    const s = migrateState(old, undefined, route);
     if (old.version === 1 && !localStorage.getItem(STORE_KEY + "-before-v2"))
       localStorage.setItem(STORE_KEY + "-before-v2", raw);
     return s;
