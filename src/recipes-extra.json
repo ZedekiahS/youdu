@@ -1,6 +1,7 @@
 [
   {
     "id": "zucchini-tomato",
+    "image": "/images/recipes/zucchini-tomato.webp",
     "name": "番茄炒西葫芦",
     "subtitle": "两种蔬菜，做一份家常配菜",
     "type": "家常菜",
@@ -33,6 +34,7 @@
   },
   {
     "id": "shiitake-tofu",
+    "image": "/images/recipes/shiitake-tofu.webp",
     "name": "香菇炖豆腐",
     "subtitle": "鲜香菇与豆腐的简单搭配",
     "type": "家常菜",
@@ -65,6 +67,7 @@
   },
   {
     "id": "carrot-eggs",
+    "image": "/images/recipes/carrot-eggs.webp",
     "name": "胡萝卜炒鸡蛋",
     "subtitle": "用称量原料估算这一盘的营养",
     "type": "家常菜",
@@ -97,6 +100,7 @@
   },
   {
     "id": "chicken-broccoli-rice",
+    "image": "/images/recipes/chicken-broccoli-rice.webp",
     "name": "鸡胸西兰花饭",
     "subtitle": "三种熟食组合，记录时直接称熟重",
     "type": "一人食",
@@ -129,6 +133,7 @@
   },
   {
     "id": "banana-oats-milk",
+    "image": "/images/recipes/banana-oats-milk.webp",
     "name": "香蕉燕麦牛奶粥",
     "subtitle": "燕麦按干重，牛奶按克记录",
     "type": "早餐",
@@ -157,6 +162,7 @@
   },
   {
     "id": "strawberry-yogurt",
+    "image": "/images/recipes/strawberry-yogurt.webp",
     "name": "草莓原味酸奶碗",
     "subtitle": "水果与原味酸奶，份量可调整",
     "type": "早餐",
@@ -185,6 +191,7 @@
   },
   {
     "id": "potato-egg-salad",
+    "image": "/images/recipes/potato-egg-salad.webp",
     "name": "土豆鸡蛋沙拉",
     "subtitle": "熟土豆和熟蛋分开称量",
     "type": "家常菜",
@@ -221,6 +228,7 @@
   },
   {
     "id": "plain-oats",
+    "image": "/images/recipes/plain-oats.webp",
     "name": "清水燕麦粥",
     "subtitle": "一份干燕麦，加水煮成自己的稠度",
     "type": "早餐",
@@ -241,6 +249,7 @@
   },
   {
     "id": "spinach-tofu",
+    "image": "/images/recipes/spinach-tofu.webp",
     "name": "菠菜豆腐汤",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -273,6 +282,7 @@
   },
   {
     "id": "cabbage-carrot",
+    "image": "/images/recipes/cabbage-carrot.webp",
     "name": "卷心菜炒胡萝卜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -305,6 +315,7 @@
   },
   {
     "id": "mushroom-pakchoi",
+    "image": "/images/recipes/mushroom-pakchoi.webp",
     "name": "蘑菇炒小白菜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -337,6 +348,7 @@
   },
   {
     "id": "cauliflower-carrot",
+    "image": "/images/recipes/cauliflower-carrot.webp",
     "name": "菜花炒胡萝卜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -369,6 +381,7 @@
   },
   {
     "id": "tomato-egg-soup",
+    "image": "/images/recipes/tomato-egg-soup.webp",
     "name": "番茄蛋花汤",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -401,6 +414,7 @@
   },
   {
     "id": "cucumber-boiled-egg",
+    "image": "/images/recipes/cucumber-boiled-egg.webp",
     "name": "黄瓜鸡蛋沙拉",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "简单搭配",
@@ -433,6 +447,7 @@
   },
   {
     "id": "corn-edamame",
+    "image": "/images/recipes/corn-edamame.webp",
     "name": "玉米毛豆碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "简单搭配",
@@ -465,6 +480,7 @@
   },
   {
     "id": "quinoa-chicken",
+    "image": "/images/recipes/quinoa-chicken.webp",
     "name": "藜麦鸡肉碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "主食搭配",
@@ -501,6 +517,7 @@
   },
   {
     "id": "salmon-brown-rice",
+    "image": "/images/recipes/salmon-brown-rice.webp",
     "name": "糙米三文鱼餐",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "主食搭配",
@@ -529,6 +546,7 @@
   },
   {
     "id": "apple-walnut-yogurt",
+    "image": "/images/recipes/apple-walnut-yogurt.webp",
     "name": "苹果核桃酸奶碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",
@@ -557,6 +575,7 @@
   },
   {
     "id": "kiwi-yogurt",
+    "image": "/images/recipes/kiwi-yogurt.webp",
     "name": "猕猴桃酸奶碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",
@@ -585,6 +604,7 @@
   },
   {
     "id": "sweet-potato-milk",
+    "image": "/images/recipes/sweet-potato-milk.webp",
     "name": "红薯牛奶早餐",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",

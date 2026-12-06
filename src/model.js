@@ -52,6 +52,7 @@ export const recipes = [
   },
   {
     id: "tomato-tofu",
+    image: "/images/recipes/tomato-tofu.webp",
     name: "番茄炖豆腐",
     subtitle: "热乎乎的家常滋味",
     type: "家常菜",
@@ -72,6 +73,7 @@ export const recipes = [
   },
   {
     id: "banana-milk",
+    image: "/images/recipes/banana-milk.webp",
     name: "香蕉牛奶",
     subtitle: "两种食材，简单准备",
     type: "早餐",
@@ -86,6 +88,7 @@ export const recipes = [
   },
   {
     id: "broccoli-rice",
+    image: "/images/recipes/broccoli-rice.webp",
     name: "西兰花豆腐饭",
     subtitle: "把主食、蔬菜和豆腐放在一餐",
     type: "一人食",

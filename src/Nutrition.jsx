@@ -134,7 +134,12 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                     onClick={() => go("recipe/" + r.id)}
                   >
                     {r.image ? (
-                      <img src={r.image} alt={`${r.name}示意图`} />
+                      <img
+                        src={r.image}
+                        alt=""
+                        loading={index < 2 ? "eager" : "lazy"}
+                        decoding="async"
+                      />
                     ) : (
                       <div className={`recipe-art art-${index}`}>
                         <ForkKnife size={52} weight="duotone" />
@@ -348,7 +353,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       <div className="recipe-detail">
         <div className="recipe-visual">
           {r.image ? (
-            <img src={r.image} alt="番茄炒蛋示意图" />
+            <img src={r.image} alt={`${r.name}成品示意图`} />
           ) : (
             <div className="large-food-art">
               <ForkKnife size={85} weight="duotone" />
