@@ -65,7 +65,7 @@ export function BatchPage({ state, route, go, open }) {
             {remaining}
             <small> 份尚可记录</small>
           </p>
-          <Nutri value={per} />
+          <Nutri value={per} detailed />
           <p className="muted">每份营养估算</p>
           <Help title="本次制作如何计算营养">
             按这次制作的原料和食品来源估算；之后修改菜谱不会改动这次制作。

@@ -241,7 +241,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const validMeal =
     mealItems.length > 0 && mealItems.every((i) => Number.isFinite(i.grams) && i.grams > 0);
   const mealPreview = validMeal ? (
-    <Nutri value={totals(mealItems)} />
+    <Nutri value={totals(mealItems)} detailed />
   ) : (
     <p role="status" className="muted">
       {usesPortion ? "请核对份数与可记录的份量。" : "请输入大于零的食材克数。"}

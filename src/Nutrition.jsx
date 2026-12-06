@@ -35,7 +35,7 @@ import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from
 import { PreparedList } from "./Prepared";
 import { RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
-import { perServing, missingSources, nutrientLabels } from "./nutrition-core.js";
+import { perServing, missingSources, nutrientLabels, nutrientReading } from "./nutrition-core.js";
 const ingredientFood = (item) => item.snapshot || foodById[item.foodId];
 const plainSoy = "tfda-P0700401",
   lightSaltSoy = "tfda-P0700501";
@@ -45,6 +45,15 @@ const groupGaps = (keys, gaps) =>
     return g;
   }, {});
 const energy = (value) => (value == null ? "热量缺失" : fmt(value) + " 千卡");
+function recipeEstimate(value) {
+  return ["kcal", "sodium", "fiber"]
+    .map((key) => {
+      const { amount, text, unit } = nutrientReading(value, key);
+      if (amount == null) return nutrientLabels[key] + "缺失";
+      return (key === "kcal" ? "" : nutrientLabels[key] + " ") + text + " " + unit;
+    })
+    .join(" · ");
+}
 export function FoodPage({ state, go, route, open, update, notify }) {
   const tab = route[1] || "recipes";
   const [query, setQuery] = useState(""),
@@ -465,7 +474,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               </button>
             </div>
           </div>
-          <Nutri value={per} compact />
+          <Nutri value={per} compact detailed />
           <div className="row-between">
             <span className="muted caption">每份营养估算 · 配方等分</span>
             <button className="text-link" onClick={() => setTab("营养与来源")}>
@@ -476,9 +485,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
           <div className="recipe-estimate">
             <div className="row-between">
               <strong>整道菜 · {servings} 份</strong>
-              <span>
-                {energy(n.kcal)} · {n.sodium == null ? "钠缺失" : "钠 " + fmt(n.sodium) + " 毫克"}
-              </span>
+              <span>{recipeEstimate(n)}</span>
             </div>
             <label className="recipe-amount">
               我预计吃
@@ -495,11 +502,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
             </label>
             <output aria-live="polite">
               {personal
-                ? "预计摄入 " +
-                  energy(personal.kcal) +
-                  (personal.sodium == null
-                    ? " · 钠缺失"
-                    : " · 钠 " + fmt(personal.sodium) + " 毫克")
+                ? "预计摄入 " + recipeEstimate(personal)
                 : "请输入 0.01 至 " + servings + " 份，最多两位小数。"}
             </output>
           </div>
@@ -680,8 +683,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                 </Btn>
               )}
               <p className="recipe-subtotal" aria-live="polite">
-                整道菜 {energy(n.kcal)} · 每份 {energy(per.kcal)}
-                {per.sodium == null ? " · 钠缺失" : " · 每份钠 " + fmt(per.sodium) + " 毫克"}
+                整道菜 {energy(n.kcal)} · 每份 {recipeEstimate(per)}
               </p>
               <Note>人数按比例调整原料；调味、火候与时间需要根据实际情况判断。</Note>
               <button
@@ -713,12 +715,11 @@ export function RecipePage({ state, go, route, open, update, notify }) {
             </>
           ) : (
             <>
-              <Nutri value={n} />
+              <Nutri value={n} detailed />
               <p className="muted">上方为整份配方合计。每份 = 合计 ÷ {servings}。</p>
               {Object.entries(groupGaps(n.missing, gaps)).map(([names, keys]) => (
                 <p className="muted" key={names}>
-                  {names}未测{keys.map((k) => nutrientLabels[k]).join("、")}
-                  ，这些项只计其余食材，实际值不低于显示值。
+                  {names}未提供{keys.map((k) => nutrientLabels[k]).join("、")}数据。
                 </p>
               ))}
               <Note>

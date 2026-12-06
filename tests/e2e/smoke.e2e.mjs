@@ -3,7 +3,7 @@
 // Uses the QA store (?sandbox=1) in a fresh browser profile; never real data.
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { preview } from "vite";
@@ -93,13 +93,17 @@ test("a DIY recipe recalculates calories and sodium and records exactly the sele
     const nutrient = (key) =>
       [...amounts].reduce((sum, [id, g]) => sum + (source.get(id).nutrients[key] * g) / 100, 0);
     const result = page.locator(".recipe-estimate output");
-    const display = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+    const display = (n, digits = 0) => n.toLocaleString("zh-CN", { maximumFractionDigits: digits });
     const expected = (fraction) =>
       "预计摄入 " +
       display(nutrient("kcal") * fraction) +
       " 千卡 · 钠 " +
       display(nutrient("sodium") * fraction) +
-      " 毫克";
+      " 毫克 · 膳食纤维 " +
+      (amounts.has("tfda-P0700501")
+        ? "≥ " + display(Math.floor(nutrient("fiber") * fraction * 10) / 10, 1)
+        : display(nutrient("fiber") * fraction, 1)) +
+      " 克";
     assert.equal(await result.innerText(), expected(0.5));
     await page.getByRole("button", { name: "换低钠酱油" }).click();
     amounts.delete("tfda-P0700401");
@@ -112,7 +116,10 @@ test("a DIY recipe recalculates calories and sodium and records exactly the sele
       (sum, [id, g]) => sum + ((source.get(id).nutrients.fat ?? 0) * g) / 100,
       0,
     );
-    assert.match(await fat.innerText(), new RegExp("≥ " + (knownFat / 2).toFixed(1)));
+    assert.equal(
+      await fat.locator("strong").textContent(),
+      "≥ " + Math.floor((knownFat / 2) * 10) / 10 + "克，部分食材未测",
+    );
     await page.getByLabel("大豆油（通用条目）用量").fill("5");
     amounts.set("soybean-oil", 5);
     await page.getByRole("button", { name: "去掉甜椒，绿色，生" }).click();
@@ -140,6 +147,124 @@ test("a DIY recipe recalculates calories and sodium and records exactly the sele
     const saved = page.locator(".diary-entry").filter({ hasText: recipe.name });
     await saved.first().waitFor();
     assert.ok((await saved.first().innerText()).includes(display(nutrient("kcal") * 0.25)));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a pre-white-shrimp draft opens, exports and restores without changing its ingredient identity", async () => {
+  const recipeId = "shrimp-egg-fried-rice";
+  const draft = {
+    servings: 3,
+    ingredients: [
+      { foodId: "rice-white-cooked", grams: 360 },
+      { foodId: "usda-174210", grams: 140 },
+      { foodId: "egg", grams: 100 },
+      { foodId: "carrot-raw", grams: 70 },
+      { foodId: "soybean-oil", grams: 10 },
+      { foodId: "salt", grams: 1 },
+    ],
+  };
+  const context = await browser.newContext({ acceptDownloads: true });
+  try {
+    const { page, errors } = await open(context, "recipe/" + recipeId);
+    const legacy = recipeFoods.find((f) => f.id === "usda-174210");
+    const current = recipeFoods.find((f) => f.id === "tfda-J21009");
+    await page.getByLabel(current.name + "用量").waitFor();
+    // Older versions persisted default recipe ingredients as bare IDs and grams.
+    await page.evaluate(
+      ({ recipeId, draft }) => {
+        const key = "youdu-disposable-prototype-v1-qa";
+        const saved = JSON.parse(localStorage.getItem(key));
+        saved.state.recipeDrafts = { [recipeId]: draft };
+        localStorage.setItem(key, JSON.stringify(saved));
+      },
+      { recipeId, draft },
+    );
+    await page.reload();
+    assert.equal(await page.getByLabel(legacy.name + "用量").inputValue(), "210");
+    const before = await page.locator(".recipe-estimate").innerText();
+    await page.getByRole("button", { name: "菜谱灵感" }).click();
+    await page.getByRole("heading", { name: "虾仁蛋炒饭", exact: true }).waitFor();
+    await page.goto(base + "settings");
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "导出备份（含报告原件）" }).click();
+    const download = await downloading;
+    const file = await download.path();
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")).state.recipeDrafts[recipeId], draft);
+    await page.getByLabel("导入有度备份").setInputFiles(file);
+    await page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+    await page.goto(base + "recipe/" + recipeId);
+    assert.equal(await page.getByLabel(legacy.name + "用量").inputValue(), "210");
+    assert.equal(await page.locator(".recipe-estimate").innerText(), before);
+    await page.getByRole("button", { name: "恢复原配方" }).click();
+    assert.equal(await page.getByLabel(current.name + "用量").inputValue(), "140");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("missing sodium and fiber show conservative bounds for a batch, serving, logged portion and daily goals", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, errors } = await open(context, "plan");
+    await page.getByRole("button", { name: "调整目标", exact: true }).click();
+    await page.locator('[name="fiberTarget"]').fill("25");
+    await page.locator('[name="sodiumLimit"]').fill("2000");
+    await page.getByRole("button", { name: "确认保存" }).click();
+    await page.goto(base + "recipe/pepper-pork-rice");
+    await page.getByRole("button", { name: "换低钠酱油" }).click();
+    await page.getByRole("button", { name: "添加食材", exact: true }).click();
+    await page.getByLabel("这锅用多少克").fill("10");
+    await page.getByRole("searchbox", { name: "搜索食品" }).fill("174833");
+    await page.locator("button.food-row").click();
+    await page.getByRole("button", { name: "添加食材", exact: true }).waitFor();
+    // FoodData Central 174833 omits sodium and fiber, low-sodium soy also omits fiber.
+    // Other ingredients contribute 525.36 mg sodium and 4.5 g fiber to the two-serving dish.
+    const grid = async (root, sodium, fiber) => {
+      for (const [label, expected] of [
+        ["钠", "≥ " + sodium + "毫克"],
+        ["膳食纤维", "≥ " + fiber + "克"],
+      ]) {
+        const cell = root
+          .locator(".nutrients > div")
+          .filter({ has: page.getByText(label, { exact: true }) });
+        assert.equal(await cell.locator("strong").textContent(), expected + "，部分食材未测");
+      }
+    };
+    await grid(page.locator(".recipe-summary"), 262, 2.2);
+    await page.getByRole("button", { name: "营养与来源", exact: true }).click();
+    await grid(page.locator(".detail-columns section").first(), 525, 4.5);
+    assert.match(
+      await page.locator(".recipe-estimate .row-between").innerText(),
+      /钠 ≥ 525 毫克 · 膳食纤维 ≥ 4.5 克/,
+    );
+    await page.getByLabel("预计吃几份").fill("0.5");
+    const expectedHalf = "钠 ≥ 131 毫克 · 膳食纤维 ≥ 1.1 克";
+    assert.ok((await page.locator(".recipe-estimate output").innerText()).includes(expectedHalf));
+    await page.getByRole("button", { name: "记录我吃的" }).click();
+    await grid(page.getByRole("dialog"), 131, 1.1);
+    const date = "2020-05-01";
+    await page.locator('input[name="date"]').fill(date);
+    await page.getByRole("button", { name: "确认保存" }).click();
+    await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    await page.goto(base + "food/diary/" + date);
+    for (const [label, now] of [
+      ["钠", "≥ 131 毫克"],
+      ["膳食纤维", "≥ 1.1 克"],
+    ]) {
+      const meter = page.getByRole("meter", { name: label, exact: true });
+      assert.equal(await meter.getAttribute("aria-valuetext"), now);
+      await page
+        .locator(".target-bar")
+        .filter({ has: meter })
+        .getByText(now.split(" ").slice(0, 2).join(" ") + " /", { exact: false })
+        .waitFor();
+    }
+    await page.locator(".diary-entry .entry-main").filter({ hasText: "青椒肉丝盖饭" }).click();
+    await grid(page.locator("main"), 131, 1.1);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

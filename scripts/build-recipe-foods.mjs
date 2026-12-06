@@ -12,7 +12,8 @@ const tfda = read("tfda/manifest.json");
 const tfdaIndex = read("tfda/index.json");
 const en = read("tfda/names-en.json");
 const records = [
-  ...["170427"].map((id) => {
+  // Drafts saved before the shrimp recipe changed still reference 174210 by ID.
+  ...["170427", "174210"].map((id) => {
     const row = srIndex.find(([fdc]) => fdc === id);
     return expandFood(row, read("sr-legacy/" + id.slice(0, 3) + ".json")[id], sr, nameFor(row, zh));
   }),

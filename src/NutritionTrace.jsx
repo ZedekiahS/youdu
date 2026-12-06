@@ -32,7 +32,7 @@ export function MealPage({ state, route, go, open, update, notify }) {
       </>
       <UndoCorrection kind="meals" record={meal} update={update} notify={notify} />
       <Section title="这一餐的计算结果" sub="食品数值 × 实际克数 ÷ 100；采用保存时的版本">
-        <Nutri value={totals(meal.items)} />
+        <Nutri value={totals(meal.items)} detailed />
       </Section>
       <Section title="每项食品的贡献与依据">
         {meal.items.map((i, index) => (
