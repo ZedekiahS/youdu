@@ -105,7 +105,14 @@ test("a DIY recipe recalculates calories and sodium and records exactly the sele
     amounts.delete("tfda-P0700401");
     amounts.set("tfda-P0700501", 12);
     assert.equal(await result.innerText(), expected(0.5));
-    await page.locator(".recipe-summary .nutrients").getByText("缺失").waitFor();
+    // The low-sodium sample lacks fat: show the rest as a lower bound instead of a blank.
+    const fat = page.locator(".recipe-summary .nutrients > div").filter({ hasText: "脂肪" });
+    await fat.getByText("部分食材未测").waitFor();
+    const knownFat = [...amounts].reduce(
+      (sum, [id, g]) => sum + ((source.get(id).nutrients.fat ?? 0) * g) / 100,
+      0,
+    );
+    assert.match(await fat.innerText(), new RegExp("≥ " + (knownFat / 2).toFixed(1)));
     await page.getByLabel("大豆油（通用条目）用量").fill("5");
     amounts.set("soybean-oil", 5);
     await page.getByRole("button", { name: "去掉甜椒，绿色，生" }).click();

@@ -111,119 +111,6 @@
     }
   },
   {
-    "id": "usda-174210",
-    "fdcId": "174210",
-    "name": "甲壳类，虾，多物种综合，生 (可能含保水添加剂)",
-    "originalName": "Crustaceans, shrimp, mixed species, raw (may contain additives to retain moisture)",
-    "translation": {
-      "originalName": "Crustaceans, shrimp, mixed species, raw (may contain additives to retain moisture)",
-      "name": "甲壳类，虾，多物种综合，生 (可能含保水添加剂)",
-      "status": "translated",
-      "notes": [],
-      "unresolved": [],
-      "terms": [
-        "crustaceans",
-        "shrimp",
-        "mixed species",
-        "raw",
-        "may contain additives to retain moisture"
-      ],
-      "version": "zh-terms-2026-11-04-v1",
-      "method": "项目编写术语表按完整词组组合；保留未定术语。非USDA官方中文译名，新增译名未经过逐条专业审核。品牌与产品系列原名保留，不代表国内在售配方。"
-    },
-    "group": "鱼虾贝类",
-    "state": "品种、部位与加工状态见中英文名称；实际食品对应关系需核对",
-    "basis": "每 100 克可食部分",
-    "basisUnit": "g",
-    "sourceId": "usda-sr-2018",
-    "source": "USDA FoodData Central · SR Legacy",
-    "version": "2018-04",
-    "revision": "sr2018-174210-r1",
-    "publicationDate": "2019-04-01",
-    "region": "美国历史资料；不代表中国同名食品或当前品牌配方",
-    "license": "CC0 1.0",
-    "verifiedAt": "2026-11-04",
-    "verification": "数值直接来自固定原始 CSV；中文为本项目译名，不改变来源或食品身份",
-    "sourceUrl": "https://fdc.nal.usda.gov/food-details/174210/nutrients",
-    "evidenceUrl": "/data/sr-legacy/174.json",
-    "nutrients": {
-      "protein": 13.61,
-      "fat": 1.01,
-      "carbs": 0.91,
-      "kcal": 71,
-      "fiber": 0,
-      "sodium": 566
-    },
-    "fields": {
-      "protein": {
-        "value": 13.61,
-        "unit": "G",
-        "status": "reported",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840502",
-        "nutrientId": "1003",
-        "derivation": "Analytical",
-        "derivationCode": "A",
-        "dataPoints": "4"
-      },
-      "fat": {
-        "value": 1.01,
-        "unit": "G",
-        "status": "reported",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840423",
-        "nutrientId": "1004",
-        "derivation": "Analytical",
-        "derivationCode": "A",
-        "dataPoints": "4"
-      },
-      "carbs": {
-        "value": 0.91,
-        "unit": "G",
-        "status": "estimated",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840424",
-        "nutrientId": "1005",
-        "derivation": "Calculated",
-        "derivationCode": "NC",
-        "dataPoints": "0"
-      },
-      "kcal": {
-        "value": 71,
-        "unit": "KCAL",
-        "status": "estimated",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840425",
-        "nutrientId": "1008",
-        "derivation": "Calculated",
-        "derivationCode": "NC",
-        "dataPoints": "0"
-      },
-      "fiber": {
-        "value": 0,
-        "unit": "G",
-        "status": "estimated",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840542",
-        "nutrientId": "1079",
-        "derivation": "Assumed zero (Insignificant amount or not naturally occurring in a food, such as fiber in meat)",
-        "derivationCode": "Z",
-        "dataPoints": "0"
-      },
-      "sodium": {
-        "value": 566,
-        "unit": "MG",
-        "status": "reported",
-        "sourceId": "usda-sr-2018",
-        "sourceRowId": "1840492",
-        "nutrientId": "1093",
-        "derivation": "Analytical",
-        "derivationCode": "A",
-        "dataPoints": "4"
-      }
-    }
-  },
-  {
     "id": "tfda-R2000101",
     "sourceCode": "R2000101",
     "name": "乾麵條",
@@ -641,6 +528,157 @@
         "dataPoints": "1",
         "derivation": "来源未逐项注明测定或计算方式",
         "standardDeviation": null
+      }
+    }
+  },
+  {
+    "id": "tfda-J21009",
+    "sourceCode": "J21009",
+    "name": "白對蝦平均值（生）",
+    "originalName": "白對蝦平均值",
+    "category": "鱼虾贝类",
+    "sourceCategory": "魚貝類",
+    "kcal": 99,
+    "aliases": [
+      "白对虾平均值（生）",
+      "南美白蝦,美洲白蝦,南美白對蝦,白蝦",
+      "南美白虾,美洲白虾,南美白对虾,白虾",
+      "Pacific white shrimp　"
+    ],
+    "revision": "tfda-20261112-J21009-r1",
+    "shard": "J",
+    "sourceId": "tfda-20261112",
+    "source": "衛生福利部食品藥物管理署",
+    "organization": "衛生福利部食品藥物管理署",
+    "dataset": "食品營養成分資料集",
+    "englishTranslation": {
+      "originalName": "白對蝦平均值",
+      "originalEnglishName": "Pacific white shrimp　",
+      "originalDescription": "樣品狀態:生; 前處理描述:去殼,去頭尾及腸泥,混合均勻打碎",
+      "name": "Pacific white shrimp　 — average; raw",
+      "origin": "source-with-project-qualifiers",
+      "status": "needs-review",
+      "notes": [
+        "来源英文被多个中文食品条目共用；保留中文样品、限定条件和独立编号，不合并"
+      ],
+      "qualifiers": [
+        {
+          "zh": "平均值",
+          "en": "average",
+          "origin": "originalName"
+        },
+        {
+          "zh": "生",
+          "en": "raw",
+          "origin": "sampleState"
+        },
+        {
+          "zh": "去殼",
+          "en": "shell removed",
+          "origin": "samplePreparation"
+        }
+      ],
+      "unresolved": [],
+      "sampleState": {
+        "original": "生",
+        "untranslated": []
+      },
+      "references": [],
+      "version": "tfda-en-2026-11-13-v3",
+      "method": "项目描述性补译及限定条件对照，非官方英文译名，未经过逐条专业审校；不改写官方中英文或营养版本。"
+    },
+    "originalEnglishName": "Pacific white shrimp　",
+    "group": "鱼虾贝类",
+    "state": "生",
+    "originalDescription": "樣品狀態:生; 前處理描述:去殼,去頭尾及腸泥,混合均勻打碎",
+    "basis": "每 100 克（按原始样品及前处理状态）",
+    "basisUnit": "g",
+    "region": "台湾地区样品；不代表大陆同名食品或当前品牌配方",
+    "version": "2026-11-12 下载快照",
+    "publicationDate": "来源未提供逐条发布日期；取样年份如有，见原名",
+    "verifiedAt": "2026-11-12",
+    "verification": "六项数值来自固定官方 JSON；未补齐空值、未换算生熟、未使用来源中的零克份量。结构核验不等于专业营养审校。",
+    "license": "政府資料開放授權條款－第1版",
+    "licenseUrl": "https://data.gov.tw/license",
+    "attribution": "衛生福利部食品藥物管理署 2026 食品營養成分資料集（2026-11-12 下载快照）。此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。",
+    "identityNote": "保留官方中文原名。简繁检索提示不代表食材、品种或加工状态可以互换。",
+    "sourceUrl": "https://data.gov.tw/dataset/8543",
+    "evidenceUrl": "/data/tfda/J.json",
+    "manifestUrl": "/data/tfda/manifest.json",
+    "nutrients": {
+      "kcal": 99,
+      "protein": 21.3,
+      "fat": 0.9,
+      "carbs": 0,
+      "fiber": 0,
+      "sodium": 210
+    },
+    "fields": {
+      "kcal": {
+        "value": 99,
+        "unit": "kcal",
+        "status": "reported",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 228102,
+        "nutrientId": "熱量",
+        "dataPoints": null,
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": null
+      },
+      "protein": {
+        "value": 21.3,
+        "unit": "g",
+        "status": "reported",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 228598,
+        "nutrientId": "粗蛋白",
+        "dataPoints": "3",
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": "1.0000"
+      },
+      "fat": {
+        "value": 0.9,
+        "unit": "g",
+        "status": "reported",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 228597,
+        "nutrientId": "粗脂肪",
+        "dataPoints": "3",
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": "0.6000"
+      },
+      "carbs": {
+        "value": 0,
+        "unit": "g",
+        "status": "reported-zero",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 226753,
+        "nutrientId": "總碳水化合物",
+        "dataPoints": null,
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": null
+      },
+      "fiber": {
+        "value": 0,
+        "unit": "g",
+        "status": "reported-zero",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 226750,
+        "nutrientId": "膳食纖維",
+        "dataPoints": "1",
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": null
+      },
+      "sodium": {
+        "value": 210,
+        "unit": "mg",
+        "status": "reported",
+        "sourceId": "tfda-20261112",
+        "sourceRowId": 228611,
+        "nutrientId": "鈉",
+        "dataPoints": "3",
+        "derivation": "来源未逐项注明测定或计算方式",
+        "standardDeviation": "85.0000"
       }
     }
   }

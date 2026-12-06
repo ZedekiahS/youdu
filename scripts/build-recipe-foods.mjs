@@ -12,11 +12,11 @@ const tfda = read("tfda/manifest.json");
 const tfdaIndex = read("tfda/index.json");
 const en = read("tfda/names-en.json");
 const records = [
-  ...["170427", "174210"].map((id) => {
+  ...["170427"].map((id) => {
     const row = srIndex.find(([fdc]) => fdc === id);
     return expandFood(row, read("sr-legacy/" + id.slice(0, 3) + ".json")[id], sr, nameFor(row, zh));
   }),
-  ...["R2000101", "P0700401", "P0700501"].map((code) => {
+  ...["R2000101", "P0700401", "P0700501", "J21009"].map((code) => {
     const entry = tfdaIndex.find((e) => e.sourceCode === code);
     return expandTfdaFood(
       entry,

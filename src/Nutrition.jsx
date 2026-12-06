@@ -35,9 +35,15 @@ import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from
 import { PreparedList } from "./Prepared";
 import { RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
+import { perServing, missingSources, nutrientLabels } from "./nutrition-core.js";
 const ingredientFood = (item) => item.snapshot || foodById[item.foodId];
 const plainSoy = "tfda-P0700401",
   lightSaltSoy = "tfda-P0700501";
+const groupGaps = (keys, gaps) =>
+  keys.reduce((g, k) => {
+    (g[gaps[k].join("、")] ??= []).push(k);
+    return g;
+  }, {});
 const energy = (value) => (value == null ? "热量缺失" : fmt(value) + " 千卡");
 export function FoodPage({ state, go, route, open, update, notify }) {
   const tab = route[1] || "recipes";
@@ -345,14 +351,8 @@ export function RecipePage({ state, go, route, open, update, notify }) {
     });
   const scaled = recipeAmounts(r, draft);
   const n = totals(scaled);
-  const per = {
-    missing: n.missing,
-    ...Object.fromEntries(
-      Object.entries(n)
-        .filter(([k]) => k !== "missing")
-        .map(([k, v]) => [k, v == null ? null : v / servings]),
-    ),
-  };
+  const per = perServing(n, servings);
+  const gaps = missingSources(scaled, foodById);
   const amount = Number(portion);
   const validAmount =
     Number.isFinite(amount) &&
@@ -715,6 +715,12 @@ export function RecipePage({ state, go, route, open, update, notify }) {
             <>
               <Nutri value={n} />
               <p className="muted">上方为整份配方合计。每份 = 合计 ÷ {servings}。</p>
+              {Object.entries(groupGaps(n.missing, gaps)).map(([names, keys]) => (
+                <p className="muted" key={names}>
+                  {names}未测{keys.map((k) => nutrientLabels[k]).join("、")}
+                  ，这些项只计其余食材，实际值不低于显示值。
+                </p>
+              ))}
               <Note>
                 {changed
                   ? "当前估算按你选的食材和重量加总。用油按全部吃下计，未扣除锅中残油。"
