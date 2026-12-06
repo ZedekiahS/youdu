@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { preview } from "vite";
 import { chromium } from "playwright";
+import curated from "../../src/foods.json" with { type: "json" };
+import recipeFoods from "../../src/recipe-foods.json" with { type: "json" };
+import extraRecipes from "../../src/recipes-extra.json" with { type: "json" };
 
 let server, browser, base;
 before(async () => {
@@ -39,6 +42,144 @@ async function addWeight(page, value) {
   await page.getByRole("button", { name: "确认保存" }).click();
   await page.getByRole("status").filter({ hasText: "体重已保存" }).waitFor();
 }
+
+test("all twelve staples show sourced per-serving energy and a decodable recipe photo", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, errors } = await open(context, "food/recipes");
+    await page.getByRole("button", { name: "家常主食", exact: true }).click();
+    const cards = page.locator(".recipe-card");
+    const staples = extraRecipes.filter((r) => r.type === "家常主食");
+    const byId = new Map([...curated, ...recipeFoods].map((f) => [f.id, f]));
+    assert.equal(staples.length, 12);
+    assert.equal(await cards.count(), staples.length);
+    for (const r of staples) {
+      const card = cards.filter({ has: page.getByRole("heading", { name: r.name, exact: true }) });
+      const total = r.ingredients.reduce(
+        (sum, i) => sum + (i.grams * byId.get(i.foodId).nutrients.kcal) / 100,
+        0,
+      );
+      await card.getByText("约 " + Math.round(total / r.servings) + " 千卡/份").waitFor();
+      await card.scrollIntoViewIfNeeded();
+      assert.equal(
+        await card.locator("img").evaluate(async (img) => {
+          await img.decode();
+          return img.naturalWidth;
+        }),
+        960,
+      );
+      await card.click();
+      await page.getByRole("img", { name: r.name + "成品示意图" }).waitFor();
+      assert.equal(await page.locator(".ingredient-row").count(), r.ingredients.length);
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      );
+      await page.getByRole("button", { name: "菜谱灵感" }).click();
+      await page.getByRole("button", { name: "家常主食", exact: true }).click();
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a DIY recipe recalculates calories and sodium and records exactly the selected portion", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, errors } = await open(context, "recipe/pepper-pork-rice");
+    const source = new Map([...curated, ...recipeFoods].map((f) => [f.id, f]));
+    const recipe = extraRecipes.find((r) => r.id === "pepper-pork-rice");
+    const amounts = new Map(recipe.ingredients.map((i) => [i.foodId, i.grams]));
+    const nutrient = (key) =>
+      [...amounts].reduce((sum, [id, g]) => sum + (source.get(id).nutrients[key] * g) / 100, 0);
+    const result = page.locator(".recipe-estimate output");
+    const display = (n) => n.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+    const expected = (fraction) =>
+      "预计摄入 " +
+      display(nutrient("kcal") * fraction) +
+      " 千卡 · 钠 " +
+      display(nutrient("sodium") * fraction) +
+      " 毫克";
+    assert.equal(await result.innerText(), expected(0.5));
+    await page.getByRole("button", { name: "换低钠酱油" }).click();
+    amounts.delete("tfda-P0700401");
+    amounts.set("tfda-P0700501", 12);
+    assert.equal(await result.innerText(), expected(0.5));
+    await page.locator(".recipe-summary .nutrients").getByText("缺失").waitFor();
+    await page.getByLabel("大豆油（通用条目）用量").fill("5");
+    amounts.set("soybean-oil", 5);
+    await page.getByRole("button", { name: "去掉甜椒，绿色，生" }).click();
+    amounts.delete("usda-170427");
+    await page.getByRole("button", { name: "添加食材", exact: true }).click();
+    await page.getByLabel("这锅用多少克").fill("100");
+    await page.getByRole("searchbox", { name: "搜索食品" }).fill("胡萝卜（生）");
+    await page.locator("button.food-row").filter({ hasText: "胡萝卜（生）" }).first().click();
+    amounts.set("carrot-raw", 100);
+    assert.equal(await result.innerText(), expected(0.5));
+    await page.getByRole("button", { name: "增加人数" }).click();
+    assert.equal(await result.innerText(), expected(0.5));
+    await page.getByRole("button", { name: "减少人数" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "换回淡色酱油" }).waitFor();
+    await page.getByLabel("预计吃几份").fill("0.5");
+    assert.equal(await result.innerText(), expected(0.25));
+    await page.getByRole("button", { name: "记录我吃的" }).click();
+    assert.equal(await page.locator('input[name="portion"]').inputValue(), "0.5");
+    await page.getByRole("button", { name: "确认保存" }).click();
+    await page.getByText("已保存实际摄入，制作记录保留").waitFor();
+    await page.getByRole("button", { name: "恢复原配方" }).click();
+    await page.getByRole("button", { name: "换低钠酱油" }).waitFor();
+    await page.goto(base + "food/diary");
+    const saved = page.locator(".diary-entry").filter({ hasText: recipe.name });
+    await saved.first().waitFor();
+    assert.ok((await saved.first().innerText()).includes(display(nutrient("kcal") * 0.25)));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a full-catalog replacement survives backup and is used in shopping and the cooked batch", async () => {
+  const context = await browser.newContext({ acceptDownloads: true });
+  try {
+    const { page, errors } = await open(context, "recipe/pepper-pork-rice");
+    await page.getByRole("button", { name: "替换淡色醬油", exact: true }).click();
+    const search = page.getByRole("searchbox", { name: "搜索食品" });
+    await search.fill("减盐生抽");
+    await page.locator("button.food-row").filter({ hasText: "薄鹽醬油(低鈉)" }).waitFor();
+    await search.fill("P0700701");
+    await page.locator("button.food-row").filter({ hasText: "醬油膏" }).click();
+    await page.getByLabel("醬油膏用量").waitFor();
+    assert.equal(await page.getByLabel("醬油膏用量").inputValue(), "12");
+    await page.getByRole("button", { name: "加入今日计划与备餐清单" }).click();
+    await page.goto(base + "settings");
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "导出备份（含报告原件）" }).click();
+    const file = path.join(await mkdtemp(path.join(tmpdir(), "youdu-recipe-")), "backup.json");
+    await (await downloading).saveAs(file);
+    await page.getByLabel("导入有度备份").setInputFiles(file);
+    await page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+    await page.goto(base + "food/recipes");
+    await page.getByRole("button", { name: /备餐清单/ }).click();
+    await page.getByRole("dialog").getByText("醬油膏", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "关闭对话框" }).click();
+    await page.goto(base + "recipe/pepper-pork-rice");
+    await page.getByLabel("醬油膏用量").waitFor();
+    await page.getByRole("button", { name: "开始做菜" }).click();
+    await page.getByText("醬油膏 12 克").waitFor();
+    await page.getByRole("button", { name: "步骤 3" }).click();
+    await page.getByRole("button", { name: "完成制作，先保存" }).click();
+    await page.locator(".facts-row").filter({ hasText: "醬油膏" }).getByText("12 克").waitFor();
+    const batch = page.url();
+    await page.getByRole("button", { name: "查看原菜谱" }).click();
+    await page.getByRole("button", { name: "恢复原配方" }).click();
+    await page.goto(batch);
+    await page.locator(".facts-row").filter({ hasText: "醬油膏" }).getByText("12 克").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
 
 test("a weight survives reload", async () => {
   const context = await browser.newContext();

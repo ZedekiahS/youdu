@@ -48,7 +48,9 @@ test("full library preserves source row identities, missing values and archive i
   assert.equal(available, 46112);
   assert.equal(missing, 646);
   const curated = read("src/foods.json"),
-    lookup = Object.fromEntries(curated.map((f) => [f.id, f]));
+    lookup = Object.fromEntries(
+      [...curated, ...read("src/recipe-foods.json")].map((f) => [f.id, f]),
+    );
   for (const f of curated) {
     assert.deepEqual(
       expandFood(

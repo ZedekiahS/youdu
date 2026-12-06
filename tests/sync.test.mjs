@@ -10,9 +10,39 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { lanSyncRelay } from "../scripts/lan-sync-relay.mjs";
+import recipeFoods from "../src/recipe-foods.json" with { type: "json" };
 
 const base = () =>
   migrateState({ version: 2, profileId: "p1", profile: { name: "我" }, meals: [] });
+
+test("edited recipe ingredients and restoring the original both reach the second device", () => {
+  const start = base();
+  const sauce = recipeFoods.find((f) => f.id === "tfda-P0700501");
+  const draft = {
+    servings: 2,
+    ingredients: [
+      { foodId: "rice", grams: 360 },
+      { foodId: sauce.id, grams: 12, snapshot: sauce },
+    ],
+  };
+  const edited = edit(
+    start,
+    (s) => {
+      s.recipeDrafts = { "pepper-pork-rice": draft };
+    },
+    "T1",
+  );
+  const remote = mergeProfiles(start, edited, "T2").state;
+  assert.deepEqual(remote.recipeDrafts["pepper-pork-rice"], draft);
+  const restored = edit(
+    edited,
+    (s) => {
+      delete s.recipeDrafts["pepper-pork-rice"];
+    },
+    "T3",
+  );
+  assert.deepEqual(mergeProfiles(remote, restored, "T4").state.recipeDrafts, {});
+});
 // One local save: copy, change, stamp (what Shell's save does).
 function edit(prev, fn, at) {
   const next = structuredClone(prev);

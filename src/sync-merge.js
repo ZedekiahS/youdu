@@ -29,6 +29,7 @@ export const SYNC_MAPS = [
   "completeness",
   "chats",
   "cookingDrafts",
+  "recipeDrafts",
   "shoppingChecked",
   "ingredientChecks",
 ];

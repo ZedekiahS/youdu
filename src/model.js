@@ -3,11 +3,12 @@ import { migrateState, unpackState } from "./storage-core.js";
 import { createProfileWriter } from "./profile-writer.js";
 import { calculate, revisionOf } from "./nutrition-core.js";
 import foods from "./foods.json";
+import recipeFoods from "./recipe-foods.json";
 import motionExercises from "./motion-exercises.json";
 export { foods };
 import { TODAY } from "./day-clock.js";
 export { TODAY, localDate } from "./day-clock.js";
-export const foodById = Object.fromEntries(foods.map((f) => [f.id, f]));
+export const foodById = Object.fromEntries([...foods, ...recipeFoods].map((f) => [f.id, f]));
 export const uid = () =>
   crypto.randomUUID?.() ||
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>

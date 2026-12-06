@@ -107,6 +107,8 @@ const hints = {
 export function searchCatalog(entries, query, category = "全部", energy = "all") {
   const q = query.trim().toLowerCase(),
     translated = hints[q];
+  // Search hints for comparable seasoning samples; keep the source names on screen.
+  const seasoningTerms = { P0700401: "生抽", P0700501: "减盐生抽 低钠生抽 减盐酱油" };
   return entries.filter(
     (f) =>
       (category === "全部" || f.category === category) &&
@@ -120,7 +122,7 @@ export function searchCatalog(entries, query, category = "全部", energy = "all
                 ? f.kcal > 300
                 : false))) &&
       (!q ||
-        `${f.name} ${f.originalName} ${f.fdcId || f.sourceCode || ""} ${(f.aliases || []).join(" ")}`
+        `${f.name} ${f.originalName} ${f.fdcId || f.sourceCode || ""} ${(f.aliases || []).join(" ")} ${seasoningTerms[f.sourceCode] || ""}`
           .toLowerCase()
           .includes(q) ||
         (translated && f.originalName.toLowerCase().includes(translated))),

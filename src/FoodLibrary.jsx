@@ -4,7 +4,7 @@ import { useCatalog } from "./catalog";
 import { searchCatalog } from "./catalog-core.js";
 import { Btn, Empty, fmt } from "./ui";
 const pageSize = 20;
-export function FoodLibrary({ query, setQuery, fallback }) {
+export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
   const { data, error, retry } = useCatalog(),
     [category, setCategory] = useState("全部"),
     [energy, setEnergy] = useState("all"),
@@ -113,11 +113,7 @@ export function FoodLibrary({ query, setQuery, fallback }) {
         </div>
         <div className="food-list">
           {result.slice((current - 1) * pageSize, current * pageSize).map((f) => (
-            <a
-              className="food-row"
-              key={f.id}
-              href={`#/food-detail/${f.id}/revision/${f.revision}`}
-            >
+            <FoodRow className="food-row" key={f.id} food={f} onSelect={onSelect}>
               <span className="food-identity">
                 <strong>{f.name}</strong>
                 {f.stateSummary && <small>{f.stateSummary}</small>}
@@ -129,12 +125,17 @@ export function FoodLibrary({ query, setQuery, fallback }) {
                 {fmt(f.kcal)}
                 <small>千卡 / 100 克</small>
               </span>
-            </a>
+            </FoodRow>
           ))}
         </div>
         {!result.length && (
           <>
-            <Empty title="没有找到符合条件的食品" text="换个名称或调整筛选，也可以先手动记录。" />
+            <Empty
+              title="没有找到符合条件的食品"
+              text={
+                onSelect ? "试试食材名称或调整筛选。" : "换个名称或调整筛选，也可以先手动记录。"
+              }
+            />
             <div className="manual-record">{fallback}</div>
           </>
         )}
@@ -186,5 +187,16 @@ export function FoodLibrary({ query, setQuery, fallback }) {
         )}
       </section>
     </div>
+  );
+}
+function FoodRow({ food, onSelect, children, className }) {
+  return onSelect ? (
+    <button type="button" className={className} onClick={() => onSelect(food.id)}>
+      {children}
+    </button>
+  ) : (
+    <a className={className} href={`#/food-detail/${food.id}/revision/${food.revision}`}>
+      {children}
+    </a>
   );
 }

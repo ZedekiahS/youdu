@@ -191,7 +191,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [portion, setPortion] = useState(
-      modal.entry?.batchPortions ||
+      modal.portion ??
+        modal.entry?.batchPortions ??
         Math.min(1, modal.batchId ? remainingServings(state, modal.batchId) : 1),
     ),
     [url, setUrl] = useState("");
@@ -500,7 +501,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                     update((s) => checkShopping(s, i.foodId, e.target.checked, recipeById))
                   }
                 />
-                <span>{foodById[i.foodId].name}</span>
+                <span>{(i.snapshot || foodById[i.foodId]).name}</span>
                 <strong>{fmt(i.grams, 1)} 克</strong>
               </label>
             ))}
