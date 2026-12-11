@@ -2,6 +2,7 @@ import React from "react";
 import { ArrowLeft, ArrowRight, Plus } from "@phosphor-icons/react";
 import { foodById, totals } from "./model";
 import { remainingServings, batchEntries } from "./workflows";
+import { perServing } from "./nutrition-core.js";
 import { Btn, Section, Help, Empty, Note, Nutri, fmt } from "./ui";
 
 export function PreparedList({ state, go }) {
@@ -43,9 +44,7 @@ export function BatchPage({ state, route, go, open }) {
     );
   const remaining = remainingServings(state, batch.id),
     entries = batchEntries(state, batch.id);
-  const per = { ...totals(batch.items) };
-  for (const k of ["kcal", "protein", "fat", "carbs", "fiber", "sodium"])
-    per[k] = per[k] == null ? null : per[k] / batch.servings;
+  const per = perServing(totals(batch.items), batch.servings);
   return (
     <>
       <button className="back-link" onClick={() => go("food/prepared")}>
@@ -66,7 +65,7 @@ export function BatchPage({ state, route, go, open }) {
             {remaining}
             <small> 份尚可记录</small>
           </p>
-          <Nutri value={per} />
+          <Nutri value={per} detailed />
           <p className="muted">每份营养估算</p>
           <Help title="本次制作如何计算营养">
             按这次制作的原料和食品来源估算；之后修改菜谱不会改动这次制作。

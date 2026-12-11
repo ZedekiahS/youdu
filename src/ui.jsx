@@ -1,5 +1,6 @@
 import React from "react";
 import { Info, ArrowSquareOut, BookOpen } from "@phosphor-icons/react";
+import { nutrientReading, nutrientLabels } from "./nutrition-core.js";
 export const fmt = (n, d = 0) =>
   n == null ? "—" : Number(n).toLocaleString("zh-CN", { maximumFractionDigits: d });
 export function Btn({ children, kind = "primary", className = "", ...props }) {
@@ -85,23 +86,27 @@ export function Stat({ label, value, unit, sub, icon: Icon, color = "", empty = 
     </div>
   );
 }
-export function Nutri({ value, compact = false }) {
+export function Nutri({ value, compact = false, detailed = false }) {
+  const keys = ["kcal", "protein", "carbs", "fat"];
+  if (detailed) keys.push("fiber", "sodium");
   return (
     <div className={`nutrients ${compact ? "compact" : ""}`}>
-      {[
-        ["kcal", "热量", "千卡"],
-        ["protein", "蛋白质", "克"],
-        ["carbs", "碳水", "克"],
-        ["fat", "脂肪", "克"],
-      ].map(([k, l, u]) => (
-        <div key={k}>
-          <span>{l}</span>
-          <strong>
-            {value.missing?.includes(k) ? "缺失" : fmt(value[k], k === "kcal" ? 0 : 1)}
-            <small>{value.missing?.includes(k) ? "未计完整" : u}</small>
-          </strong>
-        </div>
-      ))}
+      {keys.map((k) => {
+        const reading = nutrientReading(value, k);
+        return (
+          <div key={k}>
+            <span>{k === "carbs" ? "碳水" : nutrientLabels[k]}</span>
+            <strong>
+              {reading.text}
+              <small>
+                {reading.amount == null
+                  ? "未计完整"
+                  : reading.unit + (reading.lowerBound ? "，部分食材未测" : "")}
+              </small>
+            </strong>
+          </div>
+        );
+      })}
     </div>
   );
 }

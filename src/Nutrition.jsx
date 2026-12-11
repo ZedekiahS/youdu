@@ -3,10 +3,13 @@ import {
   finishCooking,
   checkIngredient,
   resetPreparationChecks,
+  recipeAmounts,
 } from "./preparation-state.js";
 import { sessionElapsed, pauseSession, resumeSession } from "./follow-clock.js";
 import { PendingFood, PendingNotice, PendingMatch } from "./PendingFood";
 import { FoodLibrary } from "./FoodLibrary";
+import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
+import { portionItems } from "./workflows";
 import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
 import { CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
 import { TargetBars } from "./TargetBars";
@@ -28,10 +31,29 @@ import {
   Sparkle,
   Check,
 } from "@phosphor-icons/react";
-import { TODAY, foodById, recipes, recipeById, totals, round, uid, snapshotItems } from "./model";
+import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from "./model";
 import { PreparedList } from "./Prepared";
 import { RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
+import { perServing, missingSources, nutrientLabels, nutrientReading } from "./nutrition-core.js";
+const ingredientFood = (item) => item.snapshot || foodById[item.foodId];
+const plainSoy = "tfda-P0700401",
+  lightSaltSoy = "tfda-P0700501";
+const groupGaps = (keys, gaps) =>
+  keys.reduce((g, k) => {
+    (g[gaps[k].join("、")] ??= []).push(k);
+    return g;
+  }, {});
+const energy = (value) => (value == null ? "热量缺失" : fmt(value) + " 千卡");
+function recipeEstimate(value) {
+  return ["kcal", "sodium", "fiber"]
+    .map((key) => {
+      const { amount, text, unit } = nutrientReading(value, key);
+      if (amount == null) return nutrientLabels[key] + "缺失";
+      return (key === "kcal" ? "" : nutrientLabels[key] + " ") + text + " " + unit;
+    })
+    .join(" · ");
+}
 export function FoodPage({ state, go, route, open, update, notify }) {
   const tab = route[1] || "recipes";
   const [query, setQuery] = useState(""),
@@ -44,9 +66,13 @@ export function FoodPage({ state, go, route, open, update, notify }) {
   }, [route[2]]);
   const rs = recipes.filter(
     (r) =>
-      (r.name + r.type + r.ingredients.map((i) => foodById[i.foodId].name).join("")).includes(
-        query,
-      ) &&
+      (
+        r.name +
+        r.type +
+        (state.recipeDrafts?.[r.id]?.ingredients || r.ingredients)
+          .map((i) => ingredientFood(i).name)
+          .join("")
+      ).includes(query) &&
       (category === "全部" ||
         (category === "已收藏" ? state.saved.includes(r.id) : r.type === category)),
   );
@@ -127,38 +153,52 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                 ))}
               </div>
               <div className="recipe-grid">
-                {rs.map((r, index) => (
-                  <button
-                    className={`recipe-card ${r.image ? "featured" : ""}`}
-                    key={r.id}
-                    onClick={() => go("recipe/" + r.id)}
-                  >
-                    {r.image ? (
-                      <img src={r.image} alt={`${r.name}示意图`} />
-                    ) : (
-                      <div className={`recipe-art art-${index}`}>
-                        <ForkKnife size={52} weight="duotone" />
-                        <span>{r.type} · 示例配方</span>
+                {rs.map((r, index) => {
+                  const draft = state.recipeDrafts?.[r.id] || r;
+                  const kcal = totals(recipeAmounts(r, draft)).kcal;
+                  return (
+                    <button
+                      className={`recipe-card ${r.image ? "featured" : ""}`}
+                      key={r.id}
+                      onClick={() => go("recipe/" + r.id)}
+                    >
+                      {r.image ? (
+                        <img
+                          src={r.image}
+                          alt=""
+                          loading={index < 2 ? "eager" : "lazy"}
+                          decoding="async"
+                        />
+                      ) : (
+                        <div className={`recipe-art art-${index}`}>
+                          <ForkKnife size={52} weight="duotone" />
+                          <span>{r.type} · 示例配方</span>
+                        </div>
+                      )}
+                      <div className="recipe-card-body">
+                        <div className="row-between">
+                          <span className="eyebrow">
+                            {r.type}
+                            {draft !== r && " · 我的配方"}
+                          </span>
+                          {state.saved.includes(r.id) && <BookmarkSimple weight="fill" size={18} />}
+                        </div>
+                        <h2>{r.name}</h2>
+                        <p>{r.subtitle}</p>
+                        <div className="card-meta">
+                          <Clock size={16} />
+                          {r.time} 分钟<span>·</span>
+                          {draft.servings} 人份
+                          <span className="push">
+                            {kcal == null
+                              ? "热量缺失"
+                              : "约 " + energy(kcal / draft.servings) + "/份"}
+                          </span>
+                        </div>
                       </div>
-                    )}
-                    <div className="recipe-card-body">
-                      <div className="row-between">
-                        <span className="eyebrow">{r.type}</span>
-                        {state.saved.includes(r.id) && <BookmarkSimple weight="fill" size={18} />}
-                      </div>
-                      <h2>{r.name}</h2>
-                      <p>{r.subtitle}</p>
-                      <div className="card-meta">
-                        <Clock size={16} />
-                        {r.time} 分钟<span>·</span>
-                        {r.servings} 人份
-                        <span className="push">
-                          约 {fmt(totals(r.ingredients).kcal / r.servings)} 千卡/份
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
               {!rs.length && (
                 <Empty
@@ -302,7 +342,9 @@ export function RecipePage({ state, go, route, open, update, notify }) {
   const chatAt = route.indexOf("chat"),
     chatKey = chatAt >= 0 ? route[chatAt + 1] : null;
   const r = recipeById[route[1]];
-  const [tab, setTab] = useState("用料");
+  const [tab, setTab] = useState("用料"),
+    [picker, setPicker] = useState(null),
+    [portion, setPortion] = useState("1");
   if (!r)
     return (
       <Empty title="没有找到这份菜谱" action={<Btn onClick={() => go("food")}>回到菜谱</Btn>} />
@@ -316,16 +358,35 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       fn(s.recipeDrafts[r.id]);
       resetPreparationChecks(s, r.id);
     });
-  const scaled = ingredients.map((i) => ({
-    ...i,
-    grams: round((i.grams * servings) / r.servings, 2),
-  }));
+  const scaled = recipeAmounts(r, draft);
   const n = totals(scaled);
-  const per = Object.fromEntries(
-    Object.entries(n)
-      .filter(([k]) => k !== "missing")
-      .map(([k, v]) => [k, v == null ? null : v / servings]),
-  );
+  const per = perServing(n, servings);
+  const gaps = missingSources(scaled, foodById);
+  const amount = Number(portion);
+  const validAmount =
+    Number.isFinite(amount) &&
+    amount >= 0.01 &&
+    amount <= servings &&
+    Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-7;
+  const personal = validAmount ? totals(portionItems({ items: scaled, servings }, amount)) : null;
+  const changed =
+    ingredients.length !== r.ingredients.length ||
+    ingredients.some(
+      (i, index) =>
+        i.foodId !== r.ingredients[index]?.foodId || i.grams !== r.ingredients[index]?.grams,
+    );
+  function chooseFood(food, grams, replaceId) {
+    const saved = setDraft((d) => {
+      const item = { foodId: food.id, grams: (grams * r.servings) / d.servings, snapshot: food };
+      if (d.ingredients.some((i) => i.foodId === food.id)) throw Error("这项食材已在用料中。");
+      if (replaceId) {
+        const index = d.ingredients.findIndex((i) => i.foodId === replaceId);
+        if (index < 0) throw Error("原食材已移除，请重新选择。");
+        d.ingredients[index] = item;
+      } else d.ingredients.push(item);
+    });
+    if (saved) setPicker(null);
+  }
   return (
     <>
       {chatKey && (
@@ -348,14 +409,17 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       <div className="recipe-detail">
         <div className="recipe-visual">
           {r.image ? (
-            <img src={r.image} alt="番茄炒蛋示意图" />
+            <img src={r.image} alt={`${r.name}成品示意图`} />
           ) : (
             <div className="large-food-art">
               <ForkKnife size={85} weight="duotone" />
               <span>{r.name}</span>
             </div>
           )}
-          <span>自编示例配方{r.image ? " · AI 生成图片" : ""}</span>
+          <span>
+            {changed ? "原配方示意" : "自编示例配方"}
+            {r.image ? " · AI 生成图片" : ""}
+          </span>
         </div>
         <div className="recipe-summary">
           <div className="row-between">
@@ -410,13 +474,37 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               </button>
             </div>
           </div>
-          <Nutri value={per} compact />
+          <Nutri value={per} compact detailed />
           <div className="row-between">
             <span className="muted caption">每份营养估算 · 配方等分</span>
             <button className="text-link" onClick={() => setTab("营养与来源")}>
               查看依据
               <ArrowRight size={15} />
             </button>
+          </div>
+          <div className="recipe-estimate">
+            <div className="row-between">
+              <strong>整道菜 · {servings} 份</strong>
+              <span>{recipeEstimate(n)}</span>
+            </div>
+            <label className="recipe-amount">
+              我预计吃
+              <input
+                aria-label="预计吃几份"
+                type="number"
+                min="0.01"
+                max={servings}
+                step="0.01"
+                value={portion}
+                onChange={(e) => setPortion(e.target.value)}
+              />{" "}
+              份
+            </label>
+            <output aria-live="polite">
+              {personal
+                ? "预计摄入 " + recipeEstimate(personal)
+                : "请输入 0.01 至 " + servings + " 份，最多两位小数。"}
+            </output>
           </div>
           <div className="recipe-actions">
             <Btn onClick={() => go("cook/" + r.id)}>
@@ -425,8 +513,15 @@ export function RecipePage({ state, go, route, open, update, notify }) {
             </Btn>
             <Btn
               kind="secondary"
+              disabled={!validAmount}
               onClick={() =>
-                open("meal", { name: r.name, items: scaled, recipeId: r.id, servings })
+                open("meal", {
+                  name: r.name,
+                  items: scaled,
+                  recipeId: r.id,
+                  servings,
+                  portion: amount,
+                })
               }
             >
               <Plus size={18} />
@@ -473,81 +568,165 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       <div className="detail-columns">
         <Section
           title={tab}
-          sub={tab === "用料" ? "点击名称查看营养；返回后保留你调整过的份量。" : undefined}
+          sub={tab === "用料" ? "用量为整锅重量。改克数、换料或去料后，热量随之更新。" : undefined}
         >
           {tab === "用料" ? (
             <>
-              {scaled.map((i, idx) => (
-                <div className="ingredient-row" key={i.foodId}>
-                  <input
-                    type="checkbox"
-                    aria-label={`${foodById[i.foodId].name}已备齐`}
-                    checked={state.ingredientChecks?.[r.id]?.[i.foodId] === i.grams}
-                    onChange={(e) =>
-                      update((s) => checkIngredient(s, r.id, i.foodId, i.grams, e.target.checked))
-                    }
-                  />
-                  <button
-                    className="ingredient-name"
-                    onClick={() =>
-                      go(
-                        "food-detail/" +
-                          i.foodId +
-                          "/recipe/" +
-                          r.id +
-                          (chatKey ? "/chat/" + chatKey : ""),
-                      )
-                    }
-                  >
-                    {foodById[i.foodId].name}
-                    <ArrowSquareOut size={14} />
-                    <small>{foodById[i.foodId].state}</small>
-                  </button>
-                  <label className="gram-input">
-                    <input
-                      aria-label={`${foodById[i.foodId].name}用量`}
-                      type="number"
-                      min="0.1"
-                      max="5000"
-                      step="0.1"
-                      value={i.grams}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        if (val > 0 && val <= 5000)
+              {scaled.map((i, idx) => {
+                const food = ingredientFood(i);
+                const swapSoy =
+                  i.foodId === plainSoy
+                    ? lightSaltSoy
+                    : i.foodId === lightSaltSoy
+                      ? plainSoy
+                      : null;
+                return (
+                  <React.Fragment key={i.foodId}>
+                    <div className="ingredient-row">
+                      <input
+                        type="checkbox"
+                        aria-label={`${food.name}已备齐`}
+                        checked={state.ingredientChecks?.[r.id]?.[i.foodId] === i.grams}
+                        onChange={(e) =>
+                          update((s) =>
+                            checkIngredient(s, r.id, i.foodId, i.grams, e.target.checked),
+                          )
+                        }
+                      />
+                      <button
+                        className="ingredient-name"
+                        onClick={() =>
+                          go(
+                            "food-detail/" +
+                              i.foodId +
+                              "/recipe/" +
+                              r.id +
+                              (chatKey ? "/chat/" + chatKey : ""),
+                          )
+                        }
+                      >
+                        {food.name}
+                        <ArrowSquareOut size={14} />
+                        <small>
+                          {food.state} · {energy(totals([i]).kcal)}
+                        </small>
+                      </button>
+                      <label className="gram-input">
+                        <input
+                          aria-label={`${food.name}用量`}
+                          type="number"
+                          min="0.1"
+                          max="5000"
+                          step="0.1"
+                          value={i.grams}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val >= 0.1 && val <= 5000)
+                              setDraft((d) => {
+                                d.ingredients[idx].grams = (val * r.servings) / servings;
+                              });
+                          }}
+                        />
+                        克
+                      </label>
+                    </div>
+                    <div className="ingredient-edits">
+                      {swapSoy && !scaled.some((row) => row.foodId === swapSoy) && (
+                        <button
+                          className="text-link"
+                          onClick={() => chooseFood(foodById[swapSoy], i.grams, i.foodId)}
+                        >
+                          {i.foodId === plainSoy ? "换低钠酱油" : "换回淡色酱油"}
+                        </button>
+                      )}
+                      <button
+                        className="text-link"
+                        aria-label={"替换" + food.name}
+                        onClick={() => setPicker({ id: i.foodId, name: food.name, grams: i.grams })}
+                      >
+                        替换
+                      </button>
+                      <button
+                        className="text-link"
+                        disabled={scaled.length === 1}
+                        aria-label={"去掉" + food.name}
+                        onClick={() =>
                           setDraft((d) => {
-                            d.ingredients[idx].grams = (val * r.servings) / servings;
-                          });
-                      }}
-                    />
-                    克
-                  </label>
-                </div>
-              ))}
+                            d.ingredients.splice(idx, 1);
+                          })
+                        }
+                      >
+                        去掉
+                      </button>
+                    </div>
+                    {picker?.id === i.foodId && (
+                      <RecipeIngredientPicker
+                        current={picker}
+                        ingredients={scaled}
+                        onClose={() => setPicker(null)}
+                        onPick={(f, g) => chooseFood(f, g, i.foodId)}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {picker?.id === null ? (
+                <RecipeIngredientPicker
+                  ingredients={scaled}
+                  onClose={() => setPicker(null)}
+                  onPick={(f, g) => chooseFood(f, g, null)}
+                />
+              ) : (
+                <Btn kind="secondary" onClick={() => setPicker({ id: null })}>
+                  <Plus size={18} />
+                  添加食材
+                </Btn>
+              )}
+              <p className="recipe-subtotal" aria-live="polite">
+                整道菜 {energy(n.kcal)} · 每份 {recipeEstimate(per)}
+              </p>
               <Note>人数按比例调整原料；调味、火候与时间需要根据实际情况判断。</Note>
               <button
                 className="text-link"
-                onClick={() =>
-                  setDraft((d) => {
-                    d.servings = r.servings;
-                    d.ingredients = structuredClone(r.ingredients);
-                  })
-                }
+                onClick={() => {
+                  if (
+                    update((s) => {
+                      if (s.recipeDrafts) delete s.recipeDrafts[r.id];
+                      resetPreparationChecks(s, r.id);
+                    })
+                  ) {
+                    setPicker(null);
+                    setPortion("1");
+                  }
+                }}
               >
                 恢复原配方
               </button>
             </>
           ) : tab === "做法" ? (
-            r.steps.map((s, i) => (
-              <div className="cooking-step" key={s}>
-                <span>{String(i + 1).padStart(2, "0")}</span>
-                <p>{s}</p>
-              </div>
-            ))
+            <>
+              {changed && <Note>下面是原配方的做法。请按当前用料调整步骤。</Note>}
+              {r.steps.map((s, i) => (
+                <div className="cooking-step" key={s}>
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  <p>{s}</p>
+                </div>
+              ))}
+            </>
           ) : (
             <>
-              <Nutri value={n} />
+              <Nutri value={n} detailed />
               <p className="muted">上方为整份配方合计。每份 = 合计 ÷ {servings}。</p>
-              <Note>{r.note}</Note>
+              {Object.entries(groupGaps(n.missing, gaps)).map(([names, keys]) => (
+                <p className="muted" key={names}>
+                  {names}未提供{keys.map((k) => nutrientLabels[k]).join("、")}数据。
+                </p>
+              ))}
+              <Note>
+                {changed
+                  ? "当前估算按你选的食材和重量加总。用油按全部吃下计，未扣除锅中残油。"
+                  : r.note}
+              </Note>
               <h3>计算方式</h3>
               <p className="readable">
                 Σ（食材克数 ÷ 100 × 食品每 100
@@ -568,8 +747,15 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                   }
                 >
                   <div>
-                    <strong>{foodById[i.foodId].name}</strong>
-                    <p>USDA · FDC {foodById[i.foodId].fdcId} · 2018-04</p>
+                    <strong>
+                      {ingredientFood(i).name} · {fmt(i.grams, 2)} 克 · {energy(totals([i]).kcal)}
+                    </strong>
+                    <p>
+                      {ingredientFood(i).sourceCode
+                        ? "食药署 · " + ingredientFood(i).sourceCode
+                        : "USDA · FDC " + ingredientFood(i).fdcId}{" "}
+                      · {ingredientFood(i).version}
+                    </p>
                   </div>
                   <ArrowRight size={18} />
                 </button>
@@ -620,10 +806,7 @@ export function CookPage({ state, go, route, update, notify }) {
   const step = Math.min(progress.step, r.steps.length - 1),
     seconds = Math.floor(sessionElapsed(progress, now) / 1000);
   const d = state.recipeDrafts?.[r.id] || { servings: r.servings, ingredients: r.ingredients };
-  const items = d.ingredients.map((i) => ({
-    ...i,
-    grams: round((i.grams * d.servings) / r.servings, 2),
-  }));
+  const items = recipeAmounts(r, d);
   const change = (fn) => {
     const time = Date.now();
     const saved = update((s) => {
@@ -681,11 +864,15 @@ export function CookPage({ state, go, route, update, notify }) {
         <span className="eyebrow">
           步骤 {step + 1} / {r.steps.length}
         </span>
+        {d.ingredients.some((i, idx) => i.foodId !== r.ingredients[idx]?.foodId) ||
+        d.ingredients.length !== r.ingredients.length ? (
+          <p className="muted">原配方步骤，请按下方自选用料调整。</p>
+        ) : null}
         <h2>{r.steps[step]}</h2>
         <div className="cook-ingredients">
           {items.map((i) => (
             <span key={i.foodId}>
-              {foodById[i.foodId].name} {fmt(i.grams, 1)} 克
+              {ingredientFood(i).name} {fmt(i.grams, 2)} 克
             </span>
           ))}
         </div>

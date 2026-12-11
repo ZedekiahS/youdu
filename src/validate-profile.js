@@ -1,5 +1,8 @@
 import { calculate } from "./nutrition-core.js";
+import foods from "./foods.json" with { type: "json" };
+import recipeFoods from "./recipe-foods.json" with { type: "json" };
 import motionExercises from "./motion-exercises.json" with { type: "json" };
+const defaultFoodIds = new Set([...foods, ...recipeFoods].map((f) => f.id));
 const exerciseIds = new Set(["chair", "wall", "squat", ...motionExercises.map((e) => e.id)]);
 const fail = (message) => {
   throw Error(message);
@@ -227,6 +230,34 @@ export function validateProfileRecords(s) {
       (d.pausedAt != null && (!positive(d.pausedAt) || d.pausedAt < d.startedAt))
     )
       fail("做菜进度或计时无效");
+  }
+  if (s.recipeDrafts != null) {
+    if (typeof s.recipeDrafts !== "object" || Array.isArray(s.recipeDrafts)) fail("自选配方无效");
+    for (const draft of Object.values(s.recipeDrafts)) {
+      if (
+        !Number.isInteger(draft?.servings) ||
+        draft.servings < 1 ||
+        draft.servings > 12 ||
+        !list(draft.ingredients) ||
+        !draft.ingredients.length
+      )
+        fail("自选配方份数或用料无效");
+      const ids = new Set();
+      for (const i of draft.ingredients) {
+        if (!i || typeof i.foodId !== "string" || ids.has(i.foodId) || !positive(i.grams))
+          fail("自选用料重复或重量无效");
+        ids.add(i.foodId);
+        if (i.snapshot) {
+          if (
+            i.snapshot.id !== i.foodId ||
+            typeof i.snapshot.name !== "string" ||
+            !optText(i.snapshot.state)
+          )
+            fail("自选食材来源无效");
+          items([i]);
+        } else if (!defaultFoodIds.has(i.foodId)) fail("自选食材缺少来源");
+      }
+    }
   }
   for (const checks of Object.values(s.ingredientChecks)) {
     if (

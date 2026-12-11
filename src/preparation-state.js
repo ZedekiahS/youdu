@@ -1,4 +1,10 @@
 // Preparation progress and shopping checks belong to the current local profile.
+export function recipeAmounts(recipe, draft = recipe) {
+  return draft.ingredients.map((i) => ({
+    ...i,
+    grams: Number(((i.grams * draft.servings) / recipe.servings).toFixed(2)),
+  }));
+}
 export function cookingProgress(state, recipeId, id, now = Date.now()) {
   return (
     state.cookingDrafts?.[recipeId] || { id, step: 0, startedAt: now, pausedAt: now, pausedMs: 0 }
@@ -16,9 +22,10 @@ export function shoppingItems(state, recipes) {
     const r = recipes[id];
     if (!r) throw Error("清单中的菜谱不存在，请核对备份");
     const d = state.recipeDrafts?.[id] || r;
-    for (const i of d.ingredients) {
+    for (const i of recipeAmounts(r, d)) {
       grouped[i.foodId] ??= { foodId: i.foodId, grams: 0 };
-      grouped[i.foodId].grams += (i.grams * d.servings) / r.servings;
+      if (i.snapshot) grouped[i.foodId].snapshot = i.snapshot;
+      grouped[i.foodId].grams += i.grams;
     }
   }
   return Object.values(grouped).map((i) => ({ ...i, grams: Number(i.grams.toFixed(3)) }));

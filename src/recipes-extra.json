@@ -1,6 +1,7 @@
 [
   {
     "id": "zucchini-tomato",
+    "image": "/images/recipes/zucchini-tomato.webp",
     "name": "番茄炒西葫芦",
     "subtitle": "两种蔬菜，做一份家常配菜",
     "type": "家常菜",
@@ -33,6 +34,7 @@
   },
   {
     "id": "shiitake-tofu",
+    "image": "/images/recipes/shiitake-tofu.webp",
     "name": "香菇炖豆腐",
     "subtitle": "鲜香菇与豆腐的简单搭配",
     "type": "家常菜",
@@ -65,6 +67,7 @@
   },
   {
     "id": "carrot-eggs",
+    "image": "/images/recipes/carrot-eggs.webp",
     "name": "胡萝卜炒鸡蛋",
     "subtitle": "用称量原料估算这一盘的营养",
     "type": "家常菜",
@@ -97,6 +100,7 @@
   },
   {
     "id": "chicken-broccoli-rice",
+    "image": "/images/recipes/chicken-broccoli-rice.webp",
     "name": "鸡胸西兰花饭",
     "subtitle": "三种熟食组合，记录时直接称熟重",
     "type": "一人食",
@@ -129,6 +133,7 @@
   },
   {
     "id": "banana-oats-milk",
+    "image": "/images/recipes/banana-oats-milk.webp",
     "name": "香蕉燕麦牛奶粥",
     "subtitle": "燕麦按干重，牛奶按克记录",
     "type": "早餐",
@@ -157,6 +162,7 @@
   },
   {
     "id": "strawberry-yogurt",
+    "image": "/images/recipes/strawberry-yogurt.webp",
     "name": "草莓原味酸奶碗",
     "subtitle": "水果与原味酸奶，份量可调整",
     "type": "早餐",
@@ -185,6 +191,7 @@
   },
   {
     "id": "potato-egg-salad",
+    "image": "/images/recipes/potato-egg-salad.webp",
     "name": "土豆鸡蛋沙拉",
     "subtitle": "熟土豆和熟蛋分开称量",
     "type": "家常菜",
@@ -221,6 +228,7 @@
   },
   {
     "id": "plain-oats",
+    "image": "/images/recipes/plain-oats.webp",
     "name": "清水燕麦粥",
     "subtitle": "一份干燕麦，加水煮成自己的稠度",
     "type": "早餐",
@@ -241,6 +249,7 @@
   },
   {
     "id": "spinach-tofu",
+    "image": "/images/recipes/spinach-tofu.webp",
     "name": "菠菜豆腐汤",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -273,6 +282,7 @@
   },
   {
     "id": "cabbage-carrot",
+    "image": "/images/recipes/cabbage-carrot.webp",
     "name": "卷心菜炒胡萝卜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -305,6 +315,7 @@
   },
   {
     "id": "mushroom-pakchoi",
+    "image": "/images/recipes/mushroom-pakchoi.webp",
     "name": "蘑菇炒小白菜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -337,6 +348,7 @@
   },
   {
     "id": "cauliflower-carrot",
+    "image": "/images/recipes/cauliflower-carrot.webp",
     "name": "菜花炒胡萝卜",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -369,6 +381,7 @@
   },
   {
     "id": "tomato-egg-soup",
+    "image": "/images/recipes/tomato-egg-soup.webp",
     "name": "番茄蛋花汤",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "家常菜",
@@ -401,6 +414,7 @@
   },
   {
     "id": "cucumber-boiled-egg",
+    "image": "/images/recipes/cucumber-boiled-egg.webp",
     "name": "黄瓜鸡蛋沙拉",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "简单搭配",
@@ -433,6 +447,7 @@
   },
   {
     "id": "corn-edamame",
+    "image": "/images/recipes/corn-edamame.webp",
     "name": "玉米毛豆碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "简单搭配",
@@ -465,6 +480,7 @@
   },
   {
     "id": "quinoa-chicken",
+    "image": "/images/recipes/quinoa-chicken.webp",
     "name": "藜麦鸡肉碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "主食搭配",
@@ -501,6 +517,7 @@
   },
   {
     "id": "salmon-brown-rice",
+    "image": "/images/recipes/salmon-brown-rice.webp",
     "name": "糙米三文鱼餐",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "主食搭配",
@@ -529,6 +546,7 @@
   },
   {
     "id": "apple-walnut-yogurt",
+    "image": "/images/recipes/apple-walnut-yogurt.webp",
     "name": "苹果核桃酸奶碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",
@@ -557,6 +575,7 @@
   },
   {
     "id": "kiwi-yogurt",
+    "image": "/images/recipes/kiwi-yogurt.webp",
     "name": "猕猴桃酸奶碗",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",
@@ -585,6 +604,7 @@
   },
   {
     "id": "sweet-potato-milk",
+    "image": "/images/recipes/sweet-potato-milk.webp",
     "name": "红薯牛奶早餐",
     "subtitle": "按实际原料称量，保留每项食品来源",
     "type": "早餐与加餐",
@@ -606,5 +626,437 @@
       "分开食用或搭配，未列出的糖和其他食物需另行记录。"
     ],
     "note": "本站自编示例配方，不是外部标准菜肴或经专业审核的减脂食谱。营养依据各原料的 USDA 条目加总；生熟基准见用料，未计烹调损耗、残油和成品水分变化。时间仅为备餐估计，不判断是否熟透。"
+  },
+  {
+    "id": "tomato-egg-noodles",
+    "image": "/images/recipes/tomato-egg-noodles.webp",
+    "name": "番茄鸡蛋汤面",
+    "subtitle": "酸甜番茄汤底，配软嫩炒蛋",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "tfda-R2000101",
+        "grams": 150
+      },
+      {
+        "foodId": "tomato",
+        "grams": 320
+      },
+      {
+        "foodId": "egg",
+        "grams": 100
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 8
+      },
+      {
+        "foodId": "salt",
+        "grams": 2
+      }
+    ],
+    "steps": [
+      "干面条下锅前称重。番茄按生重切块，鸡蛋去壳称重后打散。",
+      "锅中用称好的油炒蛋至凝固，盛出。利用锅中余油炒软番茄，加清水煮开。",
+      "放入面条煮熟，加入炒蛋和盐，连汤带面均分。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "pepper-pork-rice",
+    "image": "/images/recipes/pepper-pork-rice.webp",
+    "name": "青椒肉丝盖饭",
+    "subtitle": "青甜椒和瘦肉丝，铺在热米饭上",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-cooked",
+        "grams": 360
+      },
+      {
+        "foodId": "pork-tenderloin-raw",
+        "grams": 180
+      },
+      {
+        "foodId": "usda-170427",
+        "grams": 180
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 10
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 12
+      }
+    ],
+    "steps": [
+      "米饭按无盐熟饭称量。猪里脊去可见脂肪，青甜椒去蒂去籽，分别按生重称量后切丝。",
+      "用称好的油滑炒肉丝，再加入甜椒，炒到肉熟、椒丝仍略脆。",
+      "沿锅边加入称好的淡色酱油，拌匀后盖在等分的热米饭上。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "shrimp-egg-fried-rice",
+    "image": "/images/recipes/shrimp-egg-fried-rice.webp",
+    "name": "虾仁蛋炒饭",
+    "subtitle": "虾仁、蛋花和胡萝卜丁炒出粒粒分明的米饭",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-cooked",
+        "grams": 360
+      },
+      {
+        "foodId": "tfda-J21009",
+        "grams": 140
+      },
+      {
+        "foodId": "egg",
+        "grams": 100
+      },
+      {
+        "foodId": "carrot-raw",
+        "grams": 70
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 10
+      },
+      {
+        "foodId": "salt",
+        "grams": 1
+      }
+    ],
+    "steps": [
+      "熟米饭称重打散；虾去头去壳，按生虾仁称重；胡萝卜按生重切丁，鸡蛋去壳打散。",
+      "取一部分称好的油炒蛋盛出，用余油将胡萝卜和虾仁炒熟。",
+      "加熟米饭、炒蛋与盐翻炒至全部热透，拌匀后均分。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "cabbage-pork-noodles",
+    "image": "/images/recipes/cabbage-pork-noodles.webp",
+    "name": "包菜肉丝炒面",
+    "subtitle": "包菜丝、瘦肉丝和沥干的炒面",
+    "type": "家常主食",
+    "time": 25,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "tfda-R2000101",
+        "grams": 150
+      },
+      {
+        "foodId": "cabbage-raw",
+        "grams": 220
+      },
+      {
+        "foodId": "pork-tenderloin-raw",
+        "grams": 150
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 10
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 14
+      }
+    ],
+    "steps": [
+      "称好干面条，煮至刚熟后沥水。包菜去硬芯，里脊去可见脂肪，分别按生重切丝。",
+      "锅中放入称好的油，先炒肉丝，再加入包菜翻炒至肉熟、菜软。",
+      "倒入沥干的面条和称好的淡色酱油，翻炒均匀后分装。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "shiitake-chicken-rice",
+    "image": "/images/recipes/shiitake-chicken-rice.webp",
+    "name": "香菇鸡肉焖饭",
+    "subtitle": "干米与鲜香菇、鸡肉同锅焖熟",
+    "type": "家常主食",
+    "time": 40,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-raw",
+        "grams": 150
+      },
+      {
+        "foodId": "chicken-raw",
+        "grams": 180
+      },
+      {
+        "foodId": "shiitake-raw",
+        "grams": 120
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 6
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 12
+      }
+    ],
+    "steps": [
+      "白米按干重称量再淘洗；鸡胸去皮去骨、香菇去硬蒂，分别按生重切块。",
+      "用称好的油将鸡块与鲜香菇炒香，加淡色酱油拌匀。",
+      "把食材连同锅汁铺在米上，按电饭锅刻度加清水煮饭，确认米和鸡肉均熟后拌匀分份。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "potato-beef-rice",
+    "image": "/images/recipes/potato-beef-rice.webp",
+    "name": "土豆牛肉末盖饭",
+    "subtitle": "用土豆和洋葱把牛肉末烩出浓汁",
+    "type": "家常主食",
+    "time": 30,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-cooked",
+        "grams": 340
+      },
+      {
+        "foodId": "potato-raw",
+        "grams": 200
+      },
+      {
+        "foodId": "beef-ground-raw",
+        "grams": 160
+      },
+      {
+        "foodId": "onion-raw",
+        "grams": 80
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 8
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 14
+      }
+    ],
+    "steps": [
+      "无盐熟米饭单独称重。土豆洗净带皮切丁，洋葱去皮切丁，分别称生重；称好生牛肉馅。",
+      "用称好的油炒软洋葱，倒入牛肉馅炒散，加入土豆丁、淡色酱油和少量水。",
+      "盖盖焖到土豆软、肉末熟透，稍收汁，连汁盖在热米饭上。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "corn-chicken-congee",
+    "image": "/images/recipes/corn-chicken-congee.webp",
+    "name": "玉米鸡丝粥",
+    "subtitle": "甜玉米和鸡丝煮进白米粥",
+    "type": "家常主食",
+    "time": 40,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-raw",
+        "grams": 100
+      },
+      {
+        "foodId": "chicken-raw",
+        "grams": 140
+      },
+      {
+        "foodId": "corn-raw",
+        "grams": 100
+      },
+      {
+        "foodId": "salt",
+        "grams": 1
+      }
+    ],
+    "steps": [
+      "白米按干重称量后淘洗。称好生玉米粒和去皮去骨的生鸡胸肉。",
+      "白米加清水煮开转小火，加入玉米与鸡胸一同煮；鸡肉熟透后捞出撕丝。",
+      "将鸡丝放回锅中，加盐，煮到米粒开花。搅匀分碗，全程不加油。"
+    ],
+    "note": "自编家常配方。原配方用油 0 克。各项用料按做法中标明的状态称重；清水不贡献热量，成品重量随用水量和蒸发量变化。"
+  },
+  {
+    "id": "sweet-potato-millet-congee",
+    "image": "/images/recipes/sweet-potato-millet-congee.webp",
+    "name": "红薯小米粥",
+    "subtitle": "小米慢煮，红薯切块一起熬软",
+    "type": "家常主食",
+    "time": 30,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "millet-raw",
+        "grams": 100
+      },
+      {
+        "foodId": "sweet-potato-raw",
+        "grams": 240
+      }
+    ],
+    "steps": [
+      "小米按干重称量后淘洗。红薯去皮，按生的可食部分称量并切小块。",
+      "清水烧开，下小米和红薯，再次煮开后转小火，间歇搅拌。",
+      "煮到小米开花、薯块变软，搅匀分碗。不另加糖或油。"
+    ],
+    "note": "自编家常配方。原配方用油 0 克。各项用料按做法中标明的状态称重；清水不贡献热量，成品重量随用水量和蒸发量变化。"
+  },
+  {
+    "id": "spinach-egg-noodles",
+    "image": "/images/recipes/spinach-egg-noodles.webp",
+    "name": "菠菜荷包蛋汤面",
+    "subtitle": "清汤细面，配菠菜和水卧荷包蛋",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "tfda-R2000101",
+        "grams": 150
+      },
+      {
+        "foodId": "spinach-raw",
+        "grams": 200
+      },
+      {
+        "foodId": "egg",
+        "grams": 100
+      },
+      {
+        "foodId": "salt",
+        "grams": 2
+      }
+    ],
+    "steps": [
+      "干面条称重，菠菜去根后按生重称。鸡蛋分别磕入小碗，按去壳可食部称量。",
+      "锅中加清水，小火将蛋滑入水中，煮至蛋白蛋黄凝固，捞出备用。",
+      "另起清水煮熟面条，下菠菜烫熟、加入盐；面和汤均分，每份放上荷包蛋。不另加油。"
+    ],
+    "note": "自编家常配方。原配方用油 0 克。各项用料按做法中标明的状态称重；清水不贡献热量，成品重量随用水量和蒸发量变化。"
+  },
+  {
+    "id": "cabbage-tofu-rice",
+    "image": "/images/recipes/cabbage-tofu-rice.webp",
+    "name": "白菜豆腐烩饭",
+    "subtitle": "白菜和嫩豆腐配熟饭，煮成带汤汁的烩饭",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-cooked",
+        "grams": 320
+      },
+      {
+        "foodId": "napa-raw",
+        "grams": 240
+      },
+      {
+        "foodId": "tofu",
+        "grams": 200
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 6
+      },
+      {
+        "foodId": "salt",
+        "grams": 2
+      }
+    ],
+    "steps": [
+      "称好熟米饭。大白菜去根后按生重切段，豆腐沥水称重切块。",
+      "用称好的油炒软白菜，加入清水和豆腐，小火煮透。",
+      "倒入熟米饭和盐稍煮，让米粒吸收部分汤汁，连汤汁均分。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "edamame-pork-rice",
+    "image": "/images/recipes/edamame-pork-rice.webp",
+    "name": "毛豆肉丁炒饭",
+    "subtitle": "翠绿毛豆仁配里脊肉丁，和熟饭一起炒香",
+    "type": "家常主食",
+    "time": 20,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "rice-white-cooked",
+        "grams": 360
+      },
+      {
+        "foodId": "edamame-cooked",
+        "grams": 140
+      },
+      {
+        "foodId": "pork-tenderloin-raw",
+        "grams": 150
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 8
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 12
+      }
+    ],
+    "steps": [
+      "熟米饭称重；毛豆煮熟去荚，按熟豆仁称重；里脊去可见脂肪，按生重切小丁。",
+      "热锅放称好的油，炒熟肉丁，倒入熟毛豆仁炒匀。",
+      "加熟米饭和淡色酱油，将饭炒散炒热，拌匀分份。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
+  },
+  {
+    "id": "tomato-beef-noodles",
+    "image": "/images/recipes/tomato-beef-noodles.webp",
+    "name": "番茄牛肉末拌面",
+    "subtitle": "番茄煮成肉末浇头，拌入沥干的面条",
+    "type": "家常主食",
+    "time": 25,
+    "servings": 2,
+    "ingredients": [
+      {
+        "foodId": "tfda-R2000101",
+        "grams": 150
+      },
+      {
+        "foodId": "tomato",
+        "grams": 320
+      },
+      {
+        "foodId": "beef-ground-raw",
+        "grams": 160
+      },
+      {
+        "foodId": "soybean-oil",
+        "grams": 8
+      },
+      {
+        "foodId": "tfda-P0700401",
+        "grams": 12
+      }
+    ],
+    "steps": [
+      "干面条称重后煮熟沥干。番茄按生重切丁，牛肉馅按生重称量。",
+      "用称好的油把牛肉末炒散，加入番茄炒软，放淡色酱油和少量水焖煮。",
+      "肉末熟透后收成浓稠浇头，把面条与浇头分别等分，拌匀食用。"
+    ],
+    "note": "自编家常配方。营养按用料中对应的生重、干重或熟重计算；用油按全部吃下估算，未扣除锅中残油。"
   }
 ]

@@ -1200,6 +1200,56 @@ svg {
   font-size: 12px;
   color: #9ba38f;
 }
+.ingredient-edits {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 6px;
+}
+.ingredient-edits button {
+  min-height: 42px;
+}
+.ingredient-edits button:disabled {
+  opacity: 0.5;
+}
+.recipe-estimate,
+.recipe-picker {
+  margin: 16px 0;
+  padding: 14px;
+  background: #f4f7ef;
+  border-radius: 12px;
+}
+.recipe-estimate .row-between {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.recipe-amount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.recipe-amount input {
+  width: 86px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 16px;
+}
+.recipe-estimate output,
+.recipe-subtotal {
+  font-weight: 600;
+  color: var(--green);
+}
+.recipe-picker .food-row {
+  width: 100%;
+  text-align: left;
+}
+.recipe-picker .food-search-panel {
+  padding: 10px;
+}
 .gram-input {
   display: flex;
   align-items: center;

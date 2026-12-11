@@ -62,8 +62,7 @@ export function FoodDetail({ state, go, route, open, update }) {
     revisionAt = route.indexOf("revision");
   const record = recordAt >= 0 ? state.meals.find((m) => m.id === route[recordAt + 1]) : null;
   const stored = record?.items[Number(route[route.indexOf("item") + 1])]?.snapshot;
-  const f = recordAt >= 0 ? stored : foodById[route[1]],
-    recipeAt = route.indexOf("recipe"),
+  const recipeAt = route.indexOf("recipe"),
     chatAt = route.indexOf("chat");
   const recipe = recipeAt >= 0 ? recipeById[route[recipeAt + 1]] : null;
   const chatKey = chatAt >= 0 ? decodeURIComponent(route[chatAt + 1]) : null;
@@ -73,6 +72,8 @@ export function FoodDetail({ state, go, route, open, update }) {
         ingredients: recipe.ingredients,
       }
     : null;
+  const current = draft?.ingredients.find((i) => i.foodId === route[1]);
+  const f = recordAt >= 0 ? stored : current?.snapshot || foodById[route[1]];
   const [loading, setLoading] = useState(!f),
     [loadError, setLoadError] = useState("");
   useEffect(() => {
@@ -93,7 +94,6 @@ export function FoodDetail({ state, go, route, open, update }) {
       active = false;
     };
   }, [route[1]]);
-  const current = draft?.ingredients.find((i) => i.foodId === f?.id);
   const currentGrams = current
     ? round((current.grams * draft.servings) / recipe.servings, 2)
     : null;

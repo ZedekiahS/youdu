@@ -1,6 +1,7 @@
 import React from "react";
 import { dailyTargets } from "./targets.js";
 import { fmt } from "./ui";
+import { nutrientReading } from "./nutrition-core.js";
 
 // Recorded intake against the reference values the person set.
 export function TargetBars({ profile, value, onSet }) {
@@ -14,17 +15,15 @@ export function TargetBars({ profile, value, onSet }) {
   return (
     <div className="target-bars">
       {targets.map((t) => {
-        const got = value[t.key],
-          missing = got == null || value.missing?.includes(t.key),
-          ratio = missing ? 0 : got / t.value,
+        const { amount: got, text } = nutrientReading(value, t.key),
+          ratio = got == null ? 0 : got / t.value,
           over = ratio > 1;
         return (
           <div key={t.key} className={`target-bar ${over && t.kind === "limit" ? "over" : ""}`}>
             <div className="row-between">
               <span>{t.label}</span>
               <span>
-                {missing ? "未计完整" : fmt(got, t.key === "kcal" || t.key === "sodium" ? 0 : 1)} /{" "}
-                {fmt(t.value)} {t.unit}
+                {got == null ? "未计完整" : text} / {fmt(t.value)} {t.unit}
                 {t.kind === "limit" ? " 上限" : ""}
               </span>
             </div>
@@ -34,7 +33,8 @@ export function TargetBars({ profile, value, onSet }) {
               aria-label={t.label}
               aria-valuemin={0}
               aria-valuemax={t.value}
-              aria-valuenow={missing ? undefined : Math.round(got)}
+              aria-valuenow={got == null ? undefined : Math.min(got, t.value)}
+              aria-valuetext={got == null ? "未计完整" : text + " " + t.unit}
             >
               <span style={{ width: Math.min(100, ratio * 100) + "%" }} />
             </div>

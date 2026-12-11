@@ -55,6 +55,10 @@ User reiterated that default screens should show only information needed for the
 User extended this principle to every module: remove redundant page intros and technical explanations, disclose detailed recording/calculation/source/AI rules on demand. Keep operational state, missing-data meaning, demo limits, consent, local-only backup needs and training confirmation visible where decisions happen. Source and trace destinations remain detailed. Reuse native details/summary and existing components; do not hide essential controls or change data logic for copy cleanup.
 
 
+## Recipe customization requested 2026-12-06
+
+For home-style staples, show weight basis, cooking oil and yield. Let people add, remove or replace ingredients and see the resulting calories for the dish, one serving and the amount they expect to eat. Keep sodium visible for seasoning substitutions. Generate recipe illustrations from the original ingredients.
+
 ## Review closure authorized 2026-11-12
 
 User authorized four sequential deliveries, followed by one verified GitHub push and review handoff to the existing ChatGPT conversation “有度优化计划”: record/date/plan continuity, report/indicator management, full-catalog assistant lookup, then real preparation-batch family portions. Reuse existing source facts, snapshots, record-history, backup and UI controls. Keep explicit historical dates and started workout dates stable across midnight. Record mutations invalidate completeness. Report deletion is permanent and distinct from recoverable record deletion; retain a retryable deletion request before deleting its local blob. Shared-batch portions count all participating local profiles; individual backup/restore detaches batch identities and preserves portions already allocated elsewhere without exporting other members’ records. Do not present literal catalog search as model understanding. Keep testing isolated with sandbox=1 and clearly distinguish pure-state tests, browser interactions and physical-device acceptance.

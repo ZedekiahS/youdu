@@ -3,11 +3,12 @@ import { migrateState, unpackState } from "./storage-core.js";
 import { createProfileWriter } from "./profile-writer.js";
 import { calculate, revisionOf } from "./nutrition-core.js";
 import foods from "./foods.json";
+import recipeFoods from "./recipe-foods.json";
 import motionExercises from "./motion-exercises.json";
 export { foods };
 import { TODAY } from "./day-clock.js";
 export { TODAY, localDate } from "./day-clock.js";
-export const foodById = Object.fromEntries(foods.map((f) => [f.id, f]));
+export const foodById = Object.fromEntries([...foods, ...recipeFoods].map((f) => [f.id, f]));
 export const uid = () =>
   crypto.randomUUID?.() ||
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
@@ -52,6 +53,7 @@ export const recipes = [
   },
   {
     id: "tomato-tofu",
+    image: "/images/recipes/tomato-tofu.webp",
     name: "番茄炖豆腐",
     subtitle: "热乎乎的家常滋味",
     type: "家常菜",
@@ -72,6 +74,7 @@ export const recipes = [
   },
   {
     id: "banana-milk",
+    image: "/images/recipes/banana-milk.webp",
     name: "香蕉牛奶",
     subtitle: "两种食材，简单准备",
     type: "早餐",
@@ -86,6 +89,7 @@ export const recipes = [
   },
   {
     id: "broccoli-rice",
+    image: "/images/recipes/broccoli-rice.webp",
     name: "西兰花豆腐饭",
     subtitle: "把主食、蔬菜和豆腐放在一餐",
     type: "一人食",

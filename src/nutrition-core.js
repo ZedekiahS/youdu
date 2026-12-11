@@ -11,6 +11,8 @@ export const revisionOf = (f) => f?.revision || `sr2018-${f?.fdcId}-r1`;
 export function calculate(items = [], lookup = {}) {
   const out = Object.fromEntries(nutrientKeys.map((k) => [k, 0]));
   out.missing = [];
+  // Known part of a nutrient that some food lacks; shown as a lower bound, never as the total.
+  const known = {};
   for (const item of items) {
     const f = item.snapshot || lookup[item.foodId];
     if (!f || !Number.isFinite(item.grams) || item.grams < 0)
@@ -23,11 +25,47 @@ export function calculate(items = [], lookup = {}) {
         out[k] = null;
       } else {
         if (!Number.isFinite(v) || v < 0) throw Error("营养数值无效，请核对原始来源");
+        known[k] = (known[k] ?? 0) + (v * item.grams) / 100;
         if (out[k] != null) out[k] += (v * item.grams) / 100;
       }
     }
   }
   out.missing = [...new Set(out.missing)];
+  out.partial = Object.fromEntries(
+    out.missing.filter((k) => known[k] != null).map((k) => [k, known[k]]),
+  );
+  return out;
+}
+// Only lower bounds round down. Fully measured totals retain ordinary display rounding.
+export function nutrientReading(totals, key) {
+  const lowerBound = totals[key] == null && totals.partial?.[key] != null;
+  const amount = lowerBound ? totals.partial[key] : totals[key];
+  const digits = key === "kcal" || key === "sodium" ? 0 : 1;
+  const scale = 10 ** digits;
+  const shown = lowerBound ? Math.floor(amount * scale) / scale : amount;
+  const text =
+    shown == null
+      ? "缺失"
+      : (lowerBound ? "≥ " : "") + shown.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  const unit = key === "kcal" ? "千卡" : key === "sodium" ? "毫克" : "克";
+  return { amount, lowerBound, text, unit };
+}
+export function perServing(n, servings) {
+  const scale = (v) => (v == null ? null : v / servings);
+  return {
+    ...Object.fromEntries(nutrientKeys.map((k) => [k, scale(n[k])])),
+    missing: n.missing,
+    partial: Object.fromEntries(Object.entries(n.partial || {}).map(([k, v]) => [k, scale(v)])),
+  };
+}
+// Foods in these items that lack a value for each missing nutrient.
+export function missingSources(items = [], lookup = {}) {
+  const out = {};
+  for (const item of items) {
+    const f = item.snapshot || lookup[item.foodId];
+    for (const k of nutrientKeys)
+      if (f?.nutrients?.[k] == null) (out[k] ??= []).includes(f.name) || out[k].push(f.name);
+  }
   return out;
 }
 export function mealFingerprint(meals) {
