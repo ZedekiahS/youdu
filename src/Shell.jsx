@@ -1,33 +1,27 @@
 import { mealEntryRoute } from "./storage-core.js";
 import { subscribeToday, todaySnapshot, refreshToday } from "./day-clock.js";
-import { planStatus } from "./plan-state.js";
-import { backupDue } from "./backup-reminder.js";
-import { PendingNotice } from "./PendingFood";
-import { TodayReminder } from "./PlanControls";
+import { Today } from "./Today";
 import { pauseSession } from "./follow-clock.js";
 import { nav } from "./nav.js";
-import { TargetBars } from "./TargetBars";
 import React, { Suspense, lazy, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import {
-  Leaf,
+  Plant,
   House,
   ForkKnife,
   Barbell,
   Heartbeat,
-  ChartLine,
+  CaretRight,
   Sparkle,
   Gear,
-  Plus,
+  User,
   ArrowRight,
   CheckCircle,
-  Drop,
-  Scales,
-  List,
+  SquaresFour,
 } from "@phosphor-icons/react";
-import { TODAY, STORE_KEY, loadState, totals, profileWriter } from "./model";
+import { STORE_KEY, loadState, profileWriter } from "./model";
 import { packState } from "./storage-core.js";
 import { stampChanges } from "./sync-merge.js";
-import { Btn, Section, Empty, Note, Stat, Nutri, fmt } from "./ui";
+import { Btn, Empty, Note } from "./ui";
 // Today is part of the first download; every other page and the dialogs load
 // on first use and are fetched in the background once the first screen is up.
 const loaders = {
@@ -79,6 +73,7 @@ export function App() {
     [toast, setToast] = useState(""),
     [storageError, setStorageError] = useState(false);
   const timer = useRef();
+  const modalTrigger = useRef(null);
   const notify = (text) => {
     setToast(text);
     clearTimeout(timer.current);
@@ -185,8 +180,18 @@ export function App() {
   };
   const open = (type, props = {}) => {
     refreshToday();
+    if (!modal) {
+      modalTrigger.current = document.activeElement;
+      modalTrigger.current?.blur();
+    }
     setModal({ type, ...props });
   };
+  useEffect(() => {
+    if (!modal) {
+      modalTrigger.current?.focus({ preventScroll: true });
+      modalTrigger.current = null;
+    }
+  }, [modal]);
   useEffect(() => {
     const cb = () => {
       const next = parse();
@@ -243,7 +248,6 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    document.title = "有度 · 私人试用版";
     // Ask the browser not to evict local records (needs https or localhost).
     navigator.storage?.persist?.().catch(() => {});
     // Fetch the other pages while the phone is idle, so later taps (and offline use) do not wait.
@@ -263,6 +267,9 @@ export function App() {
       ? "workout"
       : page;
   const title = nav.find((n) => n[0] === active)?.[1] || "资料与来源";
+  useEffect(() => {
+    document.title = title + " · 有度";
+  }, [title]);
   useEffect(() => {
     if (
       token &&
@@ -321,17 +328,12 @@ export function App() {
       >
         跳至主要内容
       </a>
-      <aside className="sidebar">
+      <aside className="sidebar" inert={!!modal} aria-hidden={!!modal}>
         <button className="brand" onClick={() => go("today")} aria-label="有度首页">
-          <span className="brand-symbol">
-            <Leaf size={28} weight="fill" />
-          </span>
-          <span>
-            有度<small>每一天，刚刚好</small>
-          </span>
+          <Plant size={37} weight="fill" />
+          <span>有度</span>
         </button>
-        <div className="nav-caption">我的健康空间</div>
-        <nav>
+        <nav aria-label="主要功能">
           {nav.map(([id, name, Icon]) => (
             <a
               key={id}
@@ -342,58 +344,48 @@ export function App() {
             >
               <Icon size={22} weight={active === id ? "fill" : "regular"} />
               <span>{name}</span>
-              {id === "assistant" && <span className="mini-badge">演示</span>}
+              {id === "assistant" && <small className="mini-badge">演示</small>}
             </a>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <button className="profile-btn" onClick={() => go("settings")}>
-            <span className="avatar">{state.profile.name.slice(0, 1)}</span>
+          <button className="profile-btn" onClick={() => go("settings")} aria-label="管理个人档案">
+            <span className="avatar">
+              <User size={22} weight="duotone" />
+            </span>
             <span>
               {state.profile.name}
-              <small>{state.demo ? "演示档案" : "本机个人档案"}</small>
+              <small>{state.demo ? "示例档案 · 切换" : "本机个人档案"}</small>
             </span>
-            <Gear size={19} />
+            <CaretRight size={15} />
           </button>
         </div>
       </aside>
-      <div className="main-shell">
+      <div className="main-shell" inert={!!modal} aria-hidden={!!modal}>
         <header className="topbar">
-          <div className="breadcrumbs">
-            <span>我的空间</span>
-            <span>/</span>
-            <strong>{title}</strong>
-          </div>
-          <div className="mobile-brand">
-            <Leaf weight="fill" />
+          <button className="mobile-brand" onClick={() => go("today")} aria-label="有度首页">
+            <Plant weight="fill" size={27} />
             有度
-          </div>
+          </button>
           <div className="header-right">
+            {state.demo && (
+              <button className="demo-switch" onClick={() => go("settings")}>
+                示例档案 <CaretRight size={13} />
+              </button>
+            )}
             <button className="icon-btn" aria-label="打开 AI 助手" onClick={() => go("assistant")}>
               <Sparkle size={22} />
             </button>
-            <span className="local-status">
-              <span />
-              本地试用版
-            </span>
             <button className="icon-btn" aria-label="查看所有模块" onClick={() => open("modules")}>
-              <List size={22} />
+              <SquaresFour size={24} />
             </button>
           </div>
         </header>
         <main className="main" id="main-content" tabIndex={-1}>
-          {state.demo && (
-            <div className="prototype-strip">
-              <span>
-                {state.demo
-                  ? "正在体验示例档案，以下不是你的实际身体数据。"
-                  : "个人记录仅保存在当前浏览器。"}
-              </span>
-              <button onClick={() => go("settings")}>
-                {state.demo ? "换成我的资料" : "管理数据"}
-                <ArrowRight size={14} />
-              </button>
-            </div>
+          {state.demo && page !== "today" && (
+            <button className="demo-switch inner-demo" onClick={() => go("settings")}>
+              示例档案 · 换成我的资料 <CaretRight size={14} />
+            </button>
           )}
           {!modal && accessNote}
           {state.loadError && (
@@ -420,7 +412,7 @@ export function App() {
           </footer>
         </main>
       </div>
-      <nav className="bottom-nav">
+      <nav className="bottom-nav" aria-label="常用功能" inert={!!modal} aria-hidden={!!modal}>
         {[
           ["today", "今日", House],
           ["food", "饮食", ForkKnife],
@@ -440,10 +432,16 @@ export function App() {
         ))}
       </nav>
       {modal && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="modal-backdrop">
+              <div className="modal">{loading}</div>
+            </div>
+          }
+        >
           <Modal modal={modal} {...common} close={() => setModal(null)} />
         </Suspense>
-      )}{" "}
+      )}
       {!!toast && (
         <div role="status" className="toast">
           <CheckCircle size={19} weight="fill" />
@@ -451,201 +449,5 @@ export function App() {
         </div>
       )}
     </div>
-  );
-}
-function Today({ state, go, open, update }) {
-  const meals = state.meals.filter((m) => m.date === TODAY),
-    n = totals(meals.flatMap((m) => m.items));
-  const workouts = state.workouts.filter((w) => w.date === TODAY),
-    last = state.weights.at(-1);
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <p className="page-date">{TODAY}</p>
-          <h1>
-            把今天，过得有度<span className="title-dot">。</span>
-          </h1>
-        </div>
-        <Btn kind="secondary" onClick={() => open("quick")}>
-          <Plus size={19} />
-          快捷记录
-        </Btn>
-      </div>
-      <TodayReminder state={state} go={go} />
-      <PendingNotice state={state} />
-      {backupDue(state, TODAY) && (
-        <Note tone="warning">
-          {state.lastBackupAt ? "距离上次导出备份已超过两周。" : "这个档案还没有导出过备份。"}
-          记录只保存在此浏览器，可能被系统清除。
-          <button className="text-link" onClick={() => go("settings")}>
-            去导出备份
-          </button>
-        </Note>
-      )}
-      <p className="current-goal">
-        当前目标：{state.profile.goal} · {state.profile.name}
-      </p>
-      <div className="stat-grid">
-        <Stat
-          label="今日已记录摄入"
-          value={fmt(n.kcal)}
-          unit={state.profile.kcal ? `/ ${fmt(state.profile.kcal)} 千卡` : "千卡"}
-          sub={
-            state.profile.kcal && n.kcal != null
-              ? n.kcal <= state.profile.kcal
-                ? `还可摄入约 ${fmt(state.profile.kcal - n.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
-                : `已超出参考值 ${fmt(n.kcal - state.profile.kcal)} 千卡 · 按已记录的 ${meals.length} 条`
-              : `${meals.length} 条记录 · 记录可能不完整`
-          }
-          icon={ForkKnife}
-        />
-        <Stat
-          label="今日活动"
-          value={workouts.reduce((a, w) => a + w.duration, 0)}
-          unit="分钟"
-          sub={workouts.length ? `${workouts.length} 次活动已记录` : "给自己留一点活动时间"}
-          icon={Barbell}
-          color="sage"
-        />
-        <Stat
-          label="最近一次体重"
-          value={last ? fmt(last.value, 1) : "—"}
-          unit="千克"
-          sub={last ? `${last.date} · ${last.source}` : "开始记录，慢慢看见变化"}
-          icon={Scales}
-        />
-      </div>
-      <div className="dashboard-grid today-agenda">
-        <Section
-          title="今天的安排"
-          action={
-            <button className="text-link" onClick={() => go("plan")}>
-              全部
-              <ArrowRight size={15} />
-            </button>
-          }
-        >
-          <div className="timeline">
-            {state.plans
-              .filter((p) => p.date === TODAY)
-              .slice(0, 3)
-              .map((p) => (
-                <div className="timeline-item" key={p.id}>
-                  <span className="timeline-time">{p.time}</span>
-                  <div>
-                    <strong>{p.title}</strong>
-                    <p>{planStatus(p)}</p>
-                  </div>
-                  <button
-                    className="circle-btn"
-                    aria-label={`打开${p.title}`}
-                    onClick={() =>
-                      go(
-                        p.ref
-                          ? "recipe/" + p.ref
-                          : p.type === "workout"
-                            ? "workout-plan/" + p.id
-                            : "plan",
-                      )
-                    }
-                  >
-                    <ArrowRight size={17} />
-                  </button>
-                </div>
-              ))}
-          </div>
-          <button className="add-inline" onClick={() => open("plan")}>
-            <Plus />
-            添加今天的安排
-          </button>
-        </Section>
-        <section className="feature-meal">
-          <div className="feature-copy">
-            <h2>
-              一份家常，
-              <br />
-              一份刚刚好。
-            </h2>
-            <Btn onClick={() => go("recipe/tomato-eggs")}>
-              看看这道菜
-              <ArrowRight size={17} />
-            </Btn>
-          </div>
-          <img src="/images/tomato-eggs.png" alt="番茄炒蛋，AI 生成示意图" />
-          <span className="image-caption">番茄炒蛋 · 示例配方</span>
-        </section>
-      </div>
-      <div className="dashboard-lower">
-        <Section
-          title="今天的饮食"
-          sub="仅含已记录的食物"
-          action={
-            <button className="text-link" onClick={() => go("food/diary")}>
-              饮食日记
-              <ArrowRight size={15} />
-            </button>
-          }
-        >
-          <Nutri value={n} />
-          <TargetBars profile={state.profile} value={n} onSet={() => open("goal")} />
-          <div className="meal-mini">
-            {meals.length ? (
-              meals.slice(-2).map((m) => (
-                <button key={m.id} onClick={() => open("editMeal", { entry: m })}>
-                  <span className="pill">{m.meal}</span>
-                  <span>{m.title}</span>
-                  <strong>
-                    {fmt(totals(m.items).kcal)} <small>千卡</small>
-                  </strong>
-                </button>
-              ))
-            ) : (
-              <p className="muted">还没有饮食记录。</p>
-            )}
-          </div>
-          <button className="add-inline" onClick={() => go("food/foods")}>
-            <Plus />
-            记录一餐
-          </button>
-        </Section>
-        <Section title="照顾自己的小事">
-          <div className="water-row">
-            <span className="icon-tile blue">
-              <Drop size={26} />
-            </span>
-            <div>
-              <strong>今天喝水了吗</strong>
-              <p>{state.water[TODAY] || 0} 毫升已记录</p>
-            </div>
-            <button className="circle-btn" aria-label="记录饮水" onClick={() => open("water")}>
-              <Plus size={19} />
-            </button>
-          </div>
-          <div className="divider" />
-          <p className="small-title">今天的状态</p>
-          <div className="mood-options">
-            {["精力充沛", "还不错", "有点累"].map((x) => (
-              <button
-                className={state.moods[TODAY] === x ? "selected" : ""}
-                key={x}
-                onClick={() =>
-                  update((s) => {
-                    s.moods[TODAY] = x;
-                  })
-                }
-              >
-                {x}
-              </button>
-            ))}
-          </div>
-          <button className="insight-link" onClick={() => go("progress/week")}>
-            <ChartLine size={20} />
-            <span>看看这一周的周报</span>
-            <ArrowRight size={17} />
-          </button>
-        </Section>
-      </div>
-    </>
   );
 }

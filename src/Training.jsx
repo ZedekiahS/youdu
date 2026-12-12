@@ -12,8 +12,11 @@ import {
   ArrowLeft,
   Clock,
   Play,
+  Pause,
+  CalendarPlus,
+  BookOpenText,
+  CaretRight,
   Check,
-  Barbell,
   ArrowsClockwise,
   MagnifyingGlass,
 } from "@phosphor-icons/react";
@@ -31,16 +34,42 @@ import {
   adjustmentLabel,
 } from "./workflows";
 
+function TrainingMoves({ moves, planId, go }) {
+  return moves.map((move, index) => {
+    const exercise = exerciseById[move.exerciseId];
+    return (
+      <button
+        className="exercise-row"
+        key={exercise.id}
+        onClick={() => go("exercise/" + exercise.id + "/plan/" + planId)}
+      >
+        <span className="exercise-number">{index + 1}</span>
+        <span className="exercise-name">
+          <strong>{exercise.name}</strong>
+          <small>{exercise.equipment}</small>
+        </span>
+        <span className="exercise-dose">
+          {move.sets} 组 × {move.reps} 次
+        </span>
+        <CaretRight size={17} />
+      </button>
+    );
+  });
+}
+
 export function WorkoutPage({ state, go, open, update, notify }) {
   const [tab, setTab] = useState("今日训练"),
     [q, setQ] = useState("");
   const found = exercises.filter((e) => (e.name + e.group + e.equipment).includes(q.trim()));
-  const plans = state.plans.filter((p) => p.date === TODAY && p.type === "workout");
+  const plans = state.plans
+    .filter((p) => p.date === TODAY && p.type === "workout")
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const current = state.activeWorkout;
   return (
-    <>
+    <div className="training-view">
       <div className="page-heading">
         <div>
-          <h1>动起来，按自己的节奏</h1>
+          <h1>运动与训练</h1>
         </div>
         <Btn kind="secondary" onClick={() => open("activity")}>
           <Plus size={18} />
@@ -61,40 +90,65 @@ export function WorkoutPage({ state, go, open, update, notify }) {
       </div>
       {tab === "今日训练" ? (
         <>
-          {state.activeWorkout && (
-            <Section title="你有一次进行中的训练" sub="进度已保留">
+          {current && (
+            <section className="panel training-resume">
+              <div>
+                <h2>{current.title || "进行中的训练"}</h2>
+                <p>
+                  {current.pausedAt ? "已暂停" : "进行中"} · 已完成 {current.checked.length} /{" "}
+                  {sessionPrescription(current).reduce((n, move) => n + move.sets, 0)} 组
+                </p>
+              </div>
               <Btn onClick={() => go("session")}>
+                <Play size={17} weight="fill" />
                 继续本次训练
-                <ArrowRight size={18} />
               </Btn>
-            </Section>
+            </section>
           )}
-          {plans.map((p) => (
-            <Section key={p.id} title={p.title} sub={`${p.time} · ${planStatus(p)}`}>
-              <p className="readable">
-                {isStructuredPlan(p)
-                  ? trainingSummary(planTraining(p))
-                  : "自由活动 · 手动记录实际时长"}
-              </p>
-              <Btn onClick={() => go("workout-plan/" + p.id)}>
-                查看这次安排
-                <ArrowRight size={18} />
-              </Btn>
-            </Section>
-          ))}
+          {plans.map((plan) => {
+            const training = isStructuredPlan(plan) ? planTraining(plan) : null;
+            return (
+              <section className="panel training-schedule" key={plan.id}>
+                <div className="training-overview">
+                  <p className="training-time">
+                    <Clock size={18} />
+                    {plan.time}
+                    <span>{current?.planId === plan.id ? "已开始" : planStatus(plan)}</span>
+                  </p>
+                  <h2>{plan.title}</h2>
+                  <p>{training ? trainingSummary(training) : "自由活动 · 手动记录实际时长"}</p>
+                  <Btn onClick={() => go("workout-plan/" + plan.id)}>
+                    查看这次安排
+                    <ArrowRight size={17} />
+                  </Btn>
+                </div>
+                {training && (
+                  <div className="training-moves">
+                    <TrainingMoves moves={training.moves} planId={plan.id} go={go} />
+                  </div>
+                )}
+              </section>
+            );
+          })}
           {!plans.length && (
-            <Empty
-              title="今天还没有运动安排"
-              action={<Btn onClick={() => open("plan")}>添加安排</Btn>}
-            />
+            <section className="panel training-blank">
+              <CalendarPlus size={44} weight="duotone" />
+              <h2>今天还没有运动安排</h2>
+              <Btn onClick={() => open("plan")}>
+                <Plus size={17} />
+                添加安排
+              </Btn>
+            </section>
           )}
-          <WorkoutBuilder update={update} go={go} notify={notify} />
-          <Disclosure title="查看示例训练模板">
-            <p>3 个动作 · 2 组 × 5 次，仅供体验流程。</p>
-            <Btn kind="secondary" onClick={() => go("workout-plan/template")}>
-              查看示例模板
-            </Btn>
-          </Disclosure>
+          <div className="training-options">
+            <WorkoutBuilder update={update} go={go} notify={notify} />
+            <Disclosure title="查看示例训练模板" sub="居家基础练习 · 3 个动作">
+              <p>每个动作 2 组 × 5 次，仅供体验流程。</p>
+              <Btn kind="secondary" onClick={() => go("workout-plan/template")}>
+                查看示例模板
+              </Btn>
+            </Disclosure>
+          </div>
         </>
       ) : tab === "动作库" ? (
         <>
@@ -110,32 +164,35 @@ export function WorkoutPage({ state, go, open, update, notify }) {
           <div className="exercise-grid">
             {found.map((e) => (
               <button className="exercise-card" key={e.id} onClick={() => go("exercise/" + e.id)}>
-                {media[e.id] ? (
-                  <img
-                    className="exercise-poster"
-                    src={
-                      "/motion/" +
-                      media[e.id].mediaVersion +
-                      "/" +
-                      media[e.id].clipId +
-                      "-poster.png"
-                    }
-                    alt={e.name + "封面"}
-                    loading="lazy"
-                  />
-                ) : (
-                  <span className="icon-tile sage">
-                    <Barbell size={30} />
-                  </span>
-                )}
-                <h2>{e.name}</h2>
-                <p>
-                  {e.equipment} · {e.group}
-                </p>
-                <span className="text-link">
-                  查看动作
-                  <ArrowRight size={17} />
+                <span className="exercise-cover">
+                  {media[e.id] ? (
+                    <img
+                      className="exercise-poster"
+                      src={
+                        "/motion/" +
+                        media[e.id].mediaVersion +
+                        "/" +
+                        media[e.id].clipId +
+                        "-poster.png"
+                      }
+                      alt=""
+                      loading="lazy"
+                    />
+                  ) : (
+                    <BookOpenText size={42} weight="duotone" />
+                  )}
                 </span>
+                <div className="exercise-card-copy">
+                  <h2>{e.name}</h2>
+                  <p>
+                    {e.group} · {e.equipment}
+                  </p>
+                  <small>
+                    {media[e.id] ? <Play size={13} weight="fill" /> : <BookOpenText size={15} />}
+                    {media[e.id] ? "动作示范" : "文字步骤"}
+                  </small>
+                </div>
+                <CaretRight size={17} />
               </button>
             ))}
           </div>
@@ -192,7 +249,7 @@ export function WorkoutPage({ state, go, open, update, notify }) {
           <DeletedRecords kind="workouts" state={state} update={update} notify={notify} />
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -237,26 +294,12 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
         </div>
       </div>
       <Section
+        className="training-moves"
         title={structured ? trainingSummary(training) : "自由活动"}
         sub={structured ? "按自己的节奏完成，预留时长不是计时目标" : "完成后填写实际活动时长"}
       >
         {structured ? (
-          training.moves.map((m, i) => (
-            <button
-              key={m.exerciseId}
-              className="exercise-row"
-              onClick={() => go("exercise/" + m.exerciseId + "/plan/" + (plan?.id || "template"))}
-            >
-              <span className="exercise-number">0{i + 1}</span>
-              <div>
-                <strong>{exerciseById[m.exerciseId].name}</strong>
-                <p>
-                  {m.sets} 组 × {m.reps} 次 · {exerciseById[m.exerciseId].equipment}
-                </p>
-              </div>
-              <ArrowRight size={18} />
-            </button>
-          ))
+          <TrainingMoves moves={training.moves} planId={plan?.id || "template"} go={go} />
         ) : (
           <p>这项安排没有绑定动作模板，不会擅自替换成居家训练。</p>
         )}
@@ -304,7 +347,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
           </Help>
         </>
       )}
-      {plan && (
+      {plan && state.changes.some((change) => change.planId === plan.id) && (
         <Section title="这项安排的调整记录">
           {state.changes
             .filter((c) => c.planId === plan.id)
@@ -362,7 +405,7 @@ export function SessionPage({ state, go, update, notify }) {
     go("workout");
   };
   return (
-    <>
+    <div className="training-session">
       <button
         className="back-link"
         onClick={() => {
@@ -381,13 +424,20 @@ export function SessionPage({ state, go, update, notify }) {
             {prescription.length} 个动作 · 已完成 {session.checked.length} / {total} 组
           </p>
         </div>
-        <div className="session-clock">
-          <Clock />
+        <div className="session-clock" role="timer" aria-label="训练计时">
+          {session.pausedAt ? <Pause size={20} weight="fill" /> : <Clock size={23} />}
           {String(Math.floor(seconds / 60)).padStart(2, "0")}:
           {String(seconds % 60).padStart(2, "0")}
         </div>
       </div>
-      <div className="progress-track">
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label="已完成组数"
+        aria-valuemin={0}
+        aria-valuenow={session.checked.length}
+        aria-valuemax={total}
+      >
         <div style={{ width: (session.checked.length / total) * 100 + "%" }} />
       </div>
       <div className="workflow-actions">
@@ -433,7 +483,7 @@ export function SessionPage({ state, go, update, notify }) {
             </button>
           }
         >
-          <MotionPlayer key={preview} exercise={exerciseById[preview]} />
+          <MotionPlayer key={preview} exercise={exerciseById[preview]} showSteps />
         </Section>
       )}
       {!session.follow &&
@@ -459,6 +509,7 @@ export function SessionPage({ state, go, update, notify }) {
                 <strong>{m.reps} 次</strong>
                 <button
                   className={`set-check ${session.checked.includes(m.exerciseId + "-" + i) ? "done" : ""}`}
+                  aria-pressed={session.checked.includes(m.exerciseId + "-" + i)}
                   onClick={() => {
                     const time = Date.now();
                     if (
@@ -521,6 +572,6 @@ export function SessionPage({ state, go, update, notify }) {
           </Btn>
         </div>
       )}
-    </>
+    </div>
   );
 }

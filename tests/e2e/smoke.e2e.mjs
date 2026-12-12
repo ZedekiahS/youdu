@@ -43,6 +43,36 @@ async function addWeight(page, value) {
   await page.getByRole("status").filter({ hasText: "体重已保存" }).waitFor();
 }
 
+test("today fits narrow screens and carries its selected day into planning", async () => {
+  const context = await browser.newContext();
+  try {
+    const { page, errors } = await open(context);
+    for (const width of [1280, 798, 390, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        `Today overflows at ${width}px`,
+      );
+    }
+    const otherDay = page.locator('.agenda-week [aria-pressed="false"]').first();
+    const date = (await otherDay.getAttribute("aria-label")).slice(0, 10);
+    await otherDay.click();
+    const add = page.locator(".agenda-add");
+    await add.click();
+    const dialog = page.getByRole("dialog");
+    assert.equal(await dialog.locator('input[name="date"]').inputValue(), date);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.ok(await add.evaluate((button) => button === document.activeElement));
+    await page.getByRole("button", { name: "全部计划" }).click();
+    const selected = page.locator('.week-strip [aria-pressed="true"]');
+    assert.ok((await selected.getAttribute("aria-label")).startsWith(date));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("all twelve staples show sourced per-serving energy and a decodable recipe photo", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {

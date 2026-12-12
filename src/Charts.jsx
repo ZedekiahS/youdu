@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Empty, fmt } from "./ui";
 
 // Small hand-drawn SVG charts. They replace a 380 KB chart library for two
 // simple charts: one line of measurements and one row of daily bars.
 const H = 245,
-  PAD = { top: 18, right: 16, bottom: 28, left: 46 },
-  TICK = { fontSize: 12, fill: "#586452" };
+  PAD = { top: 24, right: 23, bottom: 32, left: 46 },
+  TICK = { fontSize: 12, fill: "var(--muted)" };
 
 // A callback ref, so measuring starts whenever the container appears (for
 // example after the first record replaces the empty state).
@@ -14,7 +14,7 @@ function useWidth() {
     [width, setWidth] = useState(0);
   useEffect(() => {
     if (!el) return;
-    const measure = () => setWidth(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    const measure = () => setWidth(Math.floor(el.getBoundingClientRect().width));
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
@@ -36,13 +36,20 @@ export function niceTicks(min, max, count = 4) {
   return out;
 }
 function labelEvery(n, width) {
-  const fit = Math.max(2, Math.floor((width - PAD.left - PAD.right) / 46));
-  return Math.max(1, Math.ceil(n / fit));
+  const intervals = Math.max(1, Math.floor((width - PAD.left - PAD.right) / 48));
+  return Math.max(1, Math.ceil((n - 1) / intervals));
 }
 function Grid({ ticks, y, width, digits }) {
   return ticks.map((t) => (
     <g key={t}>
-      <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="#e9ece6" />
+      <line
+        x1={PAD.left}
+        x2={width - PAD.right}
+        y1={y(t)}
+        y2={y(t)}
+        stroke="var(--line)"
+        strokeDasharray="4 4"
+      />
       <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" {...TICK}>
         {fmt(t, digits)}
       </text>
@@ -52,6 +59,7 @@ function Grid({ ticks, y, width, digits }) {
 
 export function WeightChart({ weights, unit = "千克", label = "体重" }) {
   const [ref, width] = useWidth(),
+    fillId = useId(),
     [active, setActive] = useState(null);
   if (!weights.length)
     return <Empty title={"还没有" + label + "记录"} text="从一次测量开始，保留真实的变化。" />;
@@ -61,13 +69,14 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
     ticks = niceTicks(lo, hi),
     min = Math.min(lo, ticks[0]),
     max = Math.max(hi, ticks.at(-1)),
-    innerW = width - PAD.left - PAD.right,
+    innerW = Math.max(1, width - PAD.left - PAD.right),
     x = (i) => PAD.left + (weights.length === 1 ? innerW / 2 : (innerW * i) / (weights.length - 1)),
     y = (v) => PAD.top + ((max - v) / (max - min || 1)) * (H - PAD.top - PAD.bottom),
+    points = weights.map((w, i) => `${x(i)},${y(w.value)}`).join(" "),
     every = labelEvery(weights.length, width),
     shown = active == null ? null : weights[active];
   return (
-    <div className="chart-wrap" ref={ref}>
+    <div className="chart-wrap trend-chart" ref={ref}>
       {width > 0 && (
         <svg
           width={width}
@@ -75,16 +84,27 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
           role="img"
           aria-label={`${label}趋势，${weights.length} 次记录，最近 ${fmt(values.at(-1), 1)} ${unit}`}
         >
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="#48b787" stopOpacity=".22" />
+              <stop offset="1" stopColor="#48b787" stopOpacity=".01" />
+            </linearGradient>
+          </defs>
           <Grid ticks={ticks} y={y} width={width} digits={1} />
+          <polygon
+            points={`${x(0)},${y(min)} ${points} ${x(weights.length - 1)},${y(min)}`}
+            fill={`url(#${fillId})`}
+          />
           <polyline
             fill="none"
-            stroke="#4b6954"
-            strokeWidth="2.5"
-            points={weights.map((w, i) => `${x(i)},${y(w.value)}`).join(" ")}
+            stroke="var(--green)"
+            strokeLinejoin="round"
+            strokeWidth="2.75"
+            points={points}
           />
           {weights.map((w, i) => (
             <g key={w.id || w.date + i}>
-              {(i % every === 0 || i === weights.length - 1) && (
+              {((i % every === 0 && i + every < weights.length) || i === weights.length - 1) && (
                 <text x={x(i)} y={H - 8} textAnchor="middle" {...TICK}>
                   {w.date.slice(5)}
                 </text>
@@ -93,9 +113,9 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
                 cx={x(i)}
                 cy={y(w.value)}
                 r={active === i ? 6 : 4}
-                fill="#4b6954"
-                stroke="#fff"
-                strokeWidth="2"
+                fill={active === i || i === weights.length - 1 ? "var(--green)" : "#fff"}
+                stroke="var(--green)"
+                strokeWidth="2.5"
               />
               <rect
                 x={x(i) - 14}
@@ -136,7 +156,7 @@ export function IntakeChart({ days, target }) {
     every = labelEvery(days.length, width),
     shown = active == null ? null : days[active];
   return (
-    <div ref={ref}>
+    <div className="trend-chart" ref={ref}>
       {width > 0 && (
         <svg
           width={width}
@@ -152,10 +172,10 @@ export function IntakeChart({ days, target }) {
                 {d.kcal != null && d.kcal > 0 && (
                   <path
                     d={roundedTop(cx - bar / 2, y(d.kcal), bar, y(0) - y(d.kcal), 6)}
-                    fill={active === i ? "#4b6954" : "#759078"}
+                    fill={active === i ? "var(--green)" : "#5ab18a"}
                   />
                 )}
-                {(i % every === 0 || i === days.length - 1) && (
+                {((i % every === 0 && i + every < days.length) || i === days.length - 1) && (
                   <text x={cx} y={H - 8} textAnchor="middle" {...TICK}>
                     {d.label}
                   </text>

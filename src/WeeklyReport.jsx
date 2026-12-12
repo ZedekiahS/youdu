@@ -24,10 +24,14 @@ export function WeeklyReport({ state, go }) {
         >
           <ArrowLeft size={18} />
         </button>
-        <strong>
-          {w.start.slice(5)} 至 {w.end.slice(5)}
-          {current ? "（本周，截至今天）" : ""}
-        </strong>
+        <div aria-live="polite">
+          <strong>
+            {w.start.slice(5)} 至 {w.end.slice(5)}
+          </strong>
+          <small>
+            {w.start.slice(0, 4)} 年{current ? " · 本周截至今天" : ""}
+          </small>
+        </div>
         <button
           className="icon-btn"
           aria-label="下一周"
@@ -37,7 +41,7 @@ export function WeeklyReport({ state, go }) {
           <ArrowRight size={18} />
         </button>
       </div>
-      <div className="stat-grid">
+      <div className="stat-grid week-stats">
         <Stat
           label="平均已记录热量"
           value={
@@ -85,10 +89,36 @@ export function WeeklyReport({ state, go }) {
         />
       </div>
       <Section
+        className="week-summary"
         title="这一周的记录小结"
+        action={
+          <button className="text-link" onClick={() => go("food/diary/" + w.start)}>
+            查看这周的饮食日记
+            <ArrowRight size={16} />
+          </button>
+        }
         helpTitle="周报如何生成"
         help="每项营养只按该项有数据的天数计算日均。当天部分食材缺值时，计入其余食材的已知营养量，以 ≥ 标出下限。周报只汇总已保存的记录，不会自动调整目标或计划。"
       >
+        {w.recordedDays > 0 && (
+          <div className="week-averages">
+            {["protein", "fiber", "sodium"].map((key) => {
+              const { value, days, lowerBound } = w[key];
+              return (
+                <p key={key}>
+                  <span>{nutrientLabels[key]}日均</span>{" "}
+                  <strong>
+                    {formatNutrientAmount(key, value, lowerBound)}
+                    {value != null && (key === "sodium" ? " 毫克" : " 克")}
+                  </strong>
+                  <small>
+                    （{days}/{w.recordedDays} 天有数据）
+                  </small>
+                </p>
+              );
+            })}
+          </div>
+        )}
         {notes.length ? (
           <ul className="report-notes">
             {notes.map((n) => (
@@ -98,22 +128,7 @@ export function WeeklyReport({ state, go }) {
         ) : w.recordedDays === 0 ? (
           <p className="muted">这一周还没有可汇总的记录。</p>
         ) : null}
-        {w.recordedDays > 0 &&
-          ["protein", "fiber", "sodium"].map((key) => {
-            const { value, days, lowerBound } = w[key];
-            return (
-              <p className="muted" key={key}>
-                {nutrientLabels[key]}日均 {formatNutrientAmount(key, value, lowerBound)}
-                {value != null && (key === "sodium" ? " 毫克" : " 克")}（{days}/{w.recordedDays}{" "}
-                天有数据）
-              </p>
-            );
-          })}
         {w.moods.length > 0 && <p className="muted">状态记录：{w.moods.join("、")}</p>}
-        <button className="text-link" onClick={() => go("food/diary/" + w.start)}>
-          查看这周的饮食日记
-          <ArrowRight size={16} />
-        </button>
       </Section>
       {!state.profile.kcal && <Note>在“目标与计划”设定每日热量参考值后，周报会对照参考值。</Note>}
     </>

@@ -6,7 +6,7 @@ import foods from "./foods.json";
 import recipeFoods from "./recipe-foods.json";
 import motionExercises from "./motion-exercises.json";
 export { foods };
-import { TODAY } from "./day-clock.js";
+import { TODAY, localDate } from "./day-clock.js";
 export { TODAY, localDate } from "./day-clock.js";
 export const foodById = Object.fromEntries([...foods, ...recipeFoods].map((f) => [f.id, f]));
 export const uid = () =>
@@ -17,10 +17,14 @@ export const uid = () =>
     ),
   );
 export const round = (v, n = 1) => (v == null ? null : Number(v.toFixed(n)));
-export function dateOffset(n) {
-  const d = new Date(TODAY + "T12:00:00");
+export function dateOffset(n, from = TODAY) {
+  const d = new Date(from + "T12:00:00");
   d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return localDate(d);
+}
+export function weekDates(date) {
+  const weekday = (new Date(date + "T12:00:00").getDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, i) => dateOffset(i - weekday, date));
 }
 export const totals = (items = []) => calculate(items, foodById);
 export function snapshotItems(items) {

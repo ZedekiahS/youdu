@@ -6,6 +6,7 @@ import { recordFamilyPortion } from "./family-batches.js";
 import { remainingServings } from "./workflows.js";
 import { DateInput } from "./DateInput";
 import React, { useState, useRef, useEffect } from "react";
+import { Users, DownloadSimple, UploadSimple, UserCircle } from "@phosphor-icons/react";
 import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY } from "./model";
 import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
 import { Btn, Section, Disclosure, Help, Note, Empty } from "./ui";
@@ -117,14 +118,14 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     <>
       <div className="page-heading">
         <div>
-          <h1>你的资料，由你掌握</h1>
+          <h1>我的与隐私</h1>
           <p>
             {state.profile.name} · {state.demo ? "示例档案" : "本机个人档案"}
           </p>
         </div>
         <Btn onClick={() => go("body")}>身体资料与记录</Btn>
       </div>
-      <Section title="全部功能">
+      <Section title="全部功能" className="settings-modules">
         <div className="module-grid">
           {nav.map(([id, name, Icon]) => (
             <a key={id} href={"#/" + id}>
@@ -134,139 +135,151 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
           ))}
         </div>
       </Section>
-      <Section title="切换档案" sub="共用此浏览器的人可以切换档案">
-        <div className="chips">
-          <span className="pill">当前：{state.profile.name}</span>
-          {Object.entries(state.otherProfiles || {}).map(([id, p]) => (
-            <button
-              key={id}
-              onClick={() => {
-                if (setState(switchProfile(state, id))) go("today");
-              }}
-            >
-              {p.profile.name}
-            </button>
-          ))}
-        </div>
-      </Section>
-      <Disclosure
-        title="创建另一个个人档案"
-        defaultOpen={state.demo}
-        sub="不会复制示例体重、目标或饮食记录；现有档案会保留"
-      >
-        <form className="form" onSubmit={create}>
-          <div className="form-grid">
-            <label>
-              称呼
-              <input name="name" required maxLength="30" />
-            </label>
-            <label>
-              身高（厘米）
-              <input name="height" type="number" min="80" max="250" step="0.1" required />
-            </label>
-            <label>
-              当前主目标
-              <select name="goal">
-                <option>减脂</option>
-                <option>维持</option>
-                <option>增肌塑形</option>
-                <option>提高体能</option>
-              </select>
-            </label>
-            <label>
-              记录方式（之后可切换）
-              <select name="mode">
+      <div className="settings-layout">
+        <div>
+          <Section title="本机档案" sub="共用此浏览器的人可以切换档案">
+            <div className="chips">
+              <span className="current-profile">
+                <UserCircle size={22} weight="duotone" />
+                当前 · {state.profile.name}
+              </span>
+              {Object.entries(state.otherProfiles || {}).map(([id, p]) => (
+                <button
+                  key={id}
+                  onClick={() => {
+                    if (setState(switchProfile(state, id))) go("today");
+                  }}
+                >
+                  {p.profile.name}
+                </button>
+              ))}
+            </div>
+          </Section>
+          <Disclosure
+            title="创建另一个个人档案"
+            defaultOpen={state.demo}
+            sub="新档案从空白开始，现有档案会保留"
+          >
+            <form className="form" onSubmit={create}>
+              <div className="form-grid">
+                <label>
+                  称呼
+                  <input name="name" required maxLength="30" />
+                </label>
+                <label>
+                  身高（厘米）
+                  <input name="height" type="number" min="80" max="250" step="0.1" required />
+                </label>
+                <label>
+                  当前主目标
+                  <select name="goal">
+                    <option>减脂</option>
+                    <option>维持</option>
+                    <option>增肌塑形</option>
+                    <option>提高体能</option>
+                  </select>
+                </label>
+                <label>
+                  记录方式（之后可切换）
+                  <select name="mode">
+                    <option>简单记录</option>
+                    <option>详细记录</option>
+                  </select>
+                </label>
+              </div>
+              <Btn type="submit">创建并开始个人试用</Btn>
+            </form>
+          </Disclosure>
+          <Section title="记录与隐私">
+            <label className="form">
+              记录方式
+              <select
+                value={state.recordingMode || "简单记录"}
+                onChange={(e) =>
+                  update((s) => {
+                    s.recordingMode = e.target.value;
+                  })
+                }
+              >
                 <option>简单记录</option>
                 <option>详细记录</option>
               </select>
             </label>
-          </div>
-          <Btn type="submit">创建并开始个人试用</Btn>
-        </form>
-      </Disclosure>
-      <Section title="记录与隐私">
-        <label className="form">
-          记录方式
-          <select
-            value={state.recordingMode || "简单记录"}
-            onChange={(e) =>
-              update((s) => {
-                s.recordingMode = e.target.value;
-              })
-            }
-          >
-            <option>简单记录</option>
-            <option>详细记录</option>
-          </select>
-        </label>
-        <p>资料仅保存在此浏览器，请定期备份。</p>
-        <Help title="数据使用与共享说明">
-          <p>
-            不会向云端 AI
-            发送资料。跨设备只能通过备份文件或下方的局域网同步（经由你自己电脑上的预览服务器，不经过互联网服务）。
-          </p>
-          <p>
-            家庭页仅代记明确选择的本次制作与份量，不展示报告和对话。同一浏览器中的档案不是安全账户隔离，共用设备的人仍可切换查看。
-          </p>
-        </Help>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={state.settings.ai}
-            onChange={(e) =>
-              update((s) => {
-                s.settings.ai = e.target.checked;
-              })
-            }
-          />
-          启用资料助手（演示）
-        </label>
-        <button className="text-link" onClick={() => go("sources")}>
-          查看资料来源
-        </button>
-      </Section>
-      <Section
-        title="可恢复备份"
-        sub="备份含当前档案与报告原件，单个备份文件最多 120 MiB。导入时会新增档案。"
-      >
-        <p>
-          {state.lastBackupAt
-            ? `上次导出：${state.lastBackupAt.slice(0, 10)}`
-            : "这个档案还没有导出过备份。"}
-          浏览器可能在长期未访问后清除本地资料，建议每两周导出一次。
-        </p>
-        <div className="workflow-actions">
-          <Btn disabled={busy} onClick={backup}>
-            导出备份（含报告原件）
-          </Btn>
-          <label className="btn secondary file-picker">
-            导入备份并核验
-            <input
-              aria-label="导入有度备份"
-              type="file"
-              accept="application/json,.json"
-              disabled={busy}
-              onChange={restore}
-            />
-          </label>
+            <p>资料仅保存在此浏览器，请定期备份。</p>
+            <Help title="数据使用与共享说明">
+              <p>
+                不会向云端 AI
+                发送资料。跨设备只能通过备份文件或下方的局域网同步（经由你自己电脑上的预览服务器，不经过互联网服务）。
+              </p>
+              <p>
+                家庭页仅代记明确选择的本次制作与份量，不展示报告和对话。同一浏览器中的档案不是安全账户隔离，共用设备的人仍可切换查看。
+              </p>
+            </Help>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={state.settings.ai}
+                onChange={(e) =>
+                  update((s) => {
+                    s.settings.ai = e.target.checked;
+                  })
+                }
+              />
+              启用资料助手（演示）
+            </label>
+            <button className="text-link" onClick={() => go("sources")}>
+              查看资料来源
+            </button>
+          </Section>
         </div>
-        {pending > 0 && (
-          <div>
-            <p>有未完成的文件清理；已保存的报告会保留。</p>
-            <Btn kind="secondary" disabled={busy} onClick={cleanup}>
-              重试清理
-            </Btn>
-          </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </Section>
-      <LanSync
-        state={state}
-        setState={setState}
-        getState={getState}
-        notify={notify}
-        update={update}
-      />
+        <div>
+          <Section
+            className="backup-panel"
+            title="可恢复备份"
+            sub="仅导出当前档案，包含报告原件。导入时会新增档案，单个文件最多 120 MiB。"
+          >
+            <p>
+              {state.lastBackupAt
+                ? `上次导出：${state.lastBackupAt.slice(0, 10)}`
+                : "这个档案还没有导出过备份。"}
+            </p>
+            <p className="muted">长期未访问时，浏览器可能清除本地资料。建议每两周导出一次。</p>
+            <div className="workflow-actions">
+              <Btn disabled={busy} onClick={backup}>
+                <DownloadSimple size={18} />
+                导出备份（含报告原件）
+              </Btn>
+              <label className="btn secondary file-picker">
+                <UploadSimple size={18} />
+                导入备份并核验
+                <input
+                  aria-label="导入有度备份"
+                  type="file"
+                  accept="application/json,.json"
+                  disabled={busy}
+                  onChange={restore}
+                />
+              </label>
+            </div>
+            {pending > 0 && (
+              <div>
+                <p>有未完成的文件清理；已保存的报告会保留。</p>
+                <Btn kind="secondary" disabled={busy} onClick={cleanup}>
+                  重试清理
+                </Btn>
+              </div>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </Section>
+          <LanSync
+            state={state}
+            setState={setState}
+            getState={getState}
+            notify={notify}
+            update={update}
+          />
+        </div>
+      </div>
     </>
   );
 }
@@ -300,7 +313,9 @@ export function FamilyPage({ state, update, go, notify, route }) {
   }
   return (
     <>
-      <h1>一起做饭，各自记录</h1>
+      <div className="page-heading">
+        <h1>家庭协作</h1>
+      </div>
       <Note>
         仅为已同意的家人记录。
         <details className="inline-disclosure">
@@ -308,84 +323,99 @@ export function FamilyPage({ state, update, go, notify, route }) {
           本页只显示共餐信息，不展示其他档案的报告和对话。档案保存在同一浏览器，共用设备的人仍可从设置切换查看。
         </details>
       </Note>
-      <Section title="家庭档案">
-        {others.map(([id, p]) => (
-          <div className="source-row" key={id}>
-            <strong>{p.profile.name}</strong>
-            <span>独立目标与记录</span>
-          </div>
-        ))}
-        <Btn kind="secondary" onClick={() => go("settings")}>
-          创建或切换档案
-        </Btn>
-      </Section>
       {!others.length ? (
-        <Empty title="先创建另一个本机档案" />
-      ) : !state.batches.length ? (
-        <Empty
-          title="先保存这次做好的菜"
-          text="在菜谱中完成制作，核对实际用料和总份数，再为家人记录。"
-          action={<Btn onClick={() => go("food/recipes")}>选择菜谱</Btn>}
-        />
+        <section className="panel family-start">
+          <Users size={46} weight="duotone" />
+          <div>
+            <h2>为家人记录同一锅菜</h2>
+            <p>先为家人创建本机档案。做好一道菜后，按每个人实际吃的份量分别记录。</p>
+          </div>
+          <Btn onClick={() => go("settings")}>创建或切换档案</Btn>
+        </section>
       ) : (
-        <Section title="记录家人吃了多少" sub="确认吃过后再保存">
-          <form className="form" onSubmit={portion}>
-            <label>
-              记录到谁的档案
-              <select name="member">
-                {others.map(([id, p]) => (
-                  <option key={id} value={id}>
-                    {p.profile.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              这次做好的菜
-              <select name="batch" value={selected} onChange={(e) => setSelected(e.target.value)}>
-                {state.batches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title} · {b.date} · 共 {b.servings} 份
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>尚可记录 {available} 份</p>
-            <div className="form-grid">
-              <label>
-                日期
-                <DateInput required name="date" min={batch?.date} max={TODAY} />
-              </label>
-              <label>
-                餐次
-                <select name="meal">
-                  <option>早餐</option>
-                  <option>午餐</option>
-                  <option>晚餐</option>
-                  <option>加餐</option>
-                </select>
-              </label>
-              <label>
-                实际吃了几份
-                <input
-                  key={selected}
-                  name="portion"
-                  type="number"
-                  min="0.01"
-                  max={available}
-                  step="0.01"
-                  defaultValue={Math.min(1, available)}
-                  required
-                />
-              </label>
-            </div>
-            <label className="check-row">
-              <input type="checkbox" required />
-              已经得到同意，并确认这是实际摄入
-            </label>
-            <Btn disabled={busy || available < 0.01}>保存这位成员的份量</Btn>
-          </form>
-        </Section>
+        <div className="family-layout">
+          <Section title="家庭档案">
+            {others.map(([id, p]) => (
+              <div className="source-row" key={id}>
+                <strong>{p.profile.name}</strong>
+                <span>独立目标与记录</span>
+              </div>
+            ))}
+            <Btn kind="secondary" onClick={() => go("settings")}>
+              创建或切换档案
+            </Btn>
+          </Section>
+          {!state.batches.length ? (
+            <Empty
+              title="先保存这次做好的菜"
+              text="在菜谱中完成制作，核对实际用料和总份数，再为家人记录。"
+              action={<Btn onClick={() => go("food/recipes")}>选择菜谱</Btn>}
+            />
+          ) : (
+            <Section title="记录家人吃了多少" sub="确认吃过后再保存">
+              <form className="form" onSubmit={portion}>
+                <label>
+                  记录到谁的档案
+                  <select name="member">
+                    {others.map(([id, p]) => (
+                      <option key={id} value={id}>
+                        {p.profile.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  这次做好的菜
+                  <select
+                    name="batch"
+                    value={selected}
+                    onChange={(e) => setSelected(e.target.value)}
+                  >
+                    {state.batches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.title} · {b.date} · 共 {b.servings} 份
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>尚可记录 {available} 份</p>
+                <div className="form-grid">
+                  <label>
+                    日期
+                    <DateInput required name="date" min={batch?.date} max={TODAY} />
+                  </label>
+                  <label>
+                    餐次
+                    <select name="meal">
+                      <option>早餐</option>
+                      <option>午餐</option>
+                      <option>晚餐</option>
+                      <option>加餐</option>
+                    </select>
+                  </label>
+                  <label>
+                    实际吃了几份
+                    <input
+                      key={selected}
+                      name="portion"
+                      type="number"
+                      min="0.01"
+                      max={available}
+                      step="0.01"
+                      defaultValue={Math.min(1, available)}
+                      required
+                    />
+                  </label>
+                </div>
+                <label className="check-row">
+                  <input type="checkbox" required />
+                  已经得到同意，并确认这是实际摄入
+                </label>
+                <Btn disabled={busy || available < 0.01}>保存这位成员的份量</Btn>
+              </form>
+            </Section>
+          )}
+        </div>
       )}
     </>
   );

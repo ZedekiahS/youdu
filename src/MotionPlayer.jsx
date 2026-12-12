@@ -1,8 +1,13 @@
 import React, { useRef, useState, useEffect } from "react";
-import { Btn, Help, Note } from "./ui";
+import { Btn, Help, LinkOut, Note } from "./ui";
 import media from "./motion.json";
 
-export function MotionPlayer({ exercise, followPlay = false, compact = false }) {
+export function MotionPlayer({
+  exercise,
+  followPlay = false,
+  compact = false,
+  showSteps = compact,
+}) {
   const asset = media[exercise.id],
     video = useRef(),
     [playing, setPlaying] = useState(false),
@@ -12,10 +17,19 @@ export function MotionPlayer({ exercise, followPlay = false, compact = false }) 
     if (followPlay) video.current?.play().catch(() => setError("请点击播放示范"));
     else video.current?.pause();
   }, [followPlay]);
-  if (!asset)
+  if (!asset && showSteps)
     return (
-      <Note>此动作暂缺精确匹配的动画。请查看下方步骤和原始图文；不会显示其他动作的示范。</Note>
+      <div className="movement-steps">
+        <strong>{exercise.name} · 文字示范</strong>
+        <ol>
+          {exercise.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <LinkOut href={exercise.source}>查看原始说明</LinkOut>
+      </div>
     );
+  if (!asset) return <Note>此动作暂缺匹配的动画，请参照动作步骤与原始说明。</Note>;
   const base = "/motion/" + asset.mediaVersion + "/" + asset.clipId;
   async function play(restart = false) {
     try {

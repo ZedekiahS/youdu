@@ -1,0 +1,319 @@
+.training-view .training-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  padding: 12px;
+}
+
+.training-overview {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 36px);
+  border-radius: 14px;
+  background: #e9f5e9;
+  align-content: center;
+  overflow-wrap: anywhere;
+}
+
+.training-overview h2 {
+  font-size: clamp(22px, 2.1vw, 30px);
+  margin: 12px 0 5px;
+}
+
+.training-time,
+.training-resume,
+.training-blank,
+.training-options,
+.exercise-card-copy small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.training-overview .training-time {
+  color: var(--green);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.training-time span {
+  border-left: 1px solid #b2d1bd;
+  padding-left: 12px;
+  margin-left: 4px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.training-overview .btn {
+  margin-top: 22px;
+}
+
+.training-resume,
+.training-blank {
+  flex-wrap: wrap;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+.training-blank > svg {
+  color: var(--green);
+}
+
+.training-blank .btn,
+.training-resume .btn {
+  margin-left: auto;
+}
+
+.training-resume h2 {
+  margin-bottom: 4px;
+}
+
+.training-schedule .training-moves {
+  align-self: center;
+  padding: 0 16px;
+}
+
+.training-moves .exercise-row {
+  padding: 14px 0;
+  gap: 14px;
+  border-color: var(--line);
+}
+
+.training-moves .exercise-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sage);
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.training-moves .exercise-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.training-moves .exercise-row strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.exercise-name small {
+  display: block;
+  font-size: 13px;
+}
+
+.exercise-dose {
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.training-moves .exercise-row:hover,
+.training-moves .exercise-row > svg,
+.training-view .exercise-card > svg {
+  color: var(--green);
+}
+
+.training-options {
+  align-items: stretch;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.training-options .disclosure {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+
+.training-options .disclosure[open] {
+  flex-basis: 100%;
+}
+
+.training-options .disclosure-content > p {
+  margin-bottom: 14px;
+}
+
+.training-options .form-grid .check-row {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.training-options .check-row:has(:checked) {
+  color: var(--green);
+  background: var(--sage);
+}
+
+.training-view .exercise-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 14px;
+}
+
+.training-view .exercise-card {
+  display: grid;
+  grid-template-columns: 86px 1fr auto;
+  align-items: center;
+  gap: 15px;
+  padding: 12px 18px 12px 12px;
+  border-radius: 16px;
+}
+
+.training-view .exercise-card:hover {
+  border-color: var(--green);
+}
+
+.exercise-cover {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--sage);
+  color: var(--green);
+}
+
+.exercise-card-copy h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+
+.exercise-card-copy small {
+  margin-top: 6px;
+  color: var(--green);
+  gap: 5px;
+}
+
+.training-session .session-clock {
+  color: var(--green);
+  background: var(--sage);
+  padding: 8px 16px;
+  border-radius: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  gap: 8px;
+}
+
+.training-session .progress-track {
+  height: 8px;
+  background: #dfe9e2;
+  margin-bottom: 16px;
+}
+
+.training-session .progress-track > div,
+.training-session .set-check.done {
+  background: var(--green);
+}
+
+.training-session .set-check {
+  min-height: 44px;
+  color: var(--green);
+  font-weight: 600;
+  border-radius: 12px;
+  border-color: #bedbc9;
+  font-size: 14px;
+}
+
+.training-session .set-check.done {
+  color: white;
+  border-color: var(--green);
+}
+
+.training-session .set-row {
+  color: var(--muted);
+  font-size: 14px;
+  gap: 6px;
+}
+
+.training-session .follow-clock {
+  color: var(--green);
+  line-height: 1.2;
+}
+
+.training-session .follow-panel .section-heading {
+  justify-content: center;
+  text-align: center;
+}
+
+.training-session .follow-panel .motion-player {
+  margin-top: 12px;
+}
+
+.movement-steps {
+  margin: 12px auto 0;
+  padding: 16px 20px 8px;
+  max-width: 520px;
+  text-align: left;
+  border-radius: 16px;
+  background: #f2f7f3;
+}
+.movement-steps ol {
+  padding-left: 1.4em;
+  margin: 10px 0 2px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.movement-steps li::marker {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.training-session .follow-panel .workflow-actions {
+  justify-content: center;
+}
+
+@media (min-width: 960px) {
+  .training-view .training-schedule:has(.training-moves) {
+    grid-template-columns: minmax(0, 0.9fr) minmax(310px, 1.1fr);
+  }
+  .training-schedule .training-moves {
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 801px) {
+  .training-session .follow-panel > .workflow-actions {
+    bottom: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .training-view .training-schedule {
+    padding: 8px;
+    gap: 0;
+  }
+  .training-schedule .training-moves {
+    padding: 2px 8px;
+  }
+  .training-moves .exercise-row {
+    gap: 9px;
+  }
+  .training-moves .exercise-row strong {
+    font-size: 15px;
+  }
+  .training-moves .exercise-number {
+    width: 25px;
+    height: 25px;
+  }
+  .training-resume .btn,
+  .training-blank .btn {
+    width: 100%;
+  }
+  .training-session .session-clock {
+    padding: 8px 10px;
+    font-size: 20px;
+  }
+  .training-session .section-heading .workflow-actions {
+    margin: 0;
+  }
+  .training-session .follow-panel .motion-player video {
+    max-height: min(30dvh, 260px);
+  }
+  .training-session .follow-panel > .workflow-actions .btn {
+    padding-inline: 8px;
+    text-wrap: balance;
+  }
+}
