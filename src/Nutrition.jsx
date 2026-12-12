@@ -74,8 +74,11 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           .join("")
       ).includes(query) &&
       (category === "全部" ||
-        (category === "已收藏" ? state.saved.includes(r.id) : r.type === category)),
+        r.type === category ||
+        (category === "已收藏" && state.saved.includes(r.id)) ||
+        (category === "我的配方" && state.recipeDrafts?.[r.id])),
   );
+  const noDrafts = category === "我的配方" && !query;
   return (
     <>
       <div className="page-heading">
@@ -142,10 +145,11 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           {tab === "recipes" ? (
             <>
               <div className="chips">
-                {["全部", ...new Set(recipes.map((r) => r.type)), "已收藏"].map((c) => (
+                {["全部", "我的配方", "已收藏", ...new Set(recipes.map((r) => r.type))].map((c) => (
                   <button
                     key={c}
                     className={category === c ? "selected" : ""}
+                    aria-pressed={category === c}
                     onClick={() => setCategory(c)}
                   >
                     {c}
@@ -202,8 +206,12 @@ export function FoodPage({ state, go, route, open, update, notify }) {
               </div>
               {!rs.length && (
                 <Empty
-                  title="没有找到这道菜"
-                  text={`当前收录 ${recipes.length} 份自编示例菜谱，可以尝试其他关键词。`}
+                  title={noDrafts ? "还没有自选配方" : "没有找到这道菜"}
+                  text={
+                    noDrafts
+                      ? "在菜谱中调整用料或份数后，就能在这里找到。"
+                      : "试试其他关键词或分类。"
+                  }
                 />
               )}
             </>

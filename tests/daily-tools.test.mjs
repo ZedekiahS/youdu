@@ -113,3 +113,71 @@ test("the weekly report averages recorded days only and compares with last week"
   assert.equal(withPending.week.pendingOnlyDays, 1);
   assert.ok(withPending.notes[0].startsWith("1 天没有饮食记录，1 天只有待核对的饮食"));
 });
+
+const nutrientMeal = (date, foods) =>
+  meal(date, date, "午餐", 100, {
+    items: foods.map(({ sodium, fiber }) => ({
+      foodId: food.id,
+      grams: 100,
+      snapshot: { ...food, nutrients: { ...food.nutrients, sodium, fiber } },
+    })),
+  });
+
+test("weekly sodium and fiber include partially measured days at full precision", () => {
+  const s = profile(
+    [
+      nutrientMeal("2026-12-07", [{ sodium: 600, fiber: 1 }]),
+      nutrientMeal("2026-12-08", [
+        { sodium: 2200, fiber: 4.625 },
+        { sodium: null, fiber: null },
+      ]),
+    ],
+    { profile: { name: "我", sodiumLimit: 2000 } },
+  );
+  const { week } = weeklyReport(s, "2026-12-07", "2026-12-08");
+  assert.deepEqual(week.sodium, { value: 1400, days: 2, lowerBound: true });
+  assert.deepEqual(week.fiber, { value: 2.8125, days: 2, lowerBound: true });
+  assert.equal(week.sodiumOverDays, 1);
+});
+
+test("weekly nutrient coverage distinguishes missing, partial zero and measured zero", () => {
+  const s = profile(
+    [
+      nutrientMeal("2026-12-07", [{ sodium: null, fiber: 0 }]),
+      nutrientMeal("2026-12-08", [
+        { sodium: 0, fiber: null },
+        { sodium: null, fiber: null },
+      ]),
+      nutrientMeal("2026-12-09", [
+        { sodium: 2000, fiber: null },
+        { sodium: null, fiber: null },
+      ]),
+      nutrientMeal("2026-12-10", [{ sodium: 2000, fiber: null }]),
+    ],
+    { profile: { name: "我", sodiumLimit: 2000 } },
+  );
+  s.pendingMeals.push({
+    id: "p",
+    date: "2026-12-11",
+    meal: "午餐",
+    title: "外卖",
+    amountText: "一份",
+  });
+  const monday = weeklyReport(s, "2026-12-07", "2026-12-07").week;
+  assert.deepEqual(monday.sodium, { value: null, days: 0, lowerBound: false });
+  assert.deepEqual(monday.fiber, { value: 0, days: 1, lowerBound: false });
+  const tuesday = weeklyReport(s, "2026-12-07", "2026-12-08").week;
+  assert.deepEqual(tuesday.sodium, { value: 0, days: 1, lowerBound: true });
+  const { week } = weeklyReport(s, "2026-12-07", "2026-12-12");
+  assert.equal(week.recordedDays, 4);
+  assert.equal(week.pendingOnlyDays, 1);
+  assert.deepEqual(week.sodium, { value: 4000 / 3, days: 3, lowerBound: true });
+  assert.deepEqual(week.fiber, { value: 0, days: 1, lowerBound: false });
+  assert.equal(
+    week.sodiumOverDays,
+    0,
+    "neither a total nor a lower bound equal to the limit proves an excess",
+  );
+  s.profile.sodiumLimit = 1999;
+  assert.equal(weeklyReport(s, "2026-12-07", "2026-12-12").week.sodiumOverDays, 2);
+});

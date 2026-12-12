@@ -83,7 +83,7 @@ test("all twelve staples show sourced per-serving energy and a decodable recipe 
   }
 });
 
-test("a DIY recipe recalculates calories and sodium and records exactly the selected portion", async () => {
+test("a DIY recipe recalculates nutrients, reopens from My Recipes and preserves the logged portion after reset", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const { page, errors } = await open(context, "recipe/pepper-pork-rice");
@@ -141,8 +141,25 @@ test("a DIY recipe recalculates calories and sodium and records exactly the sele
     assert.equal(await page.locator('input[name="portion"]').inputValue(), "0.5");
     await page.getByRole("button", { name: "确认保存" }).click();
     await page.getByText("已保存实际摄入，制作记录保留").waitFor();
+    await page.getByRole("button", { name: "收藏菜谱", exact: true }).waitFor();
+    await page.getByRole("button", { name: "菜谱灵感" }).click();
+    await page.reload();
+    const myRecipes = page.getByRole("button", { name: "我的配方", exact: true });
+    await myRecipes.click();
+    const cards = page.locator(".recipe-card");
+    assert.equal(await cards.count(), 1);
+    const search = page.getByLabel("搜索菜谱");
+    await search.fill("虾仁");
+    await page.getByText("没有找到这道菜", { exact: true }).waitFor();
+    await search.fill("胡萝卜");
+    await cards.filter({ has: page.getByRole("heading", { name: recipe.name }) }).click();
+    await page.getByRole("button", { name: "换回淡色酱油" }).waitFor();
     await page.getByRole("button", { name: "恢复原配方" }).click();
     await page.getByRole("button", { name: "换低钠酱油" }).waitFor();
+    await page.getByRole("button", { name: "菜谱灵感" }).click();
+    await myRecipes.click();
+    await page.getByText("还没有自选配方", { exact: true }).waitFor();
+    assert.equal(await cards.count(), 0);
     await page.goto(base + "food/diary");
     const saved = page.locator(".diary-entry").filter({ hasText: recipe.name });
     await saved.first().waitFor();
@@ -427,4 +444,45 @@ test("a failed save is reported as failed and leaves storage unchanged", async (
   assert.equal(await page.getByText("59.9").count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test("the weekly report includes diary lower bounds even when protein is unavailable", async () => {
+  const context = await browser.newContext({ timezoneId: "UTC" });
+  try {
+    const { page, errors } = await open(context, "food/diary/2026-12-01");
+    await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
+    await page.evaluate(() => {
+      const key = "youdu-disposable-prototype-v1-qa";
+      const saved = JSON.parse(localStorage.getItem(key));
+      const item = (name, sodium, fiber) => ({
+        foodId: name,
+        grams: 100,
+        snapshot: { id: name, name, nutrients: { kcal: 100, sodium, fiber } },
+      });
+      saved.state.meals = [
+        { date: "2026-11-30", items: [item("测试食材 A", 600, 1.2)] },
+        {
+          date: "2026-12-01",
+          items: [item("测试食材 B", 2200, 3.39), item("测试食材 C", null, null)],
+        },
+      ].map((meal) => ({ ...meal, id: meal.date, title: "测试午餐", meal: "午餐" }));
+      Object.assign(saved.state.profile, { sodiumLimit: 2000, fiberTarget: 25 });
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await page.reload();
+    for (const [name, reading] of [
+      ["钠", "≥ 2,200 毫克"],
+      ["膳食纤维", "≥ 3.3 克"],
+    ]) {
+      const meter = page.getByRole("meter", { name, exact: true });
+      assert.equal(await meter.getAttribute("aria-valuetext"), reading);
+    }
+    await page.goto(base + "progress/week");
+    await page.getByText("钠日均 ≥ 1,400 毫克（2/2 天有数据）", { exact: true }).waitFor();
+    await page.getByText("膳食纤维日均 ≥ 2.2 克（2/2 天有数据）", { exact: true }).waitFor();
+    await page.getByText("至少 1 天的已记录钠超过你设的上限。").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
 });
