@@ -41,7 +41,7 @@ export const recipes = [
     type: "家常菜",
     time: 15,
     servings: 2,
-    image: "/images/tomato-eggs.png",
+    image: "/images/recipes/tomato-eggs.webp",
     ingredients: [
       { foodId: "tomato", grams: 300 },
       { foodId: "egg", grams: 200 },

@@ -20,7 +20,7 @@
   min-width: 0;
   min-height: 220px;
   padding: 23px clamp(26px, 3.4vw, 54px);
-  background: #e1f1e4 url("/images/lakeside-run.jpg") center 71% / cover no-repeat;
+  background: #e1f1e4 url("/images/lakeside-run.webp") center 71% / cover no-repeat;
   overflow: hidden;
   border-radius: 24px;
 }
@@ -109,7 +109,7 @@
   right: 5.5%;
   width: min(30%, 95px);
   aspect-ratio: 1;
-  background: url("/images/daily-metrics.jpg") 0 50% / 400% auto no-repeat;
+  background: url("/images/daily-metrics.webp") 0 50% / 400% auto no-repeat;
 }
 .trainer::before {
   background-position-x: 33.3333%;
