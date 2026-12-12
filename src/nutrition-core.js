@@ -37,16 +37,19 @@ export function calculate(items = [], lookup = {}) {
   return out;
 }
 // Only lower bounds round down. Fully measured totals retain ordinary display rounding.
-export function nutrientReading(totals, key) {
-  const lowerBound = totals[key] == null && totals.partial?.[key] != null;
-  const amount = lowerBound ? totals.partial[key] : totals[key];
+export function formatNutrientAmount(key, amount, lowerBound) {
+  if (amount == null) return "缺失";
   const digits = key === "kcal" || key === "sodium" ? 0 : 1;
   const scale = 10 ** digits;
   const shown = lowerBound ? Math.floor(amount * scale) / scale : amount;
-  const text =
-    shown == null
-      ? "缺失"
-      : (lowerBound ? "≥ " : "") + shown.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  return (
+    (lowerBound ? "≥ " : "") + shown.toLocaleString("zh-CN", { maximumFractionDigits: digits })
+  );
+}
+export function nutrientReading(totals, key) {
+  const lowerBound = totals[key] == null && totals.partial?.[key] != null;
+  const amount = lowerBound ? totals.partial[key] : totals[key];
+  const text = formatNutrientAmount(key, amount, lowerBound);
   const unit = key === "kcal" ? "千卡" : key === "sodium" ? "毫克" : "克";
   return { amount, lowerBound, text, unit };
 }

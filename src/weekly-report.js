@@ -1,6 +1,6 @@
 // Week summary from saved records only. Days without records are reported as
 // unrecorded, never as zero intake.
-import { calculate } from "./nutrition-core.js";
+import { calculate, formatNutrientAmount, nutrientReading } from "./nutrition-core.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -41,8 +41,12 @@ function summarize(state, start, today, lookup) {
   });
   const counted = perDay.filter((d) => d.n),
     mean = (k) => {
-      const xs = counted.filter((d) => d.n[k] != null).map((d) => d.n[k]);
-      return { value: avg(xs), days: xs.length };
+      const readings = counted.map((d) => nutrientReading(d.n, k)).filter((r) => r.amount != null);
+      return {
+        value: avg(readings.map((r) => r.amount)),
+        days: readings.length,
+        lowerBound: readings.some((r) => r.lowerBound),
+      };
     };
   const p = state.profile || {},
     kcal = mean("kcal");
@@ -66,7 +70,7 @@ function summarize(state, start, today, lookup) {
         ).length
       : null,
     sodiumOverDays: p.sodiumLimit
-      ? perDay.filter((d) => d.n?.sodium != null && d.n.sodium > p.sodiumLimit).length
+      ? counted.filter((d) => nutrientReading(d.n, "sodium").amount > p.sodiumLimit).length
       : null,
     workouts: workouts.length,
     minutes: workouts.reduce((a, w) => a + (w.duration || 0), 0),
@@ -96,18 +100,20 @@ function notesFor(w, prev, p) {
         w.pendingOnlyDays ? `${w.pendingOnlyDays} 天只有待核对的饮食，尚未计入营养` : "",
       ]
         .filter(Boolean)
-        .join("，") + `；平均值只按可计算的 ${w.recordedDays} 天计算。`,
+        .join("，") + "。",
     );
   if (w.kcal.value != null && p.kcal)
     notes.push(
-      `有记录的日子平均 ${Math.round(w.kcal.value)} 千卡，参考值 ${p.kcal} 千卡` +
+      `平均已记录热量 ${formatNutrientAmount("kcal", w.kcal.value, w.kcal.lowerBound)} 千卡，参考值 ${p.kcal} 千卡` +
         (w.completeDays
           ? `；${w.completeDays} 天标记为完整记录，其中 ${w.onTargetDays} 天在参考值上下 10% 内。`
           : "；还没有标记为完整记录的日子。"),
     );
   if (w.protein.value != null && p.proteinTarget)
-    notes.push(`蛋白质平均 ${Math.round(w.protein.value)} 克，参考 ${p.proteinTarget} 克。`);
-  if (w.sodiumOverDays) notes.push(`${w.sodiumOverDays} 天已记录的钠超过你设的上限。`);
+    notes.push(
+      `蛋白质平均 ${formatNutrientAmount("protein", w.protein.value, w.protein.lowerBound)} 克，参考 ${p.proteinTarget} 克。`,
+    );
+  if (w.sodiumOverDays) notes.push(`至少 ${w.sodiumOverDays} 天的已记录钠超过你设的上限。`);
   if (w.workouts || prev.workouts)
     notes.push(
       `活动 ${w.workouts} 次、${w.minutes} 分钟，上周 ${prev.workouts} 次、${prev.minutes} 分钟。`,
