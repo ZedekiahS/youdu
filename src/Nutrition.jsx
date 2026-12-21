@@ -8,6 +8,7 @@ import {
 import { sessionElapsed, pauseSession, resumeSession } from "./follow-clock.js";
 import { PendingFood, PendingNotice, PendingMatch } from "./PendingFood";
 import { FoodLibrary } from "./FoodLibrary";
+import { LABEL_SOURCE } from "./label-food.js";
 import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
 import { portionItems } from "./workflows";
 import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
@@ -245,6 +246,8 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             <>
               {!query && <RecentMeals state={state} open={open} />}
               <FoodLibrary
+                state={state}
+                onCreate={() => open("labelFood", { name: query.trim() })}
                 query={query}
                 setQuery={setQuery}
                 fallback={
@@ -259,6 +262,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                   />
                 }
               />
+              <DeletedRecords kind="customFoods" state={state} update={update} notify={notify} />
             </>
           )}
         </>
@@ -696,6 +700,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                     </div>
                     {picker?.id === i.foodId && (
                       <RecipeIngredientPicker
+                        state={state}
                         current={picker}
                         ingredients={scaled}
                         onClose={() => setPicker(null)}
@@ -707,6 +712,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               })}
               {picker?.id === null ? (
                 <RecipeIngredientPicker
+                  state={state}
                   ingredients={scaled}
                   onClose={() => setPicker(null)}
                   onPick={(f, g) => chooseFood(f, g, null)}
@@ -786,9 +792,11 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                       {ingredientFood(i).name} · {fmt(i.grams, 2)} 克 · {energy(totals([i]).kcal)}
                     </strong>
                     <p>
-                      {ingredientFood(i).sourceCode
-                        ? "食药署 · " + ingredientFood(i).sourceCode
-                        : "USDA · FDC " + ingredientFood(i).fdcId}{" "}
+                      {ingredientFood(i).sourceId === LABEL_SOURCE
+                        ? ingredientFood(i).source
+                        : ingredientFood(i).sourceCode
+                          ? "食药署 · " + ingredientFood(i).sourceCode
+                          : "USDA · FDC " + ingredientFood(i).fdcId}{" "}
                       · {ingredientFood(i).version}
                     </p>
                   </div>

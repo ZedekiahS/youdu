@@ -384,6 +384,70 @@ test("search a food and record it in the diary", async () => {
   await context.close();
 });
 
+test("a food entered from its label is found, logged, corrected and usable in a recipe", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, errors } = await open(context, "food/foods");
+    const search = page.getByRole("searchbox", { name: "搜索食品" });
+    await search.fill("测试苏打饼干");
+    await page.locator(".btn", { hasText: "照标签录入" }).click();
+    const dialog = page.getByRole("dialog");
+    assert.equal(await dialog.locator('[name="title"]').inputValue(), "测试苏打饼干");
+    await dialog.locator('[name="basis"]').selectOption("serving");
+    for (const [name, value] of [
+      ["servingGrams", "25"],
+      ["kcal", "523"],
+      ["protein", "2.5"],
+      ["fat", "5"],
+      ["carbs", "17.5"],
+      ["sodium", "150"],
+    ])
+      await dialog.locator(`[name="${name}"]`).fill(value);
+    await dialog.getByText("500千卡").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await dialog.getByRole("button", { name: "存入我的食品" }).click();
+    await page.getByRole("heading", { level: 1, name: "测试苏打饼干" }).waitFor();
+    await page.getByRole("button", { name: "包装 1 份 25 克" }).click();
+    await page.getByRole("button", { name: "单独记入一餐" }).click();
+    await page.getByRole("button", { name: "确认保存" }).click();
+    await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    await page.getByRole("button", { name: "按标签更正" }).click();
+    await dialog.locator('[name="kcal"]').fill("627.6");
+    await dialog.getByRole("button", { name: "保存更正" }).click();
+    await page.getByRole("button", { name: "撤销最近更正" }).waitFor();
+    await page.goto(base + "food/diary");
+    const entry = page.locator(".diary-entry").filter({ hasText: "测试苏打饼干" });
+    assert.ok((await entry.innerText()).includes("125"));
+    await page.goto(base + "recipe/banana-milk");
+    await page.getByRole("button", { name: "添加食材", exact: true }).click();
+    await page.getByLabel("这锅用多少克").fill("50");
+    await search.fill("测试苏打饼干");
+    await page.locator("button.food-row").click();
+    await page.getByLabel("测试苏打饼干用量").waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel("测试苏打饼干用量").inputValue(), "50");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the weight chart shows the seven-day average, weekly change and distance to the goal", async () => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
+  try {
+    const { page, errors } = await open(context, "body");
+    const trend = page.locator(".weight-trend");
+    await trend.getByText("72.7 千克").waitFor();
+    await trend.getByText("−0.3 千克").waitFor();
+    await trend.getByText("4.7 千克").waitFor();
+    await page.getByRole("img", { name: /7 天平均 72.7/ }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("only one tab edits at a time and a takeover loads the latest records", async () => {
   const context = await browser.newContext();
   const a = await open(context);

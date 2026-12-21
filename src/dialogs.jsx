@@ -20,6 +20,7 @@ import {
 } from "./model";
 import { remainingServings, portionItems } from "./workflows";
 import { estimateTargets, ACTIVITY } from "./targets.js";
+import { LabelFoodForm } from "./LabelFood";
 import { Btn, Note, Nutri, Empty, fmt } from "./ui";
 const titles = {
   weight: "记录体重",
@@ -35,6 +36,7 @@ const titles = {
   member: "添加模拟成员",
   goal: "调整阶段目标",
   shopping: "备餐购物清单",
+  labelFood: "照标签录入食品",
 };
 function GoalTargets({ state }) {
   const p = state.profile,
@@ -465,6 +467,17 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           </button>
         ))}
       </div>
+    );
+  if (modal.type === "labelFood")
+    return (
+      <LabelFoodForm
+        entry={modal.entry}
+        name={modal.name}
+        update={update}
+        notify={notify}
+        close={close}
+        go={go}
+      />
     );
   if (modal.type === "preview")
     return (

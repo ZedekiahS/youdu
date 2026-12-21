@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { weightAverages, weightTrend } from "../src/weight-trend.js";
+const w = (date, value) => ({ date, value });
+const weights = [
+  w("2026-11-28", 73.2),
+  w("2026-12-01", 72.8),
+  w("2026-12-04", 73),
+  w("2026-12-07", 72.6),
+  w("2026-12-10", 72.4),
+];
+
+test("averages cover the seven days up to each measurement and need two of them", () => {
+  const a = weightAverages(weights);
+  assert.equal(a["2026-11-28"], null);
+  assert.ok(Math.abs(a["2026-12-04"] - 73) < 1e-9);
+  // 12-04 is the first day of the window ending 12-10.
+  assert.ok(Math.abs(a["2026-12-10"] - (73 + 72.6 + 72.4) / 3) < 1e-9);
+  assert.equal(weightAverages([w("2026-12-03", 70), w("2026-12-10", 69)])["2026-12-10"], null);
+});
+
+test("weekly change compares two separate weeks and measures progress toward either goal", () => {
+  const lose = weightTrend(weights, 68);
+  assert.equal(lose.change, -0.3);
+  assert.equal(lose.toGoal, -4.7);
+  assert.equal(lose.closer, 0.3);
+  assert.equal(weightTrend(weights, 80).closer, -0.3);
+  const noGoal = weightTrend(weights, null);
+  assert.deepEqual([noGoal.toGoal, noGoal.closer], [null, null]);
+  assert.equal(weightTrend(weights.slice(2), 68).change, null);
+  assert.equal(weightTrend([], 68), null);
+});

@@ -1,9 +1,19 @@
 import { calculate } from "./nutrition-core.js";
+import { labelFood } from "./label-food.js";
 import foods from "./foods.json" with { type: "json" };
 import recipeFoods from "./recipe-foods.json" with { type: "json" };
 import motionExercises from "./motion-exercises.json" with { type: "json" };
 const defaultFoodIds = new Set([...foods, ...recipeFoods].map((f) => f.id));
 const exerciseIds = new Set(["chair", "wall", "squat", ...motionExercises.map((e) => e.id)]);
+const recordLists = [
+  "meals",
+  "workouts",
+  "weights",
+  "measurements",
+  "pendingMeals",
+  "indicators",
+  "customFoods",
+];
 const fail = (message) => {
   throw Error(message);
 };
@@ -93,6 +103,10 @@ function record(kind, r, state, history = false) {
   if (kind === "weights" || kind === "measurements") {
     if (!validDate(r.date) || !positive(r.value)) fail("测量数值或日期无效");
   }
+  if (kind === "customFoods") {
+    if (!validDate(r.date)) fail("自建食品日期无效");
+    labelFood(r);
+  }
   if (kind === "workouts") {
     if (!validDate(r.date) || !positive(r.duration) || !Number.isInteger(r.sets) || r.sets < 0)
       fail("活动时间或组数无效");
@@ -115,6 +129,7 @@ function record(kind, r, state, history = false) {
 // Anything shown as text must be text: an object here would stop the page from rendering.
 const optText = (value) => value == null || typeof value === "string";
 const textFields = [
+  "brand",
   "title",
   "name",
   "note",
@@ -164,6 +179,7 @@ function displayFields(s) {
     "measurements",
     "workouts",
     "indicators",
+    "customFoods",
     "reports",
     "plans",
     "batches",
@@ -282,8 +298,7 @@ export function validateProfileRecords(s) {
       fail("制作日期或份量无效");
     items(b.items);
   }
-  for (const kind of ["meals", "workouts", "weights", "measurements", "pendingMeals", "indicators"])
-    for (const r of s[kind]) record(kind, r, s);
+  for (const kind of recordLists) for (const r of s[kind]) record(kind, r, s);
   for (const b of s.batches) {
     const used = s.meals.filter((m) => m.batchId === b.id).reduce((n, m) => n + m.batchPortions, 0);
     const held = Object.values(b.syncHeld || {});
@@ -308,13 +323,7 @@ export function validateProfileRecords(s) {
   for (const c of s.combos) items(c.items);
   const deleted = new Set();
   for (const d of s.deletedRecords) {
-    if (
-      !d ||
-      !["meals", "workouts", "weights", "measurements", "pendingMeals", "indicators"].includes(
-        d.kind,
-      )
-    )
-      fail("已删除记录无效");
+    if (!d || !recordLists.includes(d.kind)) fail("已删除记录无效");
     record(d.kind, d.record, s);
     const key = d.kind + ":" + d.record.id;
     if (deleted.has(key) || s[d.kind].some((r) => r.id === d.record.id))

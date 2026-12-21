@@ -19,6 +19,7 @@ export const SYNC_LISTS = [
   "measurements",
   "indicators",
   "pendingMeals",
+  "customFoods",
   "combos",
   "family",
   "changes",

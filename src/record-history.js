@@ -7,6 +7,7 @@ export const recordKinds = {
   workouts: "活动",
   weights: "体重",
   measurements: "围度",
+  customFoods: "自建食品",
 };
 export function invalidateMeals(state, ...dates) {
   state.completeness ||= {};
