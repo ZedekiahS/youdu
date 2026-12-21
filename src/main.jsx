@@ -3,6 +3,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./Shell.jsx";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import "./product.css";
+import "./workspace.css";
+import "./today.css";
+import "./nutrition-view.css";
+import "./progress-view.css";
+import "./training-view.css";
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

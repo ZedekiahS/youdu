@@ -7,7 +7,7 @@ import tfdaMeta from "./tfda-meta.json";
 import { RemoveRecord, DeletedRecords, UndoCorrection } from "./RecordRecovery";
 import { BodyRecords } from "./BodyRecords";
 import { PlanActions, ReminderControls } from "./PlanControls";
-import { nutrientLabels } from "./nutrition-core.js";
+import { nutrientLabels, nutrientReading } from "./nutrition-core.js";
 import React, { useState } from "react";
 import {
   Plus,
@@ -23,10 +23,12 @@ import {
   CalendarDots,
   ForkKnife,
   Barbell,
+  CaretRight,
   ShieldCheck,
   Database,
 } from "@phosphor-icons/react";
-import { TODAY, recipes, totals, round, dateOffset } from "./model";
+import { TODAY, recipes, totals, round, dateOffset, weekDates } from "./model";
+import { validDate } from "./validate-profile";
 import { Btn, Section, Empty, Note, Stat, LinkOut, fmt } from "./ui";
 import { WeightChart, IntakeChart } from "./Charts.jsx";
 import { WeeklyReport } from "./WeeklyReport";
@@ -52,7 +54,7 @@ export function BodyPage({ state, update, go, open, notify, route }) {
     <>
       <div className="page-heading">
         <div>
-          <h1>慢慢了解自己的身体</h1>
+          <h1>身体资料</h1>
         </div>
         <Btn onClick={() => open("weight")}>
           <Plus size={18} />
@@ -83,19 +85,38 @@ export function BodyPage({ state, update, go, open, notify, route }) {
               sub={last?.date || "尚未记录"}
               icon={Scales}
             />
-            <Stat label="身高" value={state.profile.height} unit="厘米" icon={Ruler} />
+            <Stat
+              label="身高"
+              value={state.profile.height}
+              unit="厘米"
+              empty="未填写"
+              icon={Ruler}
+              sub={
+                <button className="text-link" onClick={() => setTab("基础资料")}>
+                  编辑基础资料 <CaretRight size={14} />
+                </button>
+              }
+            />
             <Stat
               label="阶段目标体重"
               value={state.profile.targetWeight}
               empty="未设置"
               unit="千克"
-              sub={state.profile.goal}
+              sub={
+                <button className="text-link" onClick={() => go("plan")}>
+                  {state.profile.targetWeight ? state.profile.goal : "设置目标"}{" "}
+                  <CaretRight size={14} />
+                </button>
+              }
               icon={Target}
               color="sage"
             />
           </div>
           <Section
-            title="体重记录趋势"
+            title="体重趋势"
+            sub={
+              last && `${state.weights[0].date} 至 ${last.date} · ${state.weights.length} 次测量`
+            }
             helpTitle="如何阅读体重趋势"
             help="点位为原始测量，连线仅帮助阅读，不代表每天都有记录。"
             action={
@@ -112,6 +133,7 @@ export function BodyPage({ state, update, go, open, notify, route }) {
             helpTitle="测量记录与更正规则"
             help="同一天再次记录会更正当天数值；其他日期保留，更正历史可撤销。"
           >
+            {!last && <p className="muted">记录体重后，可在这里查看和更正。</p>}
             {state.weights
               .slice()
               .reverse()
@@ -133,7 +155,7 @@ export function BodyPage({ state, update, go, open, notify, route }) {
           <DeletedRecords kind="weights" state={state} update={update} notify={notify} />
         </>
       ) : tab === "基础资料" ? (
-        <Section title="让建议了解你的实际生活" sub="先填必要资料，更多背景可以随时补充">
+        <Section title="个人资料">
           <form className="form wide-form" onSubmit={saveProfile}>
             <div className="form-grid">
               <label>
@@ -231,11 +253,10 @@ export function BodyPage({ state, update, go, open, notify, route }) {
     </>
   );
 }
-export function PlanPage({ state, update, go, open, notify }) {
-  const [chosenDate, setSelected] = useState(null),
-    [week, setWeek] = useState(0);
+export function PlanPage({ state, update, go, open, notify, route }) {
+  const [chosenDate, setSelected] = useState(validDate(route[1]) ? route[1] : null);
   const selected = chosenDate || TODAY;
-  const days = Array.from({ length: 7 }, (_, i) => dateOffset(week * 7 + i));
+  const days = weekDates(selected);
   const plans = state.plans
     .filter((p) => p.date === selected)
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -243,65 +264,55 @@ export function PlanPage({ state, update, go, open, notify }) {
     <>
       <div className="page-heading">
         <div>
-          <h1>给生活留一点弹性</h1>
+          <h1>目标与计划</h1>
         </div>
         <Btn onClick={() => open("plan", { date: selected })}>
           <Plus size={18} />
           添加安排
         </Btn>
       </div>
-      <div className="goal-banner">
-        <span className="icon-tile sage">
-          <Target size={29} />
-        </span>
+      <section className="plan-targets">
+        <div className="plan-target-title">
+          <Target size={34} weight="duotone" />
+          <div>
+            <span>阶段目标</span>
+            <h2>{state.profile.goal}</h2>
+          </div>
+        </div>
         <div>
-          <span className="eyebrow">当前阶段</span>
-          <h2>{state.profile.goal} · 朝着自己的节奏</h2>
-          <p>
-            {state.profile.targetWeight
-              ? `目标体重 ${state.profile.targetWeight} 千克`
-              : "未设目标体重"}{" "}
-            ·{" "}
-            {state.profile.kcal
-              ? `饮食参考值 ${state.profile.kcal} 千卡/日（手动设定）`
-              : "未设饮食参考值"}
-          </p>
+          <span>目标体重</span>
+          <strong>
+            {state.profile.targetWeight ? `${state.profile.targetWeight} 千克` : "未设置"}
+          </strong>
+        </div>
+        <div>
+          <span>每日热量参考值{state.profile.kcal ? "（自定）" : ""}</span>
+          <strong>{state.profile.kcal ? `${fmt(state.profile.kcal)} 千卡` : "未设置"}</strong>
         </div>
         <Btn kind="secondary" onClick={() => open("goal")}>
           调整目标
         </Btn>
-      </div>
+      </section>
       <Section
-        title="我的一周"
-        sub={`今天 ${TODAY}`}
+        className="plan-calendar"
+        title={`${Number(selected.slice(5, 7))} 月 ${Number(selected.slice(-2))} 日的安排`}
+        sub={`${selected.slice(0, 4)} 年 · ${plans.length} 项安排`}
         action={
           <div className="week-controls">
             <button
               className="icon-btn"
               aria-label="上一周"
-              onClick={() => {
-                setWeek((w) => w - 1);
-                setSelected(dateOffset((week - 1) * 7));
-              }}
+              onClick={() => setSelected(dateOffset(-7, selected))}
             >
               <ArrowLeft size={18} />
             </button>
-            <button
-              className="text-link"
-              onClick={() => {
-                setWeek(0);
-                setSelected(null);
-              }}
-            >
-              本周
+            <button className="text-link" onClick={() => setSelected(null)}>
+              今天
             </button>
             <button
               className="icon-btn"
               aria-label="下一周"
-              onClick={() => {
-                setWeek((w) => w + 1);
-                setSelected(dateOffset((week + 1) * 7));
-              }}
+              onClick={() => setSelected(dateOffset(7, selected))}
             >
               <ArrowRight size={18} />
             </button>
@@ -309,24 +320,26 @@ export function PlanPage({ state, update, go, open, notify }) {
         }
       >
         <div className="week-strip">
-          {days.map((d, i) => (
-            <button
-              className={`${d === selected ? "selected" : ""} ${d === TODAY ? "today" : ""}`}
-              key={d}
-              aria-pressed={d === selected}
-              onClick={() => setSelected(d)}
-            >
-              <span>
-                {
-                  ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][
-                    new Date(d + "T12:00:00").getDay()
-                  ]
-                }
-              </span>
-              <strong>{Number(d.slice(-2))}</strong>
-              <small>{d === TODAY ? "今天" : `${d.slice(5, 7)} 月`}</small>
-            </button>
-          ))}
+          {days.map((d) => {
+            const count = state.plans.filter((p) => p.date === d).length;
+            const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][
+              new Date(d + "T12:00:00").getDay()
+            ];
+            return (
+              <button
+                className={`${d === selected ? "selected" : ""} ${d === TODAY ? "today" : ""}`}
+                key={d}
+                aria-label={`${d} ${weekday}${d === TODAY ? "，今天" : ""}，${count} 项安排`}
+                aria-pressed={d === selected}
+                onClick={() => setSelected(d)}
+              >
+                <span>{weekday}</span>
+                <strong>{Number(d.slice(-2))}</strong>
+                <small>{d === TODAY ? "今天" : `${Number(d.slice(5, 7))} 月`}</small>
+                {count > 0 && <i aria-hidden="true" />}
+              </button>
+            );
+          })}
         </div>
         <div className="plan-list">
           {plans.length ? (
@@ -381,16 +394,20 @@ export function PlanPage({ state, update, go, open, notify }) {
               </div>
             ))
           ) : (
-            <Empty title="这一天，留白也很好" text="添加一餐、一次活动或一个小习惯。" />
+            <button className="add-inline" onClick={() => open("plan", { date: selected })}>
+              <Plus size={18} /> 为这一天添加安排
+            </button>
           )}
         </div>
       </Section>
       <div className="dashboard-lower">
-        <Section title="提醒由你决定" sub="仅在打开应用时提醒">
+        <Section title="日常提醒" sub="仅在打开应用时提醒">
           <label className="toggle-row">
             <span>
-              <strong>日常提醒</strong>
-              <small>可以暂停，不打扰休息</small>
+              <strong>开启提醒</strong>
+              <small>
+                {state.settings.reminderFrequency} · {state.settings.reminderTime}
+              </small>
             </span>
             <input
               type="checkbox"
@@ -528,7 +545,7 @@ export function ProgressPage({ state, go, open, route }) {
     <>
       <div className="page-heading">
         <div>
-          <h1>看见每一点积累</h1>
+          <h1>进度与复盘</h1>
         </div>
         <div className="chips no-margin">
           {[7, 14, "week"].map((n) => (
@@ -562,30 +579,42 @@ export function ProgressPage({ state, go, open, route }) {
               icon={Barbell}
               color="sage"
             />
-            <Stat label="体重测量次数" value={weights.length} unit="次" icon={Scales} />
+            <Stat
+              label="体重测量次数"
+              value={weights.length}
+              unit="次"
+              icon={Scales}
+              sub={weights.length ? `最近 ${fmt(weights.at(-1).value, 1)} 千克` : "暂无测量记录"}
+            />
           </div>
           <PendingNotice state={state} from={from} to={TODAY} />
           <Section
-            title="期间已记录营养"
-            sub="点击数值查看各餐明细"
+            title="已记录营养合计"
+            sub={`${from} 至 ${TODAY}`}
             helpTitle="营养统计说明"
             help="合计来自这段时间已保存的食品及份量，不代表全天摄入。缺失字段不按零补齐，食品版本和计算依据可在明细中核对。"
           >
-            <div className="chips">
-              {Object.entries(nutrientLabels).map(([k, label]) => (
-                <button key={k} onClick={() => go("trace/" + k + "/" + from + "/" + TODAY)}>
-                  {label}：
-                  {!periodNutrition
-                    ? "暂无已核对数据"
-                    : periodNutrition[k] == null
-                      ? "未计完整"
-                      : `${fmt(periodNutrition[k], 1)} ${k === "kcal" ? "千卡" : k === "sodium" ? "毫克" : "克"}`}{" "}
-                  →
-                </button>
-              ))}
+            <div className="period-nutrients">
+              {Object.entries(nutrientLabels).map(([k, label]) => {
+                const reading = periodNutrition && nutrientReading(periodNutrition, k);
+                return (
+                  <button key={k} onClick={() => go("trace/" + k + "/" + from + "/" + TODAY)}>
+                    <span>
+                      {label}
+                      <CaretRight size={15} />
+                    </span>
+                    <strong>{reading ? reading.text : "暂无数据"}</strong>
+                    {reading?.amount != null && <small> {reading.unit}</small>}
+                  </button>
+                );
+              })}
             </div>
           </Section>
-          <Section title="已记录的每日摄入" sub="仅显示已核对的热量；空白表示暂无可计算数值">
+          <Section
+            className="period-chart"
+            title="每日已记录热量"
+            sub="单位为千卡，空白表示暂无可计算数值。选择日期可查看饮食日记。"
+          >
             <div className="chart-wrap">
               <IntakeChart days={days} target={state.profile.kcal} />
             </div>
@@ -618,7 +647,7 @@ export function ProgressPage({ state, go, open, route }) {
             >
               <div className="observation">
                 <div>
-                  <h3>先把记录补充完整</h3>
+                  <h3>饮食记录覆盖</h3>
                   <p>
                     近 {span} 天中，{span - recordedDays} 天没有饮食记录，可补记或核对。
                   </p>
@@ -626,7 +655,7 @@ export function ProgressPage({ state, go, open, route }) {
               </div>
               <div className="observation">
                 <div>
-                  <h3>变化需要更多背景</h3>
+                  <h3>体重变化</h3>
                   <p>
                     {weights.length >= 2
                       ? `这一期间首末测量相差 ${fmt(weights.at(-1).value - weights[0].value, 1)} 千克。测量条件可能影响结果。`

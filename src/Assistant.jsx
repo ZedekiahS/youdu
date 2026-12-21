@@ -245,7 +245,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
     <>
       <div className="page-heading">
         <div>
-          <h1>把生活里的问题，连起来</h1>
+          <h1>AI 助手</h1>
         </div>
         <span className="source-pill">
           <Sparkle size={18} />
@@ -303,7 +303,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
                 <span className="ai-avatar large">
                   <Sparkle size={32} />
                 </span>
-                <h2>从今天的小事聊起</h2>
+                <h2>今天想了解什么？</h2>
                 <p>
                   {state.settings.ai
                     ? "选择一个场景，查询来源或核对记录。"

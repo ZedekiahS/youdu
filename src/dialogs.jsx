@@ -121,8 +121,7 @@ function GoalTargets({ state }) {
 export function Modal({ modal, close, ...props }) {
   const ref = useRef();
   useEffect(() => {
-    const prev = document.activeElement,
-      old = document.body.style.overflow;
+    const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     ref.current?.querySelector("button,input")?.focus();
     const key = (e) => {
@@ -144,7 +143,6 @@ export function Modal({ modal, close, ...props }) {
     return () => {
       document.body.style.overflow = old;
       document.removeEventListener("keydown", key);
-      prev?.focus();
     };
   }, []);
   useEffect(() => {
@@ -446,7 +444,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     );
   if (modal.type === "quick")
     return (
-      <div className="module-grid">
+      <div className="module-grid quick-actions">
         {[
           ["meal", "饮食", ForkKnife],
           ["weight", "体重", Scales],
