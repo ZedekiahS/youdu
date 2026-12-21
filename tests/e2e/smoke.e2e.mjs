@@ -441,6 +441,18 @@ test("the weight chart shows the seven-day average, weekly change and distance t
     await trend.getByText("−0.3 千克").waitFor();
     await trend.getByText("4.7 千克").waitFor();
     await page.getByRole("img", { name: /7 天平均 72.7/ }).waitFor();
+    await page.goto(base + "progress");
+    await trend.waitFor();
+    // Measurements older than the chosen period must not appear as its trend.
+    await page.evaluate(() => {
+      const key = "youdu-disposable-prototype-v1-qa";
+      const saved = JSON.parse(localStorage.getItem(key));
+      for (const w of saved.state.weights) w.date = w.date.replace(/^\d{4}/, "2020");
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await page.reload();
+    await page.getByText("还没有体重记录").waitFor();
+    assert.equal(await trend.count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
   } finally {

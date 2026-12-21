@@ -679,7 +679,7 @@ export function ProgressPage({ state, go, open, route }) {
           </Section>
           <div className="dashboard-lower">
             <Section title="身体变化">
-              <WeightTrendSummary state={state} />
+              {weights.length > 0 && <WeightTrendSummary state={state} />}
               <WeightChart
                 weights={weights}
                 averages={weightAverages(state.weights)}
