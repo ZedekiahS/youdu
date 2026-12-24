@@ -245,6 +245,29 @@ test("a label food synced to a new device is found and logged offline before the
   }
 });
 
+test("foods already on the device stay usable while newly added libraries are missing", async () => {
+  const { context, page, errors } = await device({}, { libraryBlocked: true });
+  try {
+    const added = /\/data\/(packaged|dishes|fndds|mext)\//;
+    await context.route(added, (route) => route.abort());
+    await context.unroute(LIBRARY);
+    await page.goto(base + "food/foods");
+    await page.reload();
+    await page.getByText("有一部分食品还没存到这台设备上").waitFor();
+    const search = page.getByRole("searchbox", { name: "搜索食品" });
+    await search.fill("榴莲");
+    await page.locator(".food-row").first().waitFor();
+    await context.unroute(added);
+    await page.getByRole("button", { name: "重新读取资料库" }).click();
+    await search.fill("螺蛳粉");
+    await page.locator(".food-row").first().waitFor();
+    assert.equal(await page.getByText("有一部分食品还没存到这台设备上").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("the whole public library works offline on a device that never opened it", async () => {
   const { context, page, errors } = await device();
   try {
