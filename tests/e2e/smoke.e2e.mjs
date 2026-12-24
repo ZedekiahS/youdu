@@ -567,6 +567,82 @@ test("an unsent assistant draft survives a reload", async () => {
   await context.close();
 });
 
+test("one sentence becomes a checked meal, with unmatched food kept as pending", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // Canned model replies; the real service is never called here.
+  let ready = false;
+  const sent = [];
+  await context.route("**/__youdu-ai/**", async (route) => {
+    const request = route.request(),
+      name = new URL(request.url()).pathname.split("/").at(-1);
+    if (request.headers()["x-youdu-sync-code"] !== "246810")
+      return route.fulfill({ status: 401, json: { error: "同步码不正确" } });
+    if (name === "status") return route.fulfill({ json: { ready } });
+    const body = request.postDataJSON();
+    sent.push(body);
+    if (name === "meal")
+      return route.fulfill({
+        json: {
+          date: body.today,
+          meal: "午餐",
+          items: [
+            ["米饭", "一碗", ["米饭"]],
+            ["番茄炒蛋", "半盘", ["番茄炒蛋"]],
+            ["外星果", "一个", ["外星果"]],
+          ].map(([name, amountText, searchTerms]) => ({
+            name,
+            amountText,
+            grams: 150,
+            ml: null,
+            estimated: true,
+            searchTerms,
+          })),
+        },
+      });
+    const at = (index, words) => ({
+      index,
+      choice: body.items[index].candidates.findIndex((c) => c.startsWith(words)),
+    });
+    return route.fulfill({
+      json: {
+        picks: [at(0, "长粒白米饭（美国"), at(1, "番茄炒蛋（菜谱"), { index: 2, choice: null }],
+      },
+    });
+  });
+  const { page, errors } = await open(context, "food/diary");
+  await page.getByRole("button", { name: "一句话记餐" }).click();
+  await page.getByLabel(/同步码/).fill("246810");
+  await page.getByRole("button", { name: "连接" }).click();
+  await page.getByText("还没有填 Claude 密钥").waitFor();
+  ready = true;
+  await page.getByRole("button", { name: "我填好了" }).click();
+  await page.getByLabel("吃了什么、吃了多少").fill("中午一碗米饭，半盘番茄炒蛋，一个外星果");
+  await page.getByRole("button", { name: "识别" }).click();
+  const form = page.getByRole("form", { name: "核对这一餐" });
+  await form.waitFor();
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["text", "time", "today", "weekday"]);
+  await form.getByLabel("米饭的份量").fill("200");
+  await form.getByText("1 项没有对应食品").waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  const stored = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("youdu-disposable-prototype-v1-qa")).state);
+  const before = (await stored()).meals.length;
+  await form.getByRole("button", { name: "确认保存" }).click();
+  await page.getByRole("status").filter({ hasText: "1 项留作待核对" }).waitFor();
+  const after = await stored();
+  assert.equal(after.meals.length, before + 1);
+  const saved = after.meals.at(-1);
+  assert.equal(saved.title, "米饭、番茄炒蛋");
+  assert.equal(saved.items[0].grams, 200);
+  assert.ok(saved.items.length > 2);
+  assert.deepEqual(
+    after.pendingMeals.map((m) => [m.title, m.amountText]),
+    [["外星果", "一个"]],
+  );
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("a broken stored record shows a recovery screen instead of a blank page", async () => {
   const context = await browser.newContext();
   const { page } = await open(context);

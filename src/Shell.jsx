@@ -349,7 +349,6 @@ export function App() {
             >
               <Icon size={22} weight={active === id ? "fill" : "regular"} />
               <span>{name}</span>
-              {id === "assistant" && <small className="mini-badge">演示</small>}
             </a>
           ))}
         </nav>

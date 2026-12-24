@@ -55,13 +55,18 @@ export function lanSyncRelay(
     });
     response.end(body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body));
   };
-  server.middlewares.use(PREFIX, (request, response) => {
+  // Shared with the AI relay, so wrong codes on either path count together.
+  const authorize = (request) => {
     if (failures >= MAX_FAILURES)
-      return send(response, 423, { error: "同步码错误次数过多，请在电脑上重启预览服务器" });
-    if (request.headers["x-youdu-sync-code"] !== secret) {
-      failures++;
-      return send(response, 401, { error: "同步码不正确" });
-    }
+      return { status: 423, error: "同步码错误次数过多，请在电脑上重启预览服务器" };
+    if (request.headers["x-youdu-sync-code"] === secret) return null;
+    // Asking without a code is not a guess.
+    if (request.headers["x-youdu-sync-code"]) failures++;
+    return { status: 401, error: "同步码不正确" };
+  };
+  server.middlewares.use(PREFIX, (request, response) => {
+    const denied = authorize(request);
+    if (denied) return send(response, denied.status, { error: denied.error });
     const url = new URL(request.url, "http://local"),
       space = url.searchParams.get("space") === "qa" ? "qa" : "main",
       parts = url.pathname.split("/").filter(Boolean);
@@ -147,4 +152,5 @@ export function lanSyncRelay(
     }
     send(response, 405, { error: "不支持的操作" });
   });
+  return authorize;
 }

@@ -1,8 +1,9 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { lanSyncRelay } from "./scripts/lan-sync-relay.mjs";
+import { aiRelay } from "./scripts/ai-relay.mjs";
 
 // `npm run cert:lan` writes these (mkcert). With them the LAN preview is https,
 // which phones need for persistent storage, offline use and installing the app.
@@ -21,6 +22,16 @@ function serveLocalCa({ middlewares }) {
       "content-disposition": 'attachment; filename="youdu-local-ca.crt"',
     });
     response.end(readFileSync(cert.ca));
+  });
+}
+
+// LAN sync, and the AI relay behind the same code. The key has no VITE_ prefix,
+// so Vite never puts it into the page.
+function computerServices(server) {
+  const authorize = lanSyncRelay(server, { log: true });
+  aiRelay(server, {
+    authorize,
+    apiKey: () => loadEnv("", process.cwd(), "YOUDU_").YOUDU_ANTHROPIC_API_KEY?.trim(),
   });
 }
 
@@ -118,12 +129,12 @@ export default defineConfig({
       name: "exclude-private-downloads",
       configureServer(server) {
         protectPublicDownloads(server);
-        lanSyncRelay(server, { log: true });
+        computerServices(server);
       },
       configurePreviewServer(server) {
         protectPublicDownloads(server);
         serveLocalCa(server);
-        lanSyncRelay(server, { log: true });
+        computerServices(server);
       },
       generateBundle({ dir }, _bundle, isWrite) {
         const publicDir = this.environment.config.publicDir;

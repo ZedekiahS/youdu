@@ -1,0 +1,360 @@
+import React, { useEffect, useState } from "react";
+import { Sparkle } from "@phosphor-icons/react";
+import { TODAY, foodById, makeMeal, recipeById, recipes, totals, uid } from "./model";
+import { loadCatalog, loadFood } from "./catalog";
+import { findLabelFood, labelFoodEntries } from "./label-food.js";
+import { amountUnit } from "./nutrition-core.js";
+import { addMeal } from "./record-history.js";
+import { callComputer, readCode, saveCode } from "./lan-client";
+import {
+  amountFor,
+  applyPicks,
+  candidatesFor,
+  isRecipe,
+  readMeal,
+  recipeOf,
+  recipePortion,
+} from "./meal-sentence.js";
+import { DateInput } from "./DateInput";
+import { Btn, Help, Note, Nutri, Section, fmt } from "./ui";
+
+const SKIP = "skip";
+const ask = async (path, code, body) => {
+  const response = await callComputer("/__youdu-ai/" + path, code, {
+    ...(body && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  });
+  // An older preview server answers unknown paths with the page itself.
+  return response.json().catch(() => {
+    throw Object.assign(Error("电脑上的有度还是旧版本，请更新并重启预览服务器"), { status: 404 });
+  });
+};
+export function MealSentence({ state, update, notify, go }) {
+  const [code, setCode] = useState(readCode),
+    [status, setStatus] = useState("checking"),
+    [text, setText] = useState(""),
+    [busy, setBusy] = useState(""),
+    [error, setError] = useState(""),
+    [result, setResult] = useState(null);
+  async function check(value = code) {
+    setError("");
+    try {
+      setStatus((await ask("status", value)).ready ? "ready" : "key");
+    } catch (e) {
+      if (e.status === 401) saveCode("");
+      setStatus(e.status === 401 ? "code" : e.status === 404 ? "none" : "offline");
+      if (e.status !== 401 || value) setError(e.message);
+    }
+  }
+  useEffect(() => {
+    check();
+  }, []);
+  function submitCode(e) {
+    e.preventDefault();
+    const value = new FormData(e.currentTarget).get("code").trim();
+    saveCode(value);
+    setCode(value);
+    check(value);
+  }
+  // Fills in the food a row points at, and its amount in that food's own unit.
+  async function choose(item, choice) {
+    if (!choice || choice === SKIP || isRecipe(choice))
+      return { ...item, choice, food: null, amount: item.grams ?? "" };
+    const food = findLabelFood(state, choice) || (await loadFood(choice));
+    return { ...item, choice, food, amount: amountFor(item, food) };
+  }
+  async function read(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError("");
+    setResult(null);
+    setBusy("正在理解这句话…");
+    try {
+      const now = new Date(),
+        sentence = text.trim();
+      const entries = [...labelFoodEntries(state.customFoods), ...(await loadCatalog()).entries];
+      const parsed = readMeal(
+        await ask("meal", code, {
+          text: sentence,
+          today: TODAY,
+          weekday: "周" + "日一二三四五六"[now.getDay()],
+          time: now.toTimeString().slice(0, 5),
+        }),
+        TODAY,
+      );
+      if (!parsed.items.length) throw Error("这句话里没有听出吃了什么，请写上食物和份量");
+      setBusy("正在从食品库里找对应食品…");
+      let items = parsed.items.map((i) => ({
+        ...i,
+        options: candidatesFor(i.terms, entries, recipes),
+      }));
+      const searchable = items.some((i) => i.options.length);
+      let warning = "";
+      if (searchable)
+        try {
+          const picks = await ask("match", code, {
+            text: sentence,
+            items: items.map((i) => ({
+              name: i.name,
+              candidates: i.options.map((o) => o.label),
+            })),
+          });
+          items = applyPicks(items, picks);
+        } catch (e) {
+          warning = e.message + "。食物和份量已听懂，请自己选择对应食品";
+        }
+      const rows = await Promise.all(
+        items.map((i) =>
+          choose(i, i.choice || "").catch(() => ({ ...i, choice: "", food: null, amount: "" })),
+        ),
+      );
+      setResult({ id: uid(), sentence, date: parsed.date, meal: parsed.meal, rows });
+      setError(warning);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+  const setRow = (index, row) =>
+    setResult((r) => r && { ...r, rows: r.rows.map((x, i) => (i === index ? row : x)) });
+  async function change(index, choice) {
+    const before = result;
+    try {
+      const row = await choose(result.rows[index], choice);
+      setResult((r) =>
+        r?.id === before.id ? { ...r, rows: r.rows.map((x, i) => (i === index ? row : x)) } : r,
+      );
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  const itemsOf = (row) =>
+    !row.choice || row.choice === SKIP || !(Number(row.amount) > 0)
+      ? []
+      : isRecipe(row.choice)
+        ? recipePortion(recipeOf(row.choice, recipeById), Number(row.amount)).map((i) => ({
+            ...i,
+            snapshot: foodById[i.foodId],
+          }))
+        : [{ foodId: row.choice, grams: Number(row.amount), snapshot: row.food }];
+  const rows = result?.rows || [],
+    matched = rows.filter((r) => r.choice && r.choice !== SKIP),
+    waiting = rows.filter((r) => !r.choice);
+  function save(e) {
+    e.preventDefault();
+    const { id, date, meal, sentence } = result,
+      quantityMethod = new FormData(e.currentTarget).get("quantityMethod");
+    if (!date || date > TODAY) return setError("请核对日期");
+    const ok = update((s) => {
+      if (matched.length) {
+        const added = addMeal(s, {
+          ...makeMeal(
+            matched
+              .map((r) => r.name)
+              .join("、")
+              .slice(0, 100),
+            matched.flatMap(itemsOf),
+            meal,
+            date,
+          ),
+          id,
+          quantityMethod,
+        });
+        if (!added) throw Error("这句话已经保存过了");
+      }
+      waiting.forEach((r, i) =>
+        s.pendingMeals.push({
+          id: `${id}-${i}`,
+          ownerId: s.profileId,
+          title: r.name,
+          date,
+          meal,
+          amountText: r.amountText,
+          note: sentence,
+          source: "用户原始文字；营养待核对",
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      if (waiting.length) s.completeness[date] = "partial";
+    });
+    if (!ok) return;
+    setResult(null);
+    setText("");
+    setError("");
+    notify(waiting.length ? `已保存，其中 ${waiting.length} 项留作待核对` : "已保存到饮食日记");
+    go("food/diary/" + date);
+  }
+  return (
+    <Section title="一句话记餐" sub="由 Claude 听懂食物和份量，你核对后才保存">
+      {status === "checking" ? (
+        <p role="status" className="muted">
+          正在连接电脑…
+        </p>
+      ) : status === "none" ? (
+        <p className="muted">
+          用电脑运行 npm run preview:lan，再从它显示的地址打开有度，就可以在这里使用。
+        </p>
+      ) : status === "code" ? (
+        <form className="form" onSubmit={submitCode}>
+          <label>
+            同步码（电脑运行预览服务器时显示的 6 位数字）
+            <input name="code" inputMode="numeric" pattern="\d{6}" defaultValue={code} required />
+          </label>
+          <Btn type="submit" kind="secondary">
+            连接
+          </Btn>
+        </form>
+      ) : status === "key" ? (
+        <>
+          <p>
+            电脑上还没有填 Claude 密钥。把项目文件夹里的 .env.example 复制成
+            .env，填好密钥后点下面的按钮。
+          </p>
+          <Btn kind="secondary" onClick={() => check()}>
+            我填好了
+          </Btn>
+        </>
+      ) : status === "offline" ? (
+        <Btn kind="secondary" onClick={() => check()}>
+          重新连接
+        </Btn>
+      ) : (
+        <form className="form" onSubmit={read}>
+          <label>
+            吃了什么、吃了多少
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength="500"
+              rows="2"
+              placeholder="例如：中午吃了一碗米饭、半盘番茄炒蛋，喝了一杯豆浆"
+              required
+            />
+          </label>
+          <Btn type="submit" disabled={!!busy || !text.trim()}>
+            <Sparkle size={18} />
+            {busy ? "识别中…" : "识别"}
+          </Btn>
+        </form>
+      )}
+      {busy && <p role="status">{busy}</p>}
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <form className="form meal-sentence" aria-label="核对这一餐" onSubmit={save}>
+          <div className="form-grid">
+            <label>
+              日期
+              <DateInput
+                defaultValue={result.date}
+                max={TODAY}
+                onChange={(e) => {
+                  const date = e.target.value;
+                  setResult((r) => ({ ...r, date }));
+                }}
+                required
+              />
+            </label>
+            <label>
+              餐次
+              <select
+                value={result.meal}
+                onChange={(e) => {
+                  const meal = e.target.value;
+                  setResult((r) => ({ ...r, meal }));
+                }}
+              >
+                {["早餐", "午餐", "晚餐", "加餐"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {rows.map((row, index) => {
+            const items = itemsOf(row),
+              kcal = items.length ? totals(items).kcal : null;
+            return (
+              <fieldset key={index}>
+                <legend>
+                  {row.name}
+                  <small>
+                    {row.amountText}
+                    {row.estimated && " · 重量为 AI 估计"}
+                  </small>
+                </legend>
+                <label>
+                  对应食品
+                  <select
+                    aria-label={row.name + "对应的食品"}
+                    value={row.choice}
+                    onChange={(e) => change(index, e.target.value)}
+                  >
+                    <option value="">没有对应的，留作待核对</option>
+                    {row.options.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                    <option value={SKIP}>不记这一项</option>
+                  </select>
+                </label>
+                {row.choice && row.choice !== SKIP && (
+                  <label>
+                    吃了多少（{amountUnit(row.food)}）
+                    <input
+                      aria-label={row.name + "的份量"}
+                      type="number"
+                      min="0.1"
+                      max="10000"
+                      step="any"
+                      value={row.amount}
+                      onChange={(e) =>
+                        setRow(index, { ...row, amount: e.target.value, estimated: false })
+                      }
+                      required
+                    />
+                  </label>
+                )}
+                {items.length > 0 && (
+                  <p className="muted">
+                    {kcal == null ? "热量缺失" : `约 ${fmt(kcal)} 千卡`}
+                    {isRecipe(row.choice) && "，按菜谱用料比例计算，未计烹调损耗"}
+                  </p>
+                )}
+              </fieldset>
+            );
+          })}
+          <label>
+            份量依据
+            <select name="quantityMethod" defaultValue="估计">
+              <option>称量</option>
+              <option>包装标示份量</option>
+              <option>估计</option>
+            </select>
+          </label>
+          {matched.length > 0 && <Nutri value={totals(matched.flatMap(itemsOf))} detailed />}
+          {waiting.length > 0 && (
+            <Note>{waiting.length} 项没有对应食品，会留作待核对，不计入营养。</Note>
+          )}
+          <div className="workflow-actions">
+            <Btn type="submit" disabled={!matched.length && !waiting.length}>
+              确认保存
+            </Btn>
+            <Btn kind="secondary" type="button" onClick={() => setResult(null)}>
+              放弃
+            </Btn>
+          </div>
+        </form>
+      )}
+      <Help title="会发送什么">
+        点“识别”时，这句话、当前日期时间，以及食品库里可能匹配的食品名称（包括你自建的食品）会经你的电脑发给
+        Claude（Anthropic）。身体资料、报告和以往记录不会发送。热量和营养数值全部取自食品库，不由 AI
+        给出。
+      </Help>
+    </Section>
+  );
+}
