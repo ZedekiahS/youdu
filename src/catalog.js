@@ -7,8 +7,9 @@ const curated = new Map(foods.map((f) => [f.fdcId, f]));
 let cache, pending;
 const shards = new Map();
 async function json(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw Error("资料库暂时无法读取，请重试");
+  // fetch rejects with the browser's own English message when offline.
+  const res = await fetch(url).catch(() => null);
+  if (!res?.ok) throw Error("资料库暂时无法读取，请重试");
   return res.json();
 }
 // The list and search use compact name files; full name tables (with every

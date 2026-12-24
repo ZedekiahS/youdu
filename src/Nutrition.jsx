@@ -82,9 +82,11 @@ export function FoodPage({ state, go, route, open, update, notify }) {
     [chosenDate, setDate] = useState(route[2] || null);
   const date = chosenDate || TODAY;
   const meals = state.meals.filter((m) => m.date === date);
+  // The address holds the diary date, so back and reload return to that day.
   useEffect(() => {
     setDate(route[2] || null);
   }, [route[2]]);
+  const diaryDate = chosenDate || state.recordContext?.date;
   const rs = recipes.filter(
     (r) =>
       (
@@ -124,7 +126,10 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             aria-pressed={tab === id}
             onClick={() => {
               setQuery("");
-              go("food/" + id, ["foods", "recipes"].includes(id) ? state.recordContext : undefined);
+              go(
+                "food/" + id + (id === "diary" && diaryDate ? "/" + diaryDate : ""),
+                ["foods", "recipes"].includes(id) ? state.recordContext : undefined,
+              );
             }}
           >
             {name}
@@ -276,7 +281,11 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                 type="date"
                 max={TODAY}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDate(value);
+                  go("food/diary" + (value ? "/" + value : ""), undefined, true);
+                }}
               />
             </label>
             <Btn

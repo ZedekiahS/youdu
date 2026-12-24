@@ -165,7 +165,8 @@ export function App() {
     else if (profileWriter.token) reload();
     else profileWriter.acquire();
   };
-  const go = (path, context) => {
+  // `replace` updates the address of the current page without a new history entry.
+  const go = (path, context, replace = false) => {
     refreshToday();
     if (
       (context ||
@@ -176,7 +177,8 @@ export function App() {
       })
     )
       return;
-    location.hash = "/" + path;
+    if (replace) location.replace("#/" + path);
+    else location.hash = "/" + path;
   };
   const open = (type, props = {}) => {
     refreshToday();
@@ -316,6 +318,9 @@ export function App() {
     route,
   };
   const Screen = page === "today" ? Today : screens[page];
+  // Changing the diary date keeps the page mounted, so the date field keeps
+  // focus while typing and an open form keeps its text.
+  const screenPath = route.slice(0, page === "food" && route[1] === "diary" ? 2 : undefined);
   return (
     <div className="app">
       <a
@@ -398,7 +403,7 @@ export function App() {
           )}
           {Screen ? (
             <Suspense fallback={loading}>
-              <Screen key={edition + ":" + state.profileId + route.join("/")} {...common} />
+              <Screen key={edition + ":" + state.profileId + screenPath.join("/")} {...common} />
             </Suspense>
           ) : (
             <Empty title="页面不存在" action={<Btn onClick={() => go("today")}>回到今日</Btn>} />

@@ -3,7 +3,7 @@ import { CaretLeft, CaretRight, MagnifyingGlass, Plus, X } from "@phosphor-icons
 import { useCatalog } from "./catalog";
 import { searchCatalog } from "./catalog-core.js";
 import { MY_FOODS, labelFoodEntries } from "./label-food.js";
-import { Btn, Empty, fmt } from "./ui";
+import { Btn, Empty, Note, fmt } from "./ui";
 const pageSize = 20;
 export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCreate }) {
   const { data, error, retry } = useCatalog(),
@@ -12,10 +12,12 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
     [page, setPage] = useState(1),
     top = useRef(null);
   useEffect(() => setPage(1), [query, category, energy]);
-  if (error) return <Empty title={error} action={<Btn onClick={retry}>重新读取资料库</Btn>} />;
-  if (!data) return <p role="status">正在读取食品…</p>;
+  // The person's own foods are stored on this device, so they stay searchable
+  // while the public library is loading or cannot be read (for example offline).
+  const publicFoods = data?.entries || [],
+    loading = !data && !error;
   const mine = labelFoodEntries(state.customFoods),
-    result = searchCatalog([...mine, ...data.entries], query, category, energy),
+    result = searchCatalog([...mine, ...publicFoods], query, category, energy),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
   const changePage = (n) => {
@@ -56,7 +58,7 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             >
               <option value="全部">全部分类</option>
               <option>{MY_FOODS}</option>
-              {[...new Set(data.entries.map((f) => f.category))].map((c) => (
+              {[...new Set(publicFoods.map((f) => f.category))].map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
@@ -92,6 +94,15 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             </button>
           )}
         </div>
+        {loading && <p role="status">正在读取公共食品库…</p>}
+        {error && (
+          <Note tone="warning">
+            {error}。现在只能查到你自己录入的食品。{" "}
+            <button type="button" className="text-link" onClick={retry}>
+              重新读取资料库
+            </button>
+          </Note>
+        )}
         <div className="food-results-bar">
           <span role="status">
             {(query.trim() || category !== "全部" || energy !== "all") && (
@@ -137,9 +148,9 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             </FoodRow>
           ))}
         </div>
-        {!result.length && (
+        {!result.length && !loading && (
           <>
-            {category === MY_FOODS && !mine.length ? (
+            {!mine.length && (category === MY_FOODS || error) ? (
               <Empty
                 title="还没有自己录入的食品"
                 text="照包装上的营养标签填一次，以后就能直接搜到。"
