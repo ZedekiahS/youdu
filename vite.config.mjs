@@ -25,13 +25,13 @@ function serveLocalCa({ middlewares }) {
   });
 }
 
-// LAN sync, and the AI relay behind the same code. The key has no VITE_ prefix,
-// so Vite never puts it into the page.
+// LAN sync, and the AI relay behind the same code. The keys have no VITE_ prefix,
+// so Vite never puts them into the page.
 function computerServices(server) {
   const authorize = lanSyncRelay(server, { log: true });
   aiRelay(server, {
     authorize,
-    apiKey: () => loadEnv("", process.cwd(), "YOUDU_").YOUDU_ANTHROPIC_API_KEY?.trim(),
+    env: () => loadEnv("", process.cwd(), "YOUDU_"),
   });
 }
 

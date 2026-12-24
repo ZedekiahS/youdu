@@ -36,6 +36,7 @@ export function MealSentence({ day, state, update, notify, go }) {
   const target = /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= TODAY ? day : TODAY;
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
+    [service, setService] = useState(null),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
@@ -43,7 +44,9 @@ export function MealSentence({ day, state, update, notify, go }) {
   async function check(value = code) {
     setError("");
     try {
-      setStatus((await ask("status", value)).ready ? "ready" : "key");
+      const reply = await ask("status", value);
+      setService(reply);
+      setStatus(reply.ready ? "ready" : "key");
     } catch (e) {
       if (e.status === 401) saveCode("");
       setStatus(e.status === 401 ? "code" : e.status === 404 ? "none" : "offline");
@@ -79,6 +82,7 @@ export function MealSentence({ day, state, update, notify, go }) {
       const entries = [...labelFoodEntries(state.customFoods), ...(await loadCatalog()).entries];
       const parsed = readMeal(
         await ask("meal", code, {
+          provider: service.id,
           text: sentence,
           today: TODAY,
           weekday: "周" + "日一二三四五六"[now.getDay()],
@@ -98,6 +102,7 @@ export function MealSentence({ day, state, update, notify, go }) {
       if (searchable)
         try {
           const picks = await ask("match", code, {
+            provider: service.id,
             text: sentence,
             items: items.map((i) => ({
               name: i.name,
@@ -199,7 +204,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     go("food/diary/" + date);
   }
   return (
-    <Section title="一句话记餐" sub="由 Claude 听懂食物和份量，你核对后才保存">
+    <Section title="一句话记餐" sub={`由 ${service?.name || "AI"} 听懂食物和份量，你核对后才保存`}>
       {status === "checking" ? (
         <p role="status" className="muted">
           正在连接电脑…
@@ -221,8 +226,8 @@ export function MealSentence({ day, state, update, notify, go }) {
       ) : status === "key" ? (
         <>
           <p>
-            电脑上还没有填 Claude 密钥。把项目文件夹里的 .env.example 复制成
-            .env，填好密钥后点下面的按钮。
+            {service.problem}。把项目文件夹里的 .env.example 复制成
+            .env，按里面的说明填好后点下面的按钮。
           </p>
           <Btn kind="secondary" onClick={() => check()}>
             我填好了
@@ -366,8 +371,9 @@ export function MealSentence({ day, state, update, notify, go }) {
       )}
       <Help title="会发送什么">
         点“识别”时，这句话、当前日期时间，以及食品库里可能匹配的食品名称（包括你自建的食品）会经你的电脑发给
-        Claude（Anthropic）。身体资料、报告和以往记录不会发送。热量和营养数值全部取自食品库，不由 AI
-        给出。
+        {service?.name || "你在电脑上设定的 AI 服务"}
+        。身体资料、报告和以往记录不会发送。{service?.privacy}
+        热量和营养数值全部取自食品库，不由 AI 给出。
       </Help>
     </Section>
   );

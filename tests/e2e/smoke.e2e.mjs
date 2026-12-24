@@ -577,7 +577,12 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
       name = new URL(request.url()).pathname.split("/").at(-1);
     if (request.headers()["x-youdu-sync-code"] !== "246810")
       return route.fulfill({ status: 401, json: { error: "同步码不正确" } });
-    if (name === "status") return route.fulfill({ json: { ready } });
+    if (name === "status")
+      return route.fulfill({
+        json: ready
+          ? { ready, id: "openai", name: "OpenAI", privacy: "保留说明。" }
+          : { ready, problem: "电脑上还没有填 AI 服务的密钥" },
+      });
     const body = request.postDataJSON();
     sent.push(body);
     if (name === "meal")
@@ -621,14 +626,15 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
   await page.getByRole("button", { name: "一句话记餐" }).click();
   await page.getByLabel(/同步码/).fill("246810");
   await page.getByRole("button", { name: "连接" }).click();
-  await page.getByText("还没有填 Claude 密钥").waitFor();
+  await page.getByText("还没有填 AI 服务的密钥").waitFor();
   ready = true;
   await page.getByRole("button", { name: "我填好了" }).click();
+  await page.getByText("由 OpenAI 听懂").waitFor();
   await page.getByLabel("吃了什么、吃了多少").fill("中午一碗米饭，半盘番茄炒蛋，一个外星果");
   await page.getByRole("button", { name: "识别" }).click();
   const form = page.getByRole("form", { name: "核对这一餐" });
   await form.waitFor();
-  assert.deepEqual(Object.keys(sent[0]).sort(), ["text", "time", "today", "weekday"]);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["provider", "text", "time", "today", "weekday"]);
   const rice = form.getByLabel("米饭对应的食品"),
     cooked = await rice.inputValue(),
     uncached = await rice
