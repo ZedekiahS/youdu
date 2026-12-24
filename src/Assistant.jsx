@@ -27,7 +27,8 @@ import {
 } from "./workflows";
 
 export function AssistantPage({ state, go, update, getState, route, notify, accessNote }) {
-  const key = route.slice(1).join("/") || "general";
+  // "assistant/meal/日期" comes from the diary and only sets the day to record.
+  const key = (route[1] !== "meal" && route.slice(1).join("/")) || "general";
   const context =
     route[1] === "recipe"
       ? { type: "recipe", id: route[2] }
@@ -249,7 +250,9 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           <h1>AI 助手</h1>
         </div>
       </div>
-      {key === "general" && <MealSentence state={state} update={update} notify={notify} go={go} />}
+      {key === "general" && (
+        <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
+      )}
       <div className="assistant-layout">
         <section className={`chat-panel${messages.length ? "" : " is-empty"}`}>
           <div className="chat-top">

@@ -128,6 +128,9 @@ test("a reading is checked before it reaches the form", () => {
       ["饭", "一碗", null, null, false, ["饭"]],
     ],
   );
+  // A sentence without a date goes to the diary day it was opened from.
+  assert.equal(readMeal({ date: null }, "2026-12-24", "2026-12-20").date, "2026-12-20");
+  assert.equal(readMeal({ date: "2026-12-23" }, "2026-12-24", "2026-12-20").date, "2026-12-23");
   // Foods kept in millilitres take millilitres and are never converted from grams.
   assert.equal(amountFor(read.items[0], { basisUnit: "ml" }), 250);
   assert.equal(amountFor({ grams: 200, ml: null }, { basisUnit: "ml" }), "");

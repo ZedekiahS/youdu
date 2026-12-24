@@ -32,7 +32,8 @@ const ask = async (path, code, body) => {
     throw Object.assign(Error("电脑上的有度还是旧版本，请更新并重启预览服务器"), { status: 404 });
   });
 };
-export function MealSentence({ state, update, notify, go }) {
+export function MealSentence({ day, state, update, notify, go }) {
+  const target = /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= TODAY ? day : TODAY;
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
     [text, setText] = useState(""),
@@ -84,6 +85,7 @@ export function MealSentence({ state, update, notify, go }) {
           time: now.toTimeString().slice(0, 5),
         }),
         TODAY,
+        target,
       );
       if (!parsed.items.length) throw Error("这句话里没有听出吃了什么，请写上食物和份量");
       setBusy("正在从食品库里找对应食品…");
@@ -122,19 +124,26 @@ export function MealSentence({ state, update, notify, go }) {
   const setRow = (index, row) =>
     setResult((r) => r && { ...r, rows: r.rows.map((x, i) => (i === index ? row : x)) });
   async function change(index, choice) {
-    const before = result;
+    const { id } = result,
+      row = result.rows[index];
+    setError("");
+    setRow(index, { ...row, choice, food: null, loading: true });
+    let next;
     try {
-      const row = await choose(result.rows[index], choice);
-      setResult((r) =>
-        r?.id === before.id ? { ...r, rows: r.rows.map((x, i) => (i === index ? row : x)) } : r,
-      );
-      setError("");
+      next = { ...(await choose(row, choice)), loading: false };
     } catch (e) {
+      next = { ...row, choice: "", food: null, loading: false };
       setError(e.message);
     }
+    // A slower answer for an earlier choice must not replace the current one.
+    setResult((r) =>
+      r?.id === id && r.rows[index].choice === choice
+        ? { ...r, rows: r.rows.map((x, i) => (i === index ? next : x)) }
+        : r,
+    );
   }
   const itemsOf = (row) =>
-    !row.choice || row.choice === SKIP || !(Number(row.amount) > 0)
+    row.loading || !row.choice || row.choice === SKIP || !(Number(row.amount) > 0)
       ? []
       : isRecipe(row.choice)
         ? recipePortion(recipeOf(row.choice, recipeById), Number(row.amount)).map((i) => ({
@@ -236,6 +245,7 @@ export function MealSentence({ state, update, notify, go }) {
               required
             />
           </label>
+          {target !== TODAY && <p className="muted">没写日期时，记到 {target}。</p>}
           <Btn type="submit" disabled={!!busy || !text.trim()}>
             <Sparkle size={18} />
             {busy ? "识别中…" : "识别"}
@@ -302,7 +312,8 @@ export function MealSentence({ state, update, notify, go }) {
                     <option value={SKIP}>不记这一项</option>
                   </select>
                 </label>
-                {row.choice && row.choice !== SKIP && (
+                {row.loading && <p role="status">正在读取食品资料…</p>}
+                {!row.loading && row.choice && row.choice !== SKIP && (
                   <label>
                     吃了多少（{amountUnit(row.food)}）
                     <input
@@ -341,7 +352,10 @@ export function MealSentence({ state, update, notify, go }) {
             <Note>{waiting.length} 项没有对应食品，会留作待核对，不计入营养。</Note>
           )}
           <div className="workflow-actions">
-            <Btn type="submit" disabled={!matched.length && !waiting.length}>
+            <Btn
+              type="submit"
+              disabled={rows.some((r) => r.loading) || (!matched.length && !waiting.length)}
+            >
               确认保存
             </Btn>
             <Btn kind="secondary" type="button" onClick={() => setResult(null)}>

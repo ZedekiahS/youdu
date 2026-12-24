@@ -34,10 +34,10 @@ const tasks = {
 - ml：饮料和液体的毫升数，其他为 null。
 - estimated：克数或毫升数是你估计的为 true，原话直接给出的为 false。
 - searchTerms：2 到 4 个用来搜索食品库的简体中文短词，从最具体到最通用，包括常见别名。例如“西红柿炒鸡蛋”写 ["番茄炒蛋","西红柿炒鸡蛋"]，“白粥”写 ["白粥","稀饭","粥"]。
-date 是吃的日期，没说就是 today，不能晚于 today。meal 按原话判断，没说就按 time 判断。
+date 是吃的日期：原话说了哪天（如“昨天”）就按 today 推算，不能晚于 today；没说就是 null。meal 按原话判断，没说就按 time 判断。
 不要给出热量或任何营养数值。原话里没有吃喝的内容时，items 为空数组。`,
     schema: object({
-      date: { type: "string", description: "YYYY-MM-DD" },
+      date: { anyOf: [{ type: "string", description: "YYYY-MM-DD" }, { type: "null" }] },
       meal: { type: "string", enum: ["早餐", "午餐", "晚餐", "加餐"] },
       items: {
         type: "array",

@@ -583,7 +583,7 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
     if (name === "meal")
       return route.fulfill({
         json: {
-          date: body.today,
+          date: null,
           meal: "午餐",
           items: [
             ["米饭", "一碗", ["米饭"]],
@@ -609,7 +609,15 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
       },
     });
   });
-  const { page, errors } = await open(context, "food/diary");
+  // A food file that answers late, to change the choice while it loads.
+  let release;
+  const held = new Promise((r) => (release = r));
+  await context.route("**/data/sr-legacy/names-zh.json", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const day = new Date(Date.now() - 3 * 86400000).toLocaleDateString("sv-SE");
+  const { page, errors } = await open(context, "food/diary/" + day);
   await page.getByRole("button", { name: "一句话记餐" }).click();
   await page.getByLabel(/同步码/).fill("246810");
   await page.getByRole("button", { name: "连接" }).click();
@@ -621,6 +629,18 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
   const form = page.getByRole("form", { name: "核对这一餐" });
   await form.waitFor();
   assert.deepEqual(Object.keys(sent[0]).sort(), ["text", "time", "today", "weekday"]);
+  const rice = form.getByLabel("米饭对应的食品"),
+    cooked = await rice.inputValue(),
+    uncached = await rice
+      .locator("option")
+      .evaluateAll((all) => all.map((o) => o.value).find((v) => v.startsWith("usda-")));
+  await rice.selectOption(uncached);
+  assert.ok(await form.getByRole("button", { name: "确认保存" }).isDisabled());
+  await rice.selectOption("skip");
+  release();
+  await page.waitForTimeout(500);
+  assert.equal(await rice.inputValue(), "skip");
+  await rice.selectOption(cooked);
   await form.getByLabel("米饭的份量").fill("200");
   await form.getByText("1 项没有对应食品").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
@@ -633,6 +653,7 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
   assert.equal(after.meals.length, before + 1);
   const saved = after.meals.at(-1);
   assert.equal(saved.title, "米饭、番茄炒蛋");
+  assert.equal(saved.date, day);
   assert.equal(saved.items[0].grams, 200);
   assert.ok(saved.items.length > 2);
   assert.deepEqual(
