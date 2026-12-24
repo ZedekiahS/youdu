@@ -118,6 +118,14 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             </button>
           </Note>
         )}
+        {data?.incomplete && (
+          <Note tone="warning">
+            有一部分食品还没存到这台设备上，联网后再读取就能看到。{" "}
+            <button type="button" className="text-link" onClick={retry}>
+              重新读取资料库
+            </button>
+          </Note>
+        )}
         <div className="food-results-bar">
           <span role="status">
             {(query.trim() || category !== "全部" || energy !== "all" || source !== "全部") && (

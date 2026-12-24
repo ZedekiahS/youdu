@@ -32,9 +32,13 @@ export function loadCatalog() {
     json("/data/tfda/manifest.json"),
     json("/data/tfda/index.json"),
     json("/data/tfda/names-en-search.json"),
-    Promise.all(Object.values(LIBRARIES).map(loadLibrary)),
+    // An offline device may have the newest app but still the previous foods.
+    // A library it cannot read is left out for now instead of hiding the rest.
+    Promise.all(Object.values(LIBRARIES).map((d) => loadLibrary(d).catch(() => null))),
   ])
-    .then(([manifest, rows, names, tfdaManifest, tfdaEntries, tfdaEnglish, libraries]) => {
+    .then(([manifest, rows, names, tfdaManifest, tfdaEntries, tfdaEnglish, loaded]) => {
+      const libraries = loaded.filter(Boolean),
+        incomplete = libraries.length < loaded.length;
       if (names.sourceIndexSha256 !== manifest.indexSha256 || names.count !== rows.length)
         throw Error("中文名称版本与食品库不匹配，请重新核对资料");
       if (tfdaEntries.length !== tfdaManifest.count) throw Error("食药署索引与来源版本不匹配");
@@ -47,7 +51,8 @@ export function loadCatalog() {
         ...tfdaSearchEntry(e, tfdaEnglish),
         sourceLabel: "台湾食药署",
       }));
-      return (cache = {
+      const catalog = {
+        incomplete,
         manifest,
         rows,
         names,
@@ -59,7 +64,11 @@ export function loadCatalog() {
           .map((row) => usdaCatalogEntry(row, manifest, searchNameFor(row, names)))
           .concat(englishEntries, ...libraries.map((l) => l.entries))
           .sort((a, b) => Number(!!b.curated) - Number(!!a.curated)),
-      });
+      };
+      // Read the missing part again next time instead of keeping the gap.
+      if (incomplete) pending = null;
+      else cache = catalog;
+      return catalog;
     })
     .catch((e) => {
       pending = null;
@@ -112,12 +121,14 @@ export async function loadFood(id) {
     rows,
     manifest,
     names: compactNames,
+    tfdaEnglish,
     tfdaEntries,
     tfdaManifest,
     libraries,
   } = await loadCatalog();
   const directory = libraryOf(id);
   if (directory) {
+    if (!libraries[directory]) throw Error("资料库暂时无法读取，请重试");
     const { manifest, entries } = libraries[directory],
       entry = entries.find((e) => e.id === id);
     if (!entry) throw Error("没有找到这条食品");
@@ -149,7 +160,7 @@ export async function loadFood(id) {
       entry,
       (await shards.get(key))[entry.sourceCode],
       tfdaManifest,
-      tfdaEnglishFor(entry, await loadNames("/data/tfda/names-en.json", cache.tfdaEnglish)),
+      tfdaEnglishFor(entry, await loadNames("/data/tfda/names-en.json", tfdaEnglish)),
     ));
   }
   const row = rows.find((r) => "usda-" + r[0] === id);

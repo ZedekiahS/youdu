@@ -43,7 +43,9 @@ def tidy(value):
 
 
 MILLILITRES = re.compile(r'\d\s*(ml|cl|dl|l)(?![a-z])|毫升|公升|\d\s*升', re.I)
-GRAMS = re.compile(r'\d\s*(kg|g|公克|克|千克|公斤|斤)(?![a-z])|^\s*\d+(\.\d+)?\s*$', re.I)
+GRAMS = re.compile(r'\d\s*(kg|g|公克|克|千克|公斤|斤)(?![a-z])', re.I)
+# A bare number names no unit, so it says nothing about grams or millilitres.
+BARE_NUMBER = re.compile(r'\d+(\.\d+)?')
 # Names that may be a drink: without a printed quantity the label could be per
 # 100 g or per 100 ml, and this project never assumes one from the other.
 MAYBE_DRINK = re.compile(r'茶|奶|乳|汁|饮|可乐|可尔必思|咖啡|水$|拿铁|酒|露$|浆|汽水|苏打|优格|优酪|椰|饮料|雪碧|芬达|沙士|康普|汤$|醋$|生抽|老抽|酱油|油$|drink|juice|tea|milk|coffee|latte|soda|cola', re.I)
@@ -106,7 +108,7 @@ for row in sorted(rows, key=lambda r: (-len(r['quantity'].strip() and 'x'), r['l
     drinkish = MAYBE_DRINK.search(plain) and not SOLID_FORM.search(plain) or 'en:beverages,' in tags + ','
     if MILLILITRES.search(quantity):
         unit = 'ml'
-    elif GRAMS.search(quantity) or (not quantity and not drinkish):
+    elif GRAMS.search(quantity) or ((not quantity or BARE_NUMBER.fullmatch(quantity)) and not drinkish):
         unit = 'g'
     else:
         dropped['无法确定按克还是按毫升'] += 1
