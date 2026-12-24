@@ -261,7 +261,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
             </span>
             <div>
               <strong>资料查询</strong>
-              <p>本地规则演示，不使用 Claude</p>
+              <p>本地规则演示，不使用 AI 模型</p>
             </div>
             <label className="ai-enable">
               <span>启用演示</span>
@@ -510,8 +510,8 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
               <>
                 <p>可查询资料、汇总记录；暂不能自动安排训练。</p>
                 <Help title="关于助手演示">
-                  这里的对话按固定规则回答，不使用
-                  Claude。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
+                  这里的对话按固定规则回答，不使用 AI
+                  模型。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
                 </Help>
               </>
             )}

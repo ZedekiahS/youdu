@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { readFileSync, readdirSync } from "node:fs";
-import { aiRelay } from "../scripts/ai-relay.mjs";
+import { aiRelay, chooseProvider } from "../scripts/ai-relay.mjs";
 import { lanSyncRelay } from "../scripts/lan-sync-relay.mjs";
 import {
   amountFor,
@@ -19,35 +19,47 @@ const listen = async (handler) => {
 };
 const sentence = { text: "一碗米饭", today: "2026-12-24", weekday: "周四", time: "12:30" };
 
-test("the relay keeps the key on the computer, checks the code and caps requests", async () => {
-  // Stands in for api.anthropic.com, so the real SDK request is what gets checked.
-  const seen = [];
-  let answer = { status: 200, stop: "end_turn", text: '{"items":[]}' };
-  const claude = await listen((req, res) => {
+// One local server stands in for all three services, so the real requests are
+// what gets checked. `answer` is the reply text, or a refused status and error.
+const replies = {
+  "/v1/messages": (text) => ({
+    type: "message",
+    role: "assistant",
+    stop_reason: text ? "end_turn" : "schema_enforcement_failed",
+    content: [{ type: "text", text }],
+  }),
+  "/responses": (text) => ({
+    status: text ? "completed" : "incomplete",
+    output: [
+      { type: "reasoning", summary: [] },
+      { type: "message", content: [{ type: "output_text", text }] },
+    ],
+  }),
+  "/chat/completions": (text) => ({
+    choices: [{ finish_reason: text ? "stop" : "length", message: { content: text } }],
+  }),
+};
+async function setUp(env, limit) {
+  const seen = [],
+    answer = { text: '{"items":[]}' };
+  const service = await listen((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      seen.push({ headers: req.headers, body: JSON.parse(body) });
-      res.writeHead(answer.status, { "content-type": "application/json" });
+      const path = req.url.split("?")[0];
+      seen.push({ path, auth: req.headers.authorization, body: JSON.parse(body) });
+      res.writeHead(answer.status || 200, { "content-type": "application/json" });
       res.end(
         JSON.stringify(
-          answer.status === 200
-            ? {
-                type: "message",
-                role: "assistant",
-                stop_reason: answer.stop,
-                content: [{ type: "text", text: answer.text }],
-              }
-            : { type: "error", error: { type: "authentication_error", message: "bad key" } },
+          answer.status ? { type: "error", error: answer.error } : replies[path](answer.text),
         ),
       );
     });
   });
   const routes = [];
   const computer = { middlewares: { use: (path, fn) => routes.push([path, fn]) } };
-  let key = "";
   const authorize = lanSyncRelay(computer, { code: "123456", dir: false });
-  aiRelay(computer, { authorize, apiKey: () => key, baseURL: claude.url, limit: 3 });
+  aiRelay(computer, { authorize, env: () => env, baseURL: service.url, limit });
   const app = await listen((req, res) => {
     const [path, fn] = routes.find(([p]) => req.url.startsWith(p));
     req.url = req.url.slice(path.length);
@@ -63,46 +75,98 @@ test("the relay keeps the key on the computer, checks the code and caps requests
   };
   const log = console.error;
   console.error = () => {};
+  const close = () => {
+    console.error = log;
+    service.server.close();
+    app.server.close();
+  };
+  return { seen, answer, call, close };
+}
+
+test("the relay keeps the key on the computer, checks the code and caps requests", async () => {
+  const env = {},
+    { seen, answer, call, close } = await setUp(env, 3);
+  const body = { ...sentence, provider: "claude" };
   try {
     assert.equal((await call("status", null, "000000")).status, 401);
-    assert.deepEqual((await call("status")).body, { ready: false });
-    assert.equal((await call("meal", sentence)).status, 503);
-    key = "test-key";
-    assert.deepEqual((await call("status")).body, { ready: true });
-    assert.equal((await call("meal", { ...sentence, text: "饭".repeat(501) })).status, 400);
+    assert.equal((await call("status")).body.ready, false);
+    assert.equal((await call("meal", body)).status, 503);
+    env.YOUDU_ANTHROPIC_API_KEY = "test-key";
+    assert.equal((await call("status")).body.name, "Claude");
+    assert.equal((await call("meal", { ...body, text: "饭".repeat(501) })).status, 400);
+    // A page still showing another service, or none, sends nothing.
+    assert.equal((await call("meal", { ...body, provider: "openai" })).status, 409);
+    assert.equal((await call("meal", sentence)).status, 409);
     assert.equal(seen.length, 0);
 
-    // Extra fields from the page never reach the model.
-    assert.deepEqual(await call("meal", { ...sentence, weights: [70] }), {
-      status: 200,
-      body: { items: [] },
-    });
-    assert.equal(seen[0].headers.authorization, "Bearer test-key");
-    assert.deepEqual(JSON.parse(seen[0].body.messages[0].content), sentence);
-    assert.equal(seen[0].body.output_config.format.type, "json_schema");
-
-    answer = { status: 200, stop: "schema_enforcement_failed", text: "{" };
-    assert.equal((await call("meal", sentence)).status, 502);
-    answer = { status: 401 };
-    const rejected = await call("meal", sentence);
-    assert.equal(rejected.status, 502);
-    assert.match(rejected.body.error, /密钥/);
-    assert.ok(!JSON.stringify(rejected).includes("test-key"));
-    assert.equal((await call("meal", sentence)).status, 429);
+    assert.equal((await call("meal", body)).status, 200);
+    answer.text = "";
+    assert.equal((await call("meal", body)).status, 502);
+    answer.text = '{"other":1}';
+    assert.equal((await call("meal", body)).status, 502);
+    assert.equal((await call("meal", body)).status, 429);
     assert.equal(seen.length, 3);
   } finally {
-    console.error = log;
-    claude.server.close();
-    app.server.close();
+    close();
   }
 });
 
-test("the page never contains the key's name or the SDK", () => {
+for (const [id, keyName, path, input] of [
+  ["claude", "YOUDU_ANTHROPIC_API_KEY", "/v1/messages", (b) => b.messages[0].content],
+  ["openai", "YOUDU_OPENAI_API_KEY", "/responses", (b) => b.input],
+  ["deepseek", "YOUDU_DEEPSEEK_API_KEY", "/chat/completions", (b) => b.messages[1].content],
+])
+  test(`${id} gets only the sentence, and its errors are explained`, async () => {
+    const { seen, answer, call, close } = await setUp({ [keyName]: " test-key " });
+    // Extra fields from the page never reach the model.
+    const ask = () => call("meal", { ...sentence, provider: id, weights: [70] });
+    try {
+      assert.deepEqual(await ask(), { status: 200, body: { items: [] } });
+      assert.equal(seen[0].path, path);
+      assert.equal(seen[0].auth, "Bearer test-key");
+      assert.deepEqual(JSON.parse(input(seen[0].body)), sentence);
+      assert.ok(!JSON.stringify(seen[0].body).includes("weights"));
+      assert.ok(JSON.stringify(seen[0].body).includes("searchTerms"));
+      if (id === "openai") assert.equal(seen[0].body.store, false);
+      for (const [status, error, expected] of [
+        [401, { type: "authentication_error", message: "bad key" }, keyName],
+        [402, { type: "billing_error", message: "no balance" }, "额度"],
+        [400, { type: "invalid_request_error", message: "Other" }, "400"],
+      ]) {
+        Object.assign(answer, { status, error });
+        const failed = await ask();
+        assert.equal(failed.status, 502);
+        assert.ok(failed.body.error.includes(expected), failed.body.error);
+        assert.ok(!failed.body.error.includes("test-key"));
+      }
+      if (id !== "openai") return;
+      Object.assign(answer, { status: 429, error: { code: "credit_balance_exhausted" } });
+      assert.match((await ask()).body.error, /额度/);
+      Object.assign(answer, { status: 429, error: { code: "rate_limit_exceeded" } });
+      assert.match((await ask()).body.error, /限流/);
+    } finally {
+      close();
+    }
+  });
+
+test("the filled-in key picks the service, and .env can name one", () => {
+  const openai = { YOUDU_OPENAI_API_KEY: "o" },
+    deepseek = { YOUDU_DEEPSEEK_API_KEY: "d" };
+  assert.equal(chooseProvider(deepseek).id, "deepseek");
+  assert.equal(chooseProvider({ ...deepseek, ...openai }).id, "openai");
+  const named = chooseProvider({ ...deepseek, ...openai, YOUDU_AI_PROVIDER: " DeepSeek " });
+  assert.deepEqual([named.id, named.key], ["deepseek", "d"]);
+  // A named service without a key is a mistake to report, not to work around.
+  assert.match(chooseProvider({ ...openai, YOUDU_AI_PROVIDER: "claude" }).problem, /ANTHROPIC/);
+  assert.match(chooseProvider({ ...openai, YOUDU_AI_PROVIDER: "gemini" }).problem, /只能填/);
+  assert.ok(chooseProvider({}).problem);
+});
+
+test("the page never contains a key's name or a service address", () => {
   const dir = "dist/client/assets/";
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
     const built = readFileSync(dir + file, "utf8");
-    assert.ok(!built.includes("YOUDU_ANTHROPIC_API_KEY"), file);
-    assert.ok(!built.includes("api.anthropic.com"), file);
+    assert.doesNotMatch(built, /YOUDU_\w+_API_KEY|api\.(anthropic|openai|deepseek)\.com/, file);
   }
 });
 

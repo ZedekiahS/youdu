@@ -850,15 +850,15 @@ export function SourcesPage({ go }) {
             查看原始说明与图文
           </LinkOut>
         </Section>
-        <Section title="个人记录与 AI" sub="本机保存 · 仅一句话记餐使用 Claude">
+        <Section title="个人记录与 AI" sub="本机保存 · 仅一句话记餐使用 AI 模型">
           <span className="icon-tile beige">
             <ShieldCheck size={26} />
           </span>
           <h3>把事实和演示分清楚</h3>
           <p className="readable">
-            首次使用为无健康预设的个人档案，示例仅在独立体验档案中。手动录入记录保存时间与来源；上传资料保存原件，指标可人工核对录入。“一句话记餐”由
-            Claude
-            听懂食物和份量并从食品库挑选条目，营养数值全部取自食品库，经你确认后才保存。助手里的对话仍是固定规则，不具备开放问答和诊断能力。
+            首次使用为无健康预设的个人档案，示例仅在独立体验档案中。手动录入记录保存时间与来源；上传资料保存原件，指标可人工核对录入。“一句话记餐”由你在电脑上设定的
+            AI
+            服务听懂食物和份量并从食品库挑选条目，营养数值全部取自食品库，经你确认后才保存。助手里的对话仍是固定规则，不具备开放问答和诊断能力。
           </p>
           <button className="text-link" onClick={() => go("assistant")}>
             打开 AI 助手

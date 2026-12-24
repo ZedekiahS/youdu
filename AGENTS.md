@@ -76,3 +76,5 @@ User asked for the library to cover common foods from China and abroad, and requ
 ## Real AI requested 2026-12-24
 
 User asked to connect a real AI model instead of hiding the assistant demo. First use is logging a meal from one sentence: the model only reads foods and amounts and picks among library entries; nutrient values always come from the library, and nothing is saved before the user confirms. Calls go through the preview server on the user's computer. The API key lives only in `.env` there, never in the page, repository, backups or sync. Send only what the task needs, only when the user presses the button, and say on screen what is sent.
+
+User asked the same day for OpenAI and DeepSeek to work too. The key filled in `.env` decides the service; the screen always names the one in use and how it keeps data, and a request never goes to a service other than the one shown.

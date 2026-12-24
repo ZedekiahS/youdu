@@ -1,11 +1,12 @@
 // Real model calls for "一句话记餐", served by the dev and preview servers. The
-// API key stays on this computer (.env, ignored by git): the browser only talks
+// API key (OpenAI, Claude or DeepSeek) stays on this computer (.env, ignored by git): the browser only talks
 // to this path, with the same 6-digit code as LAN sync. The model reads names
 // and amounts and picks among library foods; it never supplies nutrient values.
 import Anthropic from "@anthropic-ai/sdk";
 
 const PREFIX = "/__youdu-ai",
-  MODEL = "claude-opus-5-6",
+  MAX_TOKENS = 16000,
+  TIMEOUT = 60_000,
   MAX_BYTES = 64 * 1024,
   DAILY_LIMIT = 200;
 const nullable = (type) => ({ anyOf: [{ type }, { type: "null" }] });
@@ -19,6 +20,7 @@ const text = (value, max) => typeof value === "string" && !!value.trim() && valu
 
 const tasks = {
   meal: {
+    list: "items",
     valid: (b) =>
       text(b?.text, 500) &&
       /^\d{4}-\d{2}-\d{2}$/.test(b.today) &&
@@ -53,6 +55,7 @@ date 是吃的日期：原话说了哪天（如“昨天”）就按 today 推�
     }),
   },
   match: {
+    list: "picks",
     valid: (b) =>
       text(b?.text, 500) &&
       Array.isArray(b.items) &&
@@ -89,29 +92,143 @@ date 是吃的日期：原话说了哪天（如“昨天”）就按 today 推�
   },
 };
 
-function explain(error) {
+// Text of the reply, or an error carrying `status` (refused by the service) or
+// `offline` (not reached). Both services take one plain JSON request.
+async function post(url, key, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + key },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT),
+  }).catch((e) => {
+    throw Object.assign(Error(e.message), { offline: true });
+  });
+  const reply = await response.json().catch(() => null);
+  if (response.ok) return reply;
+  const { code, type, message } = reply?.error || {};
+  throw Object.assign(Error(message || "HTTP " + response.status), {
+    status: response.status,
+    type: [code, type].filter(Boolean).join(" "),
+  });
+}
+
+// In order of preference when several keys are filled in and none is chosen.
+const providers = {
+  openai: {
+    name: "OpenAI",
+    keyName: "YOUDU_OPENAI_API_KEY",
+    baseURL: "https://api.openai.com/v1",
+    privacy:
+      "OpenAI 默认不用 API 内容训练模型，安全监测日志一般最多保留 30 天，法律或安全需要时会更久。",
+    async run(task, input, key, baseURL) {
+      const reply = await post(baseURL + "/responses", key, {
+        model: "gpt-6.2-sol",
+        store: false,
+        max_output_tokens: MAX_TOKENS,
+        reasoning: { effort: "low" },
+        text: {
+          format: { type: "json_schema", name: "reply", strict: true, schema: task.schema },
+        },
+        instructions: task.system,
+        input,
+      });
+      if (reply?.status !== "completed") throw Error("status " + reply?.status);
+      return reply.output
+        .filter((o) => o.type === "message")
+        .flatMap((o) => o.content)
+        .find((c) => c.type === "output_text").text;
+    },
+  },
+  claude: {
+    name: "Claude",
+    keyName: "YOUDU_ANTHROPIC_API_KEY",
+    // Fixed here because the SDK would otherwise follow an ANTHROPIC_BASE_URL
+    // set for other tools on this computer.
+    baseURL: "https://api.anthropic.com",
+    privacy: "Claude 由 Anthropic 提供，这个模型的请求内容会保留 30 天。",
+    async run(task, input, key, baseURL) {
+      const client = new Anthropic({ apiKey: key, baseURL, timeout: TIMEOUT, maxRetries: 1 });
+      const reply = await client.beta.messages
+        .create({
+          model: "claude-opus-5-6",
+          max_tokens: MAX_TOKENS,
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          output_config: { effort: "low", format: { type: "json_schema", schema: task.schema } },
+          system: task.system,
+          messages: [{ role: "user", content: input }],
+        })
+        .catch((e) => {
+          throw e instanceof Anthropic.APIConnectionError
+            ? Object.assign(Error(e.message), { offline: true })
+            : e;
+        });
+      if (reply.stop_reason !== "end_turn") throw Error("stop_reason " + reply.stop_reason);
+      return reply.content.filter((b) => b.type === "text").at(-1).text;
+    },
+  },
+  deepseek: {
+    name: "DeepSeek",
+    keyName: "YOUDU_DEEPSEEK_API_KEY",
+    baseURL: "https://api.deepseek.com",
+    privacy:
+      "DeepSeek 的隐私政策写明，数据存放在中国境内，输入可能用于改进模型；API 内容保留多久没有单独说明。",
+    async run(task, input, key, baseURL) {
+      // DeepSeek guarantees JSON but not a schema, so the shape goes into the prompt.
+      const reply = await post(baseURL + "/chat/completions", key, {
+        model: "deepseek-v4-pro",
+        max_tokens: MAX_TOKENS,
+        reasoning_effort: "low",
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `${task.system}\n\n只输出一个 JSON 对象，符合这个 JSON Schema：\n${JSON.stringify(task.schema)}`,
+          },
+          { role: "user", content: input },
+        ],
+      });
+      const choice = reply?.choices?.[0];
+      if (choice?.finish_reason !== "stop") throw Error("finish_reason " + choice?.finish_reason);
+      return choice.message.content;
+    },
+  },
+};
+
+// Which service to use, from the YOUDU_ settings in .env.
+export function chooseProvider(env) {
+  const wanted = env.YOUDU_AI_PROVIDER?.trim().toLowerCase();
+  if (wanted && !Object.hasOwn(providers, wanted))
+    return { problem: "电脑上 .env 里的 YOUDU_AI_PROVIDER 只能填 openai、claude 或 deepseek" };
+  const id = wanted || Object.keys(providers).find((p) => env[providers[p].keyName]?.trim()),
+    key = id && env[providers[id].keyName]?.trim();
+  if (key) return { id, key, ...providers[id] };
+  return {
+    problem: wanted
+      ? `电脑上 .env 里选了 ${providers[wanted].name}，但没有填 ${providers[wanted].keyName}`
+      : "电脑上还没有填 AI 服务的密钥",
+  };
+}
+
+function explain(error, { name, keyName }) {
+  const { status, offline, type = "" } = error;
+  if (offline) return `电脑连不上 ${name}，或等待超时，请检查电脑的网络后再试`;
+  if (status === 401) return `${name} 不接受电脑上的密钥，请核对 .env 里的 ${keyName}`;
+  if (status === 403) return `${name} 拒绝了请求：密钥没有权限，或所在地区不受支持`;
   if (
-    error instanceof Anthropic.AuthenticationError ||
-    error instanceof Anthropic.PermissionDeniedError
+    status === 402 ||
+    /balance|quota|billing|(spend|usage)_limit/i.test(type) ||
+    /credit balance/i.test(error.message)
   )
-    return "Claude 不接受电脑上的密钥，请核对 .env 里的 YOUDU_ANTHROPIC_API_KEY";
-  if (error instanceof Anthropic.RateLimitError) return "Claude 暂时限流或额度已用完，请稍后再试";
-  if (error instanceof Anthropic.APIConnectionError) return "电脑连不上 Claude，请检查电脑的网络";
-  if (error instanceof Anthropic.APIError)
-    return error.type === "billing_error" || /credit balance/i.test(error.message)
-      ? "Claude 的 API 额度不足，请在 Console 里核对"
-      : `Claude 没有完成这次请求（${error.status}），详情见电脑上的运行窗口`;
+    return `${name} 的 API 额度不足或已到消费上限，请到它的后台核对`;
+  if (status === 429) return `${name} 暂时限流，请稍后再试`;
+  if (status) return `${name} 没有完成这次请求（${status}），详情见电脑上的运行窗口`;
   return "没有得到可用的结果，请换个说法再试";
 }
 
-// `authorize(request)` returns null or { status, error }; `apiKey()` is read on
-// every request, so a key added to .env works without a restart.
-// The address is fixed here because the SDK would otherwise follow an
-// ANTHROPIC_BASE_URL set for other tools on this computer.
-export function aiRelay(
-  server,
-  { authorize, apiKey, baseURL = "https://api.anthropic.com", limit = DAILY_LIMIT },
-) {
+// `authorize(request)` returns null or { status, error }; `env()` is read on
+// every request, so a change to .env works without a restart. `baseURL` is for tests.
+export function aiRelay(server, { authorize, env, baseURL, limit = DAILY_LIMIT }) {
   let day = "",
     used = 0;
   const send = (response, status, body) => {
@@ -121,29 +238,22 @@ export function aiRelay(
     });
     response.end(JSON.stringify(body));
   };
-  async function run(task, body, key) {
-    const client = new Anthropic({ apiKey: key, baseURL, timeout: 60_000, maxRetries: 1 });
-    const reply = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: task.schema } },
-      system: task.system,
-      messages: [{ role: "user", content: JSON.stringify(task.input(body)) }],
-    });
-    if (reply.stop_reason !== "end_turn") throw Error("stop_reason " + reply.stop_reason);
-    return JSON.parse(reply.content.filter((b) => b.type === "text").at(-1).text);
-  }
   server.middlewares.use(PREFIX, (request, response) => {
     const denied = authorize(request);
     if (denied) return send(response, denied.status, { error: denied.error });
-    const name = new URL(request.url, "http://local").pathname.slice(1),
-      key = apiKey();
-    if (request.method === "GET" && name === "status") return send(response, 200, { ready: !!key });
-    const task = Object.hasOwn(tasks, name) ? tasks[name] : null;
+    const path = new URL(request.url, "http://local").pathname.slice(1),
+      provider = chooseProvider(env());
+    if (request.method === "GET" && path === "status")
+      return send(
+        response,
+        200,
+        provider.problem
+          ? { ready: false, problem: provider.problem }
+          : { ready: true, id: provider.id, name: provider.name, privacy: provider.privacy },
+      );
+    const task = Object.hasOwn(tasks, path) ? tasks[path] : null;
     if (!task || request.method !== "POST") return send(response, 404, { error: "未知地址" });
-    if (!key) return send(response, 503, { error: "电脑上还没有填 Claude 密钥" });
+    if (provider.problem) return send(response, 503, { error: provider.problem });
     const chunks = [];
     let bytes = 0;
     request.on("data", (chunk) => {
@@ -158,17 +268,27 @@ export function aiRelay(
         body = null;
       }
       if (!body || !task.valid(body)) return send(response, 400, { error: "内容无法读取或过长" });
+      // Never send to a service other than the one the page names on screen.
+      if (body.provider !== provider.id)
+        return send(response, 409, {
+          error: `电脑上的 AI 服务已换成 ${provider.name}，请刷新页面后再试`,
+        });
       const today = new Date().toDateString();
       if (day !== today) [day, used] = [today, 0];
       if (used >= limit)
         return send(response, 429, { error: `今天已请求 ${limit} 次，达到每日上限，明天再用` });
       used++;
       try {
-        send(response, 200, await run(task, body, key));
+        const input = JSON.stringify(task.input(body));
+        const reply = JSON.parse(
+          await provider.run(task, input, provider.key, baseURL || provider.baseURL),
+        );
+        if (!Array.isArray(reply?.[task.list])) throw Error("reply has no " + task.list);
+        send(response, 200, reply);
       } catch (e) {
         // The person's words are not logged, only what went wrong.
-        console.error("有度 AI 请求失败：" + e.message);
-        send(response, 502, { error: explain(e) });
+        console.error(`有度 AI 请求失败（${provider.name}）：${e.message}`);
+        send(response, 502, { error: explain(e, provider) });
       }
     });
   });
