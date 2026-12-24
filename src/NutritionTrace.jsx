@@ -3,7 +3,7 @@ import { UndoCorrection } from "./RecordRecovery";
 import React from "react";
 import { foodById, totals, TODAY, dateOffset, uid } from "./model";
 import { recentMeals, copySource, copyMealSlot, dayBefore } from "./quick-log.js";
-import { contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
+import { amountUnit, contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 export function MealPage({ state, route, go, open, update, notify }) {
   const meal = state.meals.find((m) => m.id === route[1]);
@@ -31,7 +31,7 @@ export function MealPage({ state, route, go, open, update, notify }) {
         )}
       </>
       <UndoCorrection kind="meals" record={meal} update={update} notify={notify} />
-      <Section title="这一餐的计算结果" sub="食品数值 × 实际克数 ÷ 100；采用保存时的版本">
+      <Section title="这一餐的计算结果" sub="食品数值 × 实际份量 ÷ 100；采用保存时的版本">
         <Nutri value={totals(meal.items)} detailed />
       </Section>
       <Section title="每项食品的贡献与依据">
@@ -44,7 +44,7 @@ export function MealPage({ state, route, go, open, update, notify }) {
             <div>
               <strong>{i.snapshot?.name || foodById[i.foodId]?.name}</strong>
               <p>
-                {i.grams} 克 · {i.snapshot?.state}
+                {i.grams} {amountUnit(i.snapshot)} · {i.snapshot?.state}
                 <br />
                 版本 {revisionOf(i.snapshot)} · {fmt(totals([i]).kcal)} 千卡
               </p>
@@ -110,7 +110,8 @@ export function NutrientTrace({ state, route, go }) {
                 {r.date} · {r.meal} · {r.snapshot.name}
               </strong>
               <p>
-                {r.grams} 克 × 每100克 {fmt(r.snapshot.nutrients[key], 2)} {unit} ÷ 100
+                {r.grams} {amountUnit(r.snapshot)} × 每100{amountUnit(r.snapshot)}{" "}
+                {fmt(r.snapshot.nutrients[key], 2)} {unit} ÷ 100
                 <br />
                 {r.revision}
               </p>

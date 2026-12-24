@@ -51,7 +51,7 @@ test("one nutrition calculation powers edited totals and provenance; absent fiel
   assert.equal(trace.mealId, "meal-test");
   assert.notEqual(mealFingerprint(meals), before);
   assert.throws(() => calculate([{ foodId: "missing", grams: 1 }]));
-  assert.throws(() => calculate([{ snapshot: { ...food, basisUnit: "ml" }, grams: 100 }]));
+  assert.throws(() => calculate([{ snapshot: { ...food, basisUnit: "oz" }, grams: 100 }]));
 });
 test("follow-along advances, freezes on pause, resumes and ends without inventing completed sets", () => {
   const run = {

@@ -21,6 +21,7 @@ import {
 import { remainingServings, portionItems } from "./workflows";
 import { estimateTargets, ACTIVITY } from "./targets.js";
 import { LabelFoodForm } from "./LabelFood";
+import { amountUnit } from "./nutrition-core.js";
 import { Btn, Note, Nutri, Empty, fmt } from "./ui";
 const titles = {
   weight: "记录体重",
@@ -647,7 +648,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             <>
               {items.map((i, idx) => (
                 <label key={idx}>
-                  {(i.snapshot || foodById[i.foodId]).name}（克）
+                  {(i.snapshot || foodById[i.foodId]).name}（
+                  {amountUnit(i.snapshot || foodById[i.foodId])}）
                   <input
                     type="number"
                     min="0"

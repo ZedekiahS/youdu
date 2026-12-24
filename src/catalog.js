@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { foods, foodById } from "./model";
 import { expandFood, nameFor, nameStatus } from "./catalog-core.js";
 import { expandTfdaFood, tfdaEnglishFor } from "./tfda-core.js";
+import { LIBRARIES, expandLibraryFood, libraryEntry, libraryOf } from "./library-core.js";
 import { searchNameFor, tfdaSearchEntry } from "./search-names.js";
 const curated = new Map(foods.map((f) => [f.fdcId, f]));
 let cache, pending;
@@ -11,6 +12,14 @@ async function json(url) {
   const res = await fetch(url).catch(() => null);
   if (!res?.ok) throw Error("资料库暂时无法读取，请重试");
   return res.json();
+}
+async function loadLibrary(directory) {
+  const [manifest, index] = await Promise.all([
+    json(`/data/${directory}/manifest.json`),
+    json(`/data/${directory}/index.json`),
+  ]);
+  if (index.length !== manifest.count) throw Error("食品索引与来源版本不匹配");
+  return { directory, manifest, entries: index.map((e) => libraryEntry(e, manifest)) };
 }
 // The list and search use compact name files; full name tables (with every
 // translation note) load only when a food's details are opened.
@@ -23,8 +32,9 @@ export function loadCatalog() {
     json("/data/tfda/manifest.json"),
     json("/data/tfda/index.json"),
     json("/data/tfda/names-en-search.json"),
+    Promise.all(Object.values(LIBRARIES).map(loadLibrary)),
   ])
-    .then(([manifest, rows, names, tfdaManifest, tfdaEntries, tfdaEnglish]) => {
+    .then(([manifest, rows, names, tfdaManifest, tfdaEntries, tfdaEnglish, libraries]) => {
       if (names.sourceIndexSha256 !== manifest.indexSha256 || names.count !== rows.length)
         throw Error("中文名称版本与食品库不匹配，请重新核对资料");
       if (tfdaEntries.length !== tfdaManifest.count) throw Error("食药署索引与来源版本不匹配");
@@ -33,7 +43,10 @@ export function loadCatalog() {
         tfdaEnglish.count !== tfdaEntries.length
       )
         throw Error("英文补译版本与食品库不匹配");
-      const englishEntries = tfdaEntries.map((e) => tfdaSearchEntry(e, tfdaEnglish));
+      const englishEntries = tfdaEntries.map((e) => ({
+        ...tfdaSearchEntry(e, tfdaEnglish),
+        sourceLabel: "台湾食药署",
+      }));
       return (cache = {
         manifest,
         rows,
@@ -41,9 +54,10 @@ export function loadCatalog() {
         tfdaManifest,
         tfdaEntries,
         tfdaEnglish,
+        libraries: Object.fromEntries(libraries.map((l) => [l.directory, l])),
         entries: rows
           .map((row) => usdaCatalogEntry(row, manifest, searchNameFor(row, names)))
-          .concat(englishEntries)
+          .concat(englishEntries, ...libraries.map((l) => l.entries))
           .sort((a, b) => Number(!!b.curated) - Number(!!a.curated)),
       });
     })
@@ -65,6 +79,7 @@ export function usdaCatalogEntry(row, manifest, translation) {
     kcal: row[3],
     aliases: f?.aliases || [],
     curated: !!f,
+    sourceLabel: "美国农业部",
     needsReview: translation.status === "needs-review",
     identityNote: translation.notes?.[0] || "",
   };
@@ -93,7 +108,31 @@ function loadNames(url, compact) {
 }
 export async function loadFood(id) {
   if (foodById[id]) return foodById[id];
-  const { rows, manifest, names: compactNames, tfdaEntries, tfdaManifest } = await loadCatalog();
+  const {
+    rows,
+    manifest,
+    names: compactNames,
+    tfdaEntries,
+    tfdaManifest,
+    libraries,
+  } = await loadCatalog();
+  const directory = libraryOf(id);
+  if (directory) {
+    const { manifest, entries } = libraries[directory],
+      entry = entries.find((e) => e.id === id);
+    if (!entry) throw Error("没有找到这条食品");
+    const key = directory + "/foods";
+    if (!shards.has(key))
+      shards.set(
+        key,
+        json(`/data/${key}.json`).catch((e) => {
+          shards.delete(key);
+          throw e;
+        }),
+      );
+    const raw = (await shards.get(key))[entry.sourceCode];
+    return (foodById[id] = expandLibraryFood(entry, raw, manifest, directory));
+  }
   if (id.startsWith("tfda-")) {
     const entry = tfdaEntries.find((e) => e.id === id);
     if (!entry) throw Error("没有找到这条食品");

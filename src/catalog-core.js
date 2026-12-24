@@ -104,13 +104,55 @@ const hints = {
   生: "raw",
   熟: "cooked",
 };
-export function searchCatalog(entries, query, category = "全部", energy = "all") {
+// Mainland words for foods the libraries list under another name. Each entry
+// only widens the search; the source names stay on screen.
+const synonyms = {
+  方便面: ["泡麵", "速食麵", "即食面", "instant noodle", "ramen noodle"],
+  泡面: ["泡麵", "速食麵", "方便面", "ramen noodle"],
+  水饺: ["水餃", "饺子"],
+  饺子: ["水餃", "水饺", "dumpling"],
+  馄饨: ["餛飩", "云吞", "抄手"],
+  云吞: ["餛飩", "馄饨", "雲吞"],
+  寿司: ["壽司", "sushi"],
+  粽子: ["粽"],
+  烧麦: ["燒賣", "烧卖"],
+  烧卖: ["燒賣", "烧麦"],
+  咸鸭蛋: ["鴨鹹蛋", "鹹鴨蛋"],
+  粉丝: ["冬粉"],
+  魔芋: ["蒟蒻", "konjac"],
+  生抽: ["淡色醬油", "酱油"],
+  腊肠: ["香腸"],
+  火腿肠: ["香腸"],
+  圆白菜: ["甘藍", "甘蓝", "包菜", "卷心菜"],
+  卷心菜: ["甘藍", "甘蓝", "包菜", "圆白菜"],
+  包菜: ["甘藍", "甘蓝", "卷心菜", "圆白菜"],
+  西红柿: ["番茄"],
+  番茄: ["西红柿"],
+  土豆: ["馬鈴薯", "马铃薯", "potato"],
+  红薯: ["甘薯", "地瓜", "sweet potato"],
+  菠萝: ["鳳梨", "凤梨"],
+  酸奶: ["優格", "優酪乳", "yogurt"],
+  奶酪: ["乾酪", "起司", "芝士", "cheese"],
+  芝士: ["乾酪", "起司", "奶酪", "cheese"],
+  三文鱼: ["鮭魚", "鲑"],
+  金枪鱼: ["鮪魚", "tuna"],
+  披萨: ["比薩", "pizza"],
+  薯条: ["馬鈴薯條", "french fr"],
+  汉堡: ["漢堡", "hamburger"],
+  意面: ["意大利面", "義大利麵", "spaghetti"],
+  冰淇淋: ["冰激凌", "ice cream"],
+};
+export function searchCatalog(entries, query, category = "全部", energy = "all", source = "全部") {
   const q = query.trim().toLowerCase(),
-    translated = hints[q];
+    translated = hints[q],
+    wider = synonyms[q];
   // Search hints for comparable seasoning samples; keep the source names on screen.
   const seasoningTerms = { P0700401: "生抽", P0700501: "减盐生抽 低钠生抽 减盐酱油" };
-  return entries.filter(
+  const textOf = (f) =>
+    `${f.name} ${f.originalName} ${f.fdcId || f.sourceCode || ""} ${(f.aliases || []).join(" ")} ${seasoningTerms[f.sourceCode] || ""}`.toLowerCase();
+  const found = entries.filter(
     (f) =>
+      (source === "全部" || f.sourceLabel === source) &&
       (category === "全部" || f.category === category) &&
       (energy === "all" ||
         (Number.isFinite(f.kcal) &&
@@ -122,11 +164,18 @@ export function searchCatalog(entries, query, category = "全部", energy = "all
                 ? f.kcal > 300
                 : false))) &&
       (!q ||
-        `${f.name} ${f.originalName} ${f.fdcId || f.sourceCode || ""} ${(f.aliases || []).join(" ")} ${seasoningTerms[f.sourceCode] || ""}`
-          .toLowerCase()
-          .includes(q) ||
-        (translated && f.originalName.toLowerCase().includes(translated))),
+        textOf(f).includes(q) ||
+        (translated && f.originalName.toLowerCase().includes(translated)) ||
+        wider?.some((w) => textOf(f).includes(w))),
   );
+  if (!q) return found;
+  // Exact and leading matches first; the library order decides the rest.
+  const rank = (f) => {
+    const names = [f.name, ...(f.aliases || [])].map((n) => (n || "").toLowerCase());
+    return names.includes(q) ? 0 : names[0].startsWith(q) ? 1 : names[0].includes(q) ? 2 : 3;
+  };
+  const ranks = new Map(found.map((f) => [f, rank(f)]));
+  return found.sort((a, b) => ranks.get(a) - ranks.get(b));
 }
 
 // This is literal catalog lookup, not semantic matching or a nutrition recommendation.

@@ -9,15 +9,16 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
   const { data, error, retry } = useCatalog(),
     [category, setCategory] = useState("全部"),
     [energy, setEnergy] = useState("all"),
+    [source, setSource] = useState("全部"),
     [page, setPage] = useState(1),
     top = useRef(null);
-  useEffect(() => setPage(1), [query, category, energy]);
+  useEffect(() => setPage(1), [query, category, energy, source]);
   // The person's own foods are stored on this device, so they stay searchable
   // while the public library is loading or cannot be read (for example offline).
   const publicFoods = data?.entries || [],
     loading = !data && !error;
   const mine = labelFoodEntries(state.customFoods),
-    result = searchCatalog([...mine, ...publicFoods], query, category, energy),
+    result = searchCatalog([...mine, ...publicFoods], query, category, energy, source),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
   const changePage = (n) => {
@@ -76,12 +77,26 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
               <option value="300+">大于 300 千卡</option>
             </select>
           </label>
-          {(category !== "全部" || energy !== "all") && (
+          <label>
+            来源
+            <select
+              aria-label="数据来源"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            >
+              <option value="全部">全部来源</option>
+              {[...new Set(publicFoods.map((f) => f.sourceLabel))].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          {(category !== "全部" || energy !== "all" || source !== "全部") && (
             <button
               className="text-link filter-reset"
               onClick={() => {
                 setCategory("全部");
                 setEnergy("all");
+                setSource("全部");
               }}
             >
               重置筛选
@@ -105,7 +120,7 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
         )}
         <div className="food-results-bar">
           <span role="status">
-            {(query.trim() || category !== "全部" || energy !== "all") && (
+            {(query.trim() || category !== "全部" || energy !== "all" || source !== "全部") && (
               <>
                 找到 {fmt(result.length)} 项{result.length > 0 && " · "}
               </>
@@ -137,13 +152,14 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
               <span className="food-identity">
                 <strong>{f.name}</strong>
                 {f.stateSummary && <small>{f.stateSummary}</small>}
+                {f.sourceLabel && <small className="muted">来源：{f.sourceLabel}</small>}
                 {f.needsReview && (
                   <small className="muted">{f.identityWarning ? "品种待核对" : "名称待核对"}</small>
                 )}
               </span>
               <span className="food-kcal">
                 {fmt(f.kcal)}
-                <small>千卡 / 100 克</small>
+                <small>千卡 / 100 {f.unit === "ml" ? "毫升" : "克"}</small>
               </span>
             </FoodRow>
           ))}

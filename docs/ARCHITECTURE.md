@@ -10,7 +10,7 @@
 | `src/profile-writer.js` | 多页面单一编辑锁（IndexedDB 版本升级） |
 | `src/*.jsx` | 各页面与弹窗 |
 | `src/*.js` | 不依赖界面的纯逻辑：迁移与备份（`storage-core.js`）、导入校验（`validate-profile.js`）、记录删除/恢复/更正（`record-history.js`）、训练与份量（`workflows.js`）、营养计算（`nutrition-core.js`）、资料库适配（`catalog*.js`、`tfda-core.js`、`search-names.js`） |
-| `public/data/` | USDA 与食药署资料分片、清单与名称表 |
+| `public/data/` | USDA 与食药署资料分片、清单与名称表；`packaged/`、`dishes/`、`fndds/`、`mext/` 是格式相同的四个补充库 |
 | `public/motion/` | 动作视频、封面与关键姿势 |
 | `scripts/` | 从固定源包重建资料的脚本 |
 | `worker/index.js` | Sites 部署用的 SPA 回退 Worker |
@@ -47,7 +47,7 @@
 
 ## 离线与安装
 
-构建时生成 `sw.js`（模板在 `src/sw/service-worker.js`），预缓存应用外壳；`/data/`、`/images/`、`/motion/` 中的非视频文件用到时缓存。应用外壳存好后，`src/offline-library.js` 在后台把 `public/data/` 下的全部 JSON（约 22 MB，清单在构建时生成，新增文件自动包含）存进按版本命名的缓存，逐个核对构建时写入的 SHA-256；中断后下次打开、恢复联网或回到应用时继续，内容没变就不重新下载。新版本全部存完才切换，之前一直使用上一个完整版本。“我的”页显示是否已存完。只在安全上下文（https 或本机地址）注册。`npm run cert:lan` 用 mkcert 生成 `certs/`，`vite.config.mjs` 发现证书后让预览服务器使用 https，并在 `/youdu-local-ca.crt` 提供根证书（只有公钥证书）。`vite.http.config.mjs` 保留 http，用于取回旧地址下的记录。
+构建时生成 `sw.js`（模板在 `src/sw/service-worker.js`），预缓存应用外壳；`/data/`、`/images/`、`/motion/` 中的非视频文件用到时缓存。应用外壳存好后，`src/offline-library.js` 在后台把 `public/data/` 下的全部 JSON（约 25 MB，清单在构建时生成，新增文件自动包含）存进按版本命名的缓存，逐个核对构建时写入的 SHA-256；中断后下次打开、恢复联网或回到应用时继续，内容没变就不重新下载。新版本全部存完才切换，之前一直使用上一个完整版本。“我的”页显示是否已存完。只在安全上下文（https 或本机地址）注册。`npm run cert:lan` 用 mkcert 生成 `certs/`，`vite.config.mjs` 发现证书后让预览服务器使用 https，并在 `/youdu-local-ca.crt` 提供根证书（只有公钥证书）。`vite.http.config.mjs` 保留 http，用于取回旧地址下的记录。
 
 ## 备份与导入
 
@@ -63,7 +63,7 @@
 
 ## 资料库加载
 
-食品列表首次搜索时读取两份索引和两份精简名称文件（`names-zh-search.json`、`names-en-search.json`）。打开食品详情时再读取对应分片和完整名称表，并核对来源身份、单位与版本。精简名称文件由 `node scripts/build-search-names.mjs` 从完整名称表生成，测试会检查二者完全一致。
+食品列表首次搜索时读取各库索引和两份精简名称文件（`names-zh-search.json`、`names-en-search.json`）。四个补充库由 `src/library-core.js` 统一读取：每库三个文件，`index.json`（列表）、`foods.json`（数值与逐项说明）、`manifest.json`（来源、许可、校验值），编号前缀决定属于哪个库。食品的 `basisUnit` 为 `ml` 时，份量按毫升计算和显示，且不能作为按克称量的菜谱用料。打开食品详情时再读取对应分片和完整名称表，并核对来源身份、单位与版本。精简名称文件由 `node scripts/build-search-names.mjs` 从完整名称表生成，测试会检查二者完全一致。
 
 ## 出错时
 

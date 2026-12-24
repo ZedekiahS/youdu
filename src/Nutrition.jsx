@@ -804,7 +804,9 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                       {ingredientFood(i).sourceId === LABEL_SOURCE
                         ? ingredientFood(i).source
                         : ingredientFood(i).sourceCode
-                          ? "食药署 · " + ingredientFood(i).sourceCode
+                          ? (ingredientFood(i).sourceLabel || "食药署") +
+                            " · " +
+                            ingredientFood(i).sourceCode
                           : "USDA · FDC " + ingredientFood(i).fdcId}{" "}
                       · {ingredientFood(i).version}
                     </p>

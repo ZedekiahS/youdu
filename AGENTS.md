@@ -68,3 +68,7 @@ User authorized four sequential deliveries, followed by one verified GitHub push
 ## Package-label foods and weight trend requested 2026-12-21
 
 Foods entered from a package label are the user's own records: keep them visibly marked “本人按标签录入” and separate from the sourced libraries. Store what the label prints, leave unlisted nutrients missing, and never convert millilitres to grams by assumption. The weight trend uses measured days only and needs two measurements in a seven-day window.
+
+## Common Chinese and foreign foods requested 2026-12-24
+
+User asked for the library to cover common foods from China and abroad, and requires that the source is always explicit: every row in the food list shows a short source label, and details give the original record, version, licence and link. Dishes without an official record are this project's own estimates, labelled “有度估算” with their ingredient list, never presented as measured. Label data entered by volunteers is labelled as such. Only add data whose licence allows public redistribution. Foods labelled per 100 ml are logged in millilitres.

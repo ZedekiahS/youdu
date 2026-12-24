@@ -7,6 +7,9 @@ export const nutrientLabels = {
   fiber: "膳食纤维",
   sodium: "钠",
 };
+// Amounts live in `grams`. Foods labelled per 100 ml are recorded in
+// millilitres instead and never converted to grams.
+export const amountUnit = (food) => (food?.basisUnit === "ml" ? "毫升" : "克");
 export const revisionOf = (f) => f?.revision || `sr2018-${f?.fdcId}-r1`;
 export function calculate(items = [], lookup = {}) {
   const out = Object.fromEntries(nutrientKeys.map((k) => [k, 0]));
@@ -17,7 +20,8 @@ export function calculate(items = [], lookup = {}) {
     const f = item.snapshot || lookup[item.foodId];
     if (!f || !Number.isFinite(item.grams) || item.grams < 0)
       throw new Error("食品或份量无效，请核对原始记录");
-    if (f.basisUnit && f.basisUnit !== "g") throw new Error("此食品不是克基准，不能直接换算");
+    if (f.basisUnit && !["g", "ml"].includes(f.basisUnit))
+      throw new Error("此食品不是克或毫升基准，不能直接换算");
     for (const k of nutrientKeys) {
       const v = f.nutrients?.[k];
       if (v == null) {
