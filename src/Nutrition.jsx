@@ -333,6 +333,10 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             </div>
             <div className="diary-meals">
               <div className="manual-record">
+                <Btn kind="secondary" onClick={() => go("assistant/meal/" + date)}>
+                  <Sparkle size={18} />
+                  一句话记餐
+                </Btn>
                 <PendingFood state={state} update={update} notify={notify} go={go} date={date} />
               </div>
               {["早餐", "午餐", "晚餐", "加餐"].map((meal) => (

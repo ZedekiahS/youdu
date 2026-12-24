@@ -435,3 +435,27 @@
 .form-grid .label-energy-field {
   grid-column: 1 / -1;
 }
+
+.meal-sentence {
+  margin-top: 24px;
+}
+
+.meal-sentence fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.meal-sentence legend {
+  float: left;
+  font-weight: 600;
+}
+
+.meal-sentence legend small {
+  margin-left: 10px;
+  font-weight: 400;
+  color: var(--muted);
+}

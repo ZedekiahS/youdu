@@ -12,6 +12,7 @@ import {
   ForkKnife,
 } from "@phosphor-icons/react";
 import { TODAY, recipeById, foodById, totals, uid, STORE_KEY } from "./model";
+import { MealSentence } from "./MealSentence";
 import { Btn, Section, Disclosure, Help, Note, fmt } from "./ui";
 import {
   proposeAdjustment,
@@ -26,7 +27,8 @@ import {
 } from "./workflows";
 
 export function AssistantPage({ state, go, update, getState, route, notify, accessNote }) {
-  const key = route.slice(1).join("/") || "general";
+  // "assistant/meal/日期" comes from the diary and only sets the day to record.
+  const key = (route[1] !== "meal" && route.slice(1).join("/")) || "general";
   const context =
     route[1] === "recipe"
       ? { type: "recipe", id: route[2] }
@@ -247,11 +249,10 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
         <div>
           <h1>AI 助手</h1>
         </div>
-        <span className="source-pill">
-          <Sparkle size={18} />
-          本地规则演示
-        </span>
       </div>
+      {key === "general" && (
+        <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
+      )}
       <div className="assistant-layout">
         <section className={`chat-panel${messages.length ? "" : " is-empty"}`}>
           <div className="chat-top">
@@ -259,8 +260,8 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
               <Sparkle size={24} />
             </span>
             <div>
-              <strong>有度助手</strong>
-              <p>仅支持预设场景</p>
+              <strong>资料查询</strong>
+              <p>本地规则演示，不使用 Claude</p>
             </div>
             <label className="ai-enable">
               <span>启用演示</span>
@@ -509,7 +510,8 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
               <>
                 <p>可查询资料、汇总记录；暂不能自动安排训练。</p>
                 <Help title="关于助手演示">
-                  尚未接入语言模型。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
+                  这里的对话按固定规则回答，不使用
+                  Claude。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
                 </Help>
               </>
             )}

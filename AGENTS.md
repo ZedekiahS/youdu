@@ -72,3 +72,7 @@ Foods entered from a package label are the user's own records: keep them visibly
 ## Common Chinese and foreign foods requested 2026-12-24
 
 User asked for the library to cover common foods from China and abroad, and requires that the source is always explicit: every row in the food list shows a short source label, and details give the original record, version, licence and link. Dishes without an official record are this project's own estimates, labelled “有度估算” with their ingredient list, never presented as measured. Label data entered by volunteers is labelled as such. Only add data whose licence allows public redistribution. Foods labelled per 100 ml are logged in millilitres.
+
+## Real AI requested 2026-12-24
+
+User asked to connect a real AI model instead of hiding the assistant demo. First use is logging a meal from one sentence: the model only reads foods and amounts and picks among library entries; nutrient values always come from the library, and nothing is saved before the user confirms. Calls go through the preview server on the user's computer. The API key lives only in `.env` there, never in the page, repository, backups or sync. Send only what the task needs, only when the user presses the button, and say on screen what is sent.

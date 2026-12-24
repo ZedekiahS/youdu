@@ -7,45 +7,18 @@ import { allocatedServings } from "./workflows.js";
 import { batchReservations } from "./batch-portions.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
-import { profileWriter, reportStore, STORE_KEY, SANDBOX, uid } from "./model";
+import { profileWriter, reportStore, STORE_KEY, uid } from "./model";
+import { callComputer, readCode, saveCode } from "./lan-client";
 import { Btn, Section, Help, Note } from "./ui";
 
-const CODE_KEY = "youdu-sync-code",
-  BASE = "/__youdu-sync/";
-const readCode = () => {
-  try {
-    return localStorage.getItem(CODE_KEY) || "";
-  } catch {
-    return "";
-  }
-};
+const BASE = "/__youdu-sync/";
 const deviceName = () =>
   /iPhone|iPad/.test(navigator.userAgent)
     ? "iPhone/iPad"
     : /Android/.test(navigator.userAgent)
       ? "Android"
       : "电脑";
-async function call(path, code, options = {}) {
-  let response;
-  try {
-    response = await fetch(BASE + path + (SANDBOX ? "?space=qa" : ""), {
-      ...options,
-      cache: "no-store",
-      headers: { "x-youdu-sync-code": code, ...(options.headers || {}) },
-    });
-  } catch {
-    throw Error("连不上电脑。请确认电脑正在运行预览服务器，且手机和电脑在同一 Wi-Fi");
-  }
-  if (response.ok) return response;
-  const detail = await response.json().catch(() => null);
-  const error = Error(
-    response.status === 404 && !detail
-      ? "这个地址没有同步服务。请用电脑上 npm run preview:lan 提供的地址打开"
-      : detail?.error || "同步失败（" + response.status + "）",
-  );
-  error.status = response.status;
-  throw error;
-}
+const call = (path, code, options) => callComputer(BASE + path, code, options);
 const newReports = (local, merged) =>
   merged.reports.filter((r) => !local.reports.some((x) => x.id === r.id));
 
@@ -70,14 +43,10 @@ export function LanSync({ state, setState, getState, notify, update }) {
   useEffect(() => {
     check();
   }, []);
-  function saveCode(e) {
+  function submitCode(e) {
     e.preventDefault();
     const value = new FormData(e.currentTarget).get("code").trim();
-    try {
-      localStorage.setItem(CODE_KEY, value);
-    } catch {
-      // Keep it for this page only.
-    }
+    saveCode(value);
     setCode(value);
     check(value);
   }
@@ -291,7 +260,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
           用电脑运行 npm run preview:lan，再从它显示的地址打开有度，就可以在这里同步。
         </p>
       ) : status === "code" || !code ? (
-        <form className="form" onSubmit={saveCode}>
+        <form className="form" onSubmit={submitCode}>
           <label>
             同步码（电脑运行预览服务器时显示的 6 位数字）
             <input name="code" inputMode="numeric" pattern="\d{6}" defaultValue={code} required />
