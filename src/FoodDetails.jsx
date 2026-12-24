@@ -6,6 +6,9 @@ import { tfdaStateSummary } from "./tfda-core.js";
 import React, { useState, useEffect } from "react";
 import { ArrowLeft, Plus, Sparkle } from "@phosphor-icons/react";
 import { foodById, recipeById, totals, round } from "./model";
+import { LABEL_SOURCE, findLabelFood, isLabelFoodId } from "./label-food.js";
+import { LabelSource } from "./LabelFood";
+import { RemoveRecord, UndoCorrection } from "./RecordRecovery";
 import { Btn, Section, Empty, Note, Nutri, fmt, LinkOut } from "./ui";
 
 function EnglishNameDetails({ translation: t }) {
@@ -57,7 +60,7 @@ function readView(key) {
   }
 }
 
-export function FoodDetail({ state, go, route, open, update }) {
+export function FoodDetail({ state, go, route, open, update, notify }) {
   const recordAt = route.indexOf("record"),
     revisionAt = route.indexOf("revision");
   const record = recordAt >= 0 ? state.meals.find((m) => m.id === route[recordAt + 1]) : null;
@@ -73,12 +76,17 @@ export function FoodDetail({ state, go, route, open, update }) {
       }
     : null;
   const current = draft?.ingredients.find((i) => i.foodId === route[1]);
-  const f = recordAt >= 0 ? stored : current?.snapshot || foodById[route[1]];
+  const f =
+    recordAt >= 0
+      ? stored
+      : current?.snapshot || findLabelFood(state, route[1]) || foodById[route[1]];
+  const byLabel = f?.sourceId === LABEL_SOURCE,
+    own = byLabel && !record && !recipe && state.customFoods.find((x) => x.id === f.id);
   const [loading, setLoading] = useState(!f),
     [loadError, setLoadError] = useState("");
   useEffect(() => {
     let active = true;
-    if (!f && recordAt < 0) {
+    if (!f && recordAt < 0 && !isLabelFoodId(route[1])) {
       loadFood(route[1])
         .then(() => {
           if (active) setLoading(false);
@@ -118,6 +126,14 @@ export function FoodDetail({ state, go, route, open, update }) {
       <Empty
         title={loadError}
         action={<Btn onClick={() => go("food/foods", state.recordContext)}>返回食品库重试</Btn>}
+      />
+    );
+  if (!f && recordAt < 0 && isLabelFoodId(route[1]))
+    return (
+      <Empty
+        title="这条自建食品已删除"
+        text="吃过的记录不受影响。可以在食品营养页底部恢复。"
+        action={<Btn onClick={() => go("food/foods", state.recordContext)}>回到食品营养</Btn>}
       />
     );
   if (!f || (revisionAt >= 0 && revisionOf(f) !== route[revisionAt + 1]))
@@ -206,6 +222,14 @@ export function FoodDetail({ state, go, route, open, update }) {
             >
               标准 100 克
             </button>
+            {f.servingGrams && (
+              <button
+                className={mode === "standard" && manual === f.servingGrams ? "selected" : ""}
+                onClick={() => selectView("standard", f.servingGrams)}
+              >
+                包装 1 份 {f.servingGrams} 克
+              </button>
+            )}
           </div>
           <label className="food-weight">
             查看份量
@@ -245,130 +269,147 @@ export function FoodDetail({ state, go, route, open, update }) {
               <Plus size={18} />
               单独记入一餐
             </Btn>
-            <Btn
-              kind="secondary"
-              onClick={() =>
-                go(
-                  chatKey
-                    ? chatRoute
-                    : "assistant/food/" + f.id + (recipe ? "/recipe/" + recipe.id : ""),
-                )
-              }
-            >
-              <Sparkle size={18} />
-              {chatKey ? "继续原对话" : "带着这条食品问 AI"}
-            </Btn>
+            {!byLabel && (
+              <Btn
+                kind="secondary"
+                onClick={() =>
+                  go(
+                    chatKey
+                      ? chatRoute
+                      : "assistant/food/" + f.id + (recipe ? "/recipe/" + recipe.id : ""),
+                  )
+                }
+              >
+                <Sparkle size={18} />
+                {chatKey ? "继续原对话" : "带着这条食品问 AI"}
+              </Btn>
+            )}
           </div>
+          {own && (
+            <div className="workflow-actions">
+              <button className="text-link" onClick={() => open("labelFood", { entry: own })}>
+                按标签更正
+              </button>
+              <UndoCorrection kind="customFoods" record={own} update={update} notify={notify} />
+              <RemoveRecord kind="customFoods" record={own} update={update} notify={notify} />
+            </div>
+          )}
           {recipe && <Note>此处只记录这项食材。整道菜请回到菜谱记录个人份量，避免重复计入。</Note>}
         </Section>
         <details className="panel food-source">
-          <summary>数据来源与译名说明</summary>
-          <div className="food-source-content">
-            <p>{f.region || "美国历史数据；不代表中国同名食品"}</p>
-            <p>
-              版本：{revisionOf(f)} · {f.verification || "历史记录快照"}
-            </p>
-            <dl className="source-dl">
-              <dt>机构</dt>
-              <dd>{f.organization || "USDA FoodData Central"}</dd>
-              <dt>数据集</dt>
-              <dd>{f.dataset ? `${f.dataset} · ${f.version}` : "SR Legacy · 2018-04"}</dd>
-              <dt>原始编号</dt>
-              <dd>{f.sourceCode || f.fdcId}</dd>
-              <dt>原始名称</dt>
-              <dd>{f.originalName}</dd>
-              {f.sourceCode && (
-                <>
-                  <dt>来源英文</dt>
-                  <dd lang="en">{f.originalEnglishName || "来源未提供"}</dd>
-                </>
-              )}
-              {f.originalDescription && (
-                <>
-                  <dt>样品原始描述</dt>
-                  <dd>{f.originalDescription}</dd>
-                </>
-              )}
-              <dt>发布日期</dt>
-              <dd>{f.publicationDate}</dd>
-              <dt>本次提取</dt>
-              <dd>{f.verifiedAt || "历史快照未记录核对日期"}</dd>
-              <dt>使用许可</dt>
-              <dd>{f.license || "CC0 1.0"}</dd>
-            </dl>
-            <LinkOut href={f.sourceUrl}>查看官方来源</LinkOut>
-            {f.attribution && (
+          <summary>{byLabel ? "标签原始数值" : "数据来源与译名说明"}</summary>
+          {byLabel ? (
+            <LabelSource food={f} />
+          ) : (
+            <div className="food-source-content">
+              <p>{f.region || "美国历史数据；不代表中国同名食品"}</p>
               <p>
-                {f.attribution} <LinkOut href={f.licenseUrl}>完整授权条款</LinkOut>
+                版本：{revisionOf(f)} · {f.verification || "历史记录快照"}
               </p>
-            )}
-            <Note>
-              {f.identityNote ||
-                "中文是本项目提供的显示名称，原始英文与 FDC 编号决定食品身份。生熟、品种、部位和品牌不可直接互换。"}
-            </Note>
-            {f.translation && (
-              <Section title="中文译名与核对状态" sub={nameStatus(f.translation)}>
-                <p>{f.translation.method}</p>
-                <p>
-                  译名版本：{f.translation.version}。营养版本：{revisionOf(f)}。
-                </p>
-                {f.translation.notes.length ? (
-                  <ul>
-                    {f.translation.notes.map((note) => (
-                      <li key={note}>{note}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>术语表未检出保留疑点；这不代表已经过逐条专业审核，记餐前仍需核对实际食物。</p>
+              <dl className="source-dl">
+                <dt>机构</dt>
+                <dd>{f.organization || "USDA FoodData Central"}</dd>
+                <dt>数据集</dt>
+                <dd>{f.dataset ? `${f.dataset} · ${f.version}` : "SR Legacy · 2018-04"}</dd>
+                <dt>原始编号</dt>
+                <dd>{f.sourceCode || f.fdcId}</dd>
+                <dt>原始名称</dt>
+                <dd>{f.originalName}</dd>
+                {f.sourceCode && (
+                  <>
+                    <dt>来源英文</dt>
+                    <dd lang="en">{f.originalEnglishName || "来源未提供"}</dd>
+                  </>
                 )}
-                <LinkOut href="/data/sr-legacy/names-zh.json">查看中文名称表与原文对应</LinkOut>
-              </Section>
-            )}
-            {f.englishTranslation && <EnglishNameDetails translation={f.englishTranslation} />}
-            <details>
-              <summary>逐项营养字段与原始依据</summary>
-              {Object.entries(nutrientLabels).map(([k, label]) => {
-                const field = f.fields?.[k];
-                return (
-                  <div className="facts-row" key={k}>
-                    <span>
-                      {label}
-                      <small>
-                        {{
-                          missing: "缺失",
-                          estimated: "来源为估算/计算",
-                          reported: "来源报告值",
-                          "reported-zero": "来源报告为零",
-                        }[field?.status] || "历史来源报告值"}
-                      </small>
-                    </span>
-                    <span>
-                      {fmt(f.nutrients[k], 2)}{" "}
-                      {field?.unit || (k === "kcal" ? "KCAL" : k === "sodium" ? "MG" : "G")}
-                      <small>
-                        来源行 {field?.sourceRowId || "见原始数据"} · {field?.derivation}
-                      </small>
-                    </span>
-                  </div>
-                );
-              })}
-              <a
-                href={f.evidenceUrl || "/data/food-evidence.json"}
-                target="_blank"
-                rel="noreferrer"
-              >
-                本条食品所在原始数据摘录
-              </a>
-              <br />
-              <a
-                href={f.manifestUrl || "/data/sr-legacy/manifest.json"}
-                target="_blank"
-                rel="noreferrer"
-              >
-                完整库字段定义、来源与校验值
-              </a>
-            </details>
-          </div>
+                {f.originalDescription && (
+                  <>
+                    <dt>样品原始描述</dt>
+                    <dd>{f.originalDescription}</dd>
+                  </>
+                )}
+                <dt>发布日期</dt>
+                <dd>{f.publicationDate}</dd>
+                <dt>本次提取</dt>
+                <dd>{f.verifiedAt || "历史快照未记录核对日期"}</dd>
+                <dt>使用许可</dt>
+                <dd>{f.license || "CC0 1.0"}</dd>
+              </dl>
+              <LinkOut href={f.sourceUrl}>查看官方来源</LinkOut>
+              {f.attribution && (
+                <p>
+                  {f.attribution} <LinkOut href={f.licenseUrl}>完整授权条款</LinkOut>
+                </p>
+              )}
+              <Note>
+                {f.identityNote ||
+                  "中文是本项目提供的显示名称，原始英文与 FDC 编号决定食品身份。生熟、品种、部位和品牌不可直接互换。"}
+              </Note>
+              {f.translation && (
+                <Section title="中文译名与核对状态" sub={nameStatus(f.translation)}>
+                  <p>{f.translation.method}</p>
+                  <p>
+                    译名版本：{f.translation.version}。营养版本：{revisionOf(f)}。
+                  </p>
+                  {f.translation.notes.length ? (
+                    <ul>
+                      {f.translation.notes.map((note) => (
+                        <li key={note}>{note}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>
+                      术语表未检出保留疑点；这不代表已经过逐条专业审核，记餐前仍需核对实际食物。
+                    </p>
+                  )}
+                  <LinkOut href="/data/sr-legacy/names-zh.json">查看中文名称表与原文对应</LinkOut>
+                </Section>
+              )}
+              {f.englishTranslation && <EnglishNameDetails translation={f.englishTranslation} />}
+              <details>
+                <summary>逐项营养字段与原始依据</summary>
+                {Object.entries(nutrientLabels).map(([k, label]) => {
+                  const field = f.fields?.[k];
+                  return (
+                    <div className="facts-row" key={k}>
+                      <span>
+                        {label}
+                        <small>
+                          {{
+                            missing: "缺失",
+                            estimated: "来源为估算/计算",
+                            reported: "来源报告值",
+                            "reported-zero": "来源报告为零",
+                          }[field?.status] || "历史来源报告值"}
+                        </small>
+                      </span>
+                      <span>
+                        {fmt(f.nutrients[k], 2)}{" "}
+                        {field?.unit || (k === "kcal" ? "KCAL" : k === "sodium" ? "MG" : "G")}
+                        <small>
+                          来源行 {field?.sourceRowId || "见原始数据"} · {field?.derivation}
+                        </small>
+                      </span>
+                    </div>
+                  );
+                })}
+                <a
+                  href={f.evidenceUrl || "/data/food-evidence.json"}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  本条食品所在原始数据摘录
+                </a>
+                <br />
+                <a
+                  href={f.manifestUrl || "/data/sr-legacy/manifest.json"}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  完整库字段定义、来源与校验值
+                </a>
+              </details>
+            </div>
+          )}
         </details>
       </div>
     </>

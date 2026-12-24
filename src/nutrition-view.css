@@ -426,3 +426,12 @@
     aspect-ratio: 1.7;
   }
 }
+
+.label-energy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.form-grid .label-energy-field {
+  grid-column: 1 / -1;
+}

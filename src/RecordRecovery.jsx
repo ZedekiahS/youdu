@@ -62,9 +62,11 @@ export function DeletedRecords({ kind, state, update, notify }) {
                       ? `${record.meal} · ${record.amountText}`
                       : kind === "meals"
                         ? record.meal
-                        : kind === "workouts"
-                          ? `${record.duration} 分钟 · ${record.sets} 组`
-                          : `${record.value} ${kind === "weights" ? "千克" : "厘米"}`}
+                        : kind === "customFoods"
+                          ? record.brand || "本人按标签录入"
+                          : kind === "workouts"
+                            ? `${record.duration} 分钟 · ${record.sets} 组`
+                            : `${record.value} ${kind === "weights" ? "千克" : "厘米"}`}
                 </p>
                 {conflict && <p>{conflict}。可按原日期恢复这条活动，解除与安排的关联。</p>}
                 <Btn

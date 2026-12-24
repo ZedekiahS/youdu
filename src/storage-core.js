@@ -25,6 +25,7 @@ const owned = [
   "measurements",
   "indicators",
   "pendingMeals",
+  "customFoods",
 ];
 export function mealEntryRoute([page, tab] = []) {
   return (
@@ -40,7 +41,14 @@ export function migrateState(input, id = "legacy-local", route) {
   s.profileId ||= id;
   s.otherProfiles ||= {};
   for (const k of lists) s[k] ||= [];
-  for (const k of ["measurements", "indicators", "combos", "deletedRecords", "pendingMeals"])
+  for (const k of [
+    "measurements",
+    "indicators",
+    "combos",
+    "deletedRecords",
+    "pendingMeals",
+    "customFoods",
+  ])
     s[k] ||= [];
   // Older forms accepted whitespace. Preserve the record and its evidence while
   // making the missing text explicit, including recoverable records and history.

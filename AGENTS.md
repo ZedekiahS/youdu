@@ -64,3 +64,7 @@ Keep customized recipes discoverable in “我的配方” independently of favo
 ## Review closure authorized 2026-11-12
 
 User authorized four sequential deliveries, followed by one verified GitHub push and review handoff to the existing ChatGPT conversation “有度优化计划”: record/date/plan continuity, report/indicator management, full-catalog assistant lookup, then real preparation-batch family portions. Reuse existing source facts, snapshots, record-history, backup and UI controls. Keep explicit historical dates and started workout dates stable across midnight. Record mutations invalidate completeness. Report deletion is permanent and distinct from recoverable record deletion; retain a retryable deletion request before deleting its local blob. Shared-batch portions count all participating local profiles; individual backup/restore detaches batch identities and preserves portions already allocated elsewhere without exporting other members’ records. Do not present literal catalog search as model understanding. Keep testing isolated with sandbox=1 and clearly distinguish pure-state tests, browser interactions and physical-device acceptance.
+
+## Package-label foods and weight trend requested 2026-12-21
+
+Foods entered from a package label are the user's own records: keep them visibly marked “本人按标签录入” and separate from the sourced libraries. Store what the label prints, leave unlisted nutrients missing, and never convert millilitres to grams by assumption. The weight trend uses measured days only and needs two measurements in a seven-day window.

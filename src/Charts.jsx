@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from "react";
 import { Empty, fmt } from "./ui";
 
 // Small hand-drawn SVG charts. They replace a 380 KB chart library for two
-// simple charts: one line of measurements and one row of daily bars.
+// simple charts: one line of measurements (with an optional average) and one row of daily bars.
 const H = 245,
   PAD = { top: 24, right: 23, bottom: 32, left: 46 },
   TICK = { fontSize: 12, fill: "var(--muted)" };
@@ -57,15 +57,23 @@ function Grid({ ticks, y, width, digits }) {
   ));
 }
 
-export function WeightChart({ weights, unit = "千克", label = "体重" }) {
+export function WeightChart({ weights, unit = "千克", label = "体重", averages, target }) {
   const [ref, width] = useWidth(),
     fillId = useId(),
     [active, setActive] = useState(null);
   if (!weights.length)
     return <Empty title={"还没有" + label + "记录"} text="从一次测量开始，保留真实的变化。" />;
   const values = weights.map((w) => w.value),
-    lo = Math.min(...values) - 0.5,
-    hi = Math.max(...values) + 0.5,
+    means = weights.map((w) => averages?.[w.date] ?? null),
+    trend = means.some((v) => v != null),
+    all = [...values, ...means.filter((v) => v != null)],
+    dataLo = Math.min(...all) - 0.5,
+    dataHi = Math.max(...all) + 0.5,
+    // A distant goal would flatten the line, so it is drawn only when near.
+    reach = dataHi - dataLo,
+    goal = target > 0 && target >= dataLo - reach && target <= dataHi + reach ? target : null,
+    lo = goal == null ? dataLo : Math.min(dataLo, goal - 0.3),
+    hi = goal == null ? dataHi : Math.max(dataHi, goal + 0.3),
     ticks = niceTicks(lo, hi),
     min = Math.min(lo, ticks[0]),
     max = Math.max(hi, ticks.at(-1)),
@@ -74,15 +82,33 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
     y = (v) => PAD.top + ((max - v) / (max - min || 1)) * (H - PAD.top - PAD.bottom),
     points = weights.map((w, i) => `${x(i)},${y(w.value)}`).join(" "),
     every = labelEvery(weights.length, width),
+    // Split where a measurement has no average instead of bridging the gap.
+    segments = means.reduce(
+      (out, v, i) => {
+        if (v == null) out.push([]);
+        else out.at(-1).push(`${x(i)},${y(v)}`);
+        return out;
+      },
+      [[]],
+    ),
     shown = active == null ? null : weights[active];
+  const reading = (i) =>
+    `${weights[i].date} · ${label} ${fmt(weights[i].value, 1)} ${unit}` +
+    (means[i] == null ? "" : ` · 7 天平均 ${fmt(means[i], 1)}`);
   return (
     <div className="chart-wrap trend-chart" ref={ref}>
+      {trend && (
+        <p className="chart-legend">
+          <span className="measured">每次测量</span>
+          <span className="average">7 天平均</span>
+        </p>
+      )}
       {width > 0 && (
         <svg
           width={width}
           height={H}
           role="img"
-          aria-label={`${label}趋势，${weights.length} 次记录，最近 ${fmt(values.at(-1), 1)} ${unit}`}
+          aria-label={`${label}趋势，${weights.length} 次记录，最近 ${fmt(values.at(-1), 1)} ${unit}${means.at(-1) == null ? "" : `，7 天平均 ${fmt(means.at(-1), 1)} ${unit}`}`}
         >
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
@@ -91,17 +117,49 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
             </linearGradient>
           </defs>
           <Grid ticks={ticks} y={y} width={width} digits={1} />
-          <polygon
-            points={`${x(0)},${y(min)} ${points} ${x(weights.length - 1)},${y(min)}`}
-            fill={`url(#${fillId})`}
-          />
+          {goal != null && (
+            <g>
+              <line
+                x1={PAD.left}
+                x2={width - PAD.right}
+                y1={y(goal)}
+                y2={y(goal)}
+                stroke="#bb7944"
+                strokeDasharray="5 4"
+                strokeWidth="1.5"
+              />
+              <text x={PAD.left + 4} y={y(goal) - 6} fontSize="12" fill="#8a5528">
+                目标 {fmt(goal, 1)}
+              </text>
+            </g>
+          )}
+          {!trend && (
+            <polygon
+              points={`${x(0)},${y(min)} ${points} ${x(weights.length - 1)},${y(min)}`}
+              fill={`url(#${fillId})`}
+            />
+          )}
           <polyline
             fill="none"
-            stroke="var(--green)"
+            stroke={trend ? "#a9cfba" : "var(--green)"}
             strokeLinejoin="round"
-            strokeWidth="2.75"
+            strokeWidth={trend ? 1.5 : 2.75}
             points={points}
           />
+          {segments.map(
+            (s) =>
+              s.length > 1 && (
+                <polyline
+                  key={s[0]}
+                  fill="none"
+                  stroke="var(--green)"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  strokeWidth="3"
+                  points={s.join(" ")}
+                />
+              ),
+          )}
           {weights.map((w, i) => (
             <g key={w.id || w.date + i}>
               {((i % every === 0 && i + every < weights.length) || i === weights.length - 1) && (
@@ -112,10 +170,12 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
               <circle
                 cx={x(i)}
                 cy={y(w.value)}
-                r={active === i ? 6 : 4}
-                fill={active === i || i === weights.length - 1 ? "var(--green)" : "#fff"}
-                stroke="var(--green)"
-                strokeWidth="2.5"
+                r={active === i ? 6 : trend ? 3.5 : 4}
+                fill={
+                  active === i || (!trend && i === weights.length - 1) ? "var(--green)" : "#fff"
+                }
+                stroke={trend && active !== i ? "#6fae8d" : "var(--green)"}
+                strokeWidth={trend ? 1.5 : 2.5}
               />
               <rect
                 x={x(i) - 14}
@@ -127,7 +187,7 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
                 onMouseLeave={() => setActive(null)}
                 onClick={() => setActive(active === i ? null : i)}
               >
-                <title>{`${w.date} ${fmt(w.value, 1)} ${unit}`}</title>
+                <title>{reading(i)}</title>
               </rect>
             </g>
           ))}
@@ -135,7 +195,7 @@ export function WeightChart({ weights, unit = "千克", label = "体重" }) {
       )}
       {shown && (
         <p className="chart-readout" role="status">
-          {shown.date} · {label} {fmt(shown.value, 1)} {unit}
+          {reading(active)}
         </p>
       )}
     </div>

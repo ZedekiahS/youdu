@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
-import { CaretLeft, CaretRight, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { useCatalog } from "./catalog";
 import { searchCatalog } from "./catalog-core.js";
+import { MY_FOODS, labelFoodEntries } from "./label-food.js";
 import { Btn, Empty, fmt } from "./ui";
 const pageSize = 20;
-export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
+export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCreate }) {
   const { data, error, retry } = useCatalog(),
     [category, setCategory] = useState("全部"),
     [energy, setEnergy] = useState("all"),
@@ -13,7 +14,8 @@ export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
   useEffect(() => setPage(1), [query, category, energy]);
   if (error) return <Empty title={error} action={<Btn onClick={retry}>重新读取资料库</Btn>} />;
   if (!data) return <p role="status">正在读取食品…</p>;
-  const result = searchCatalog(data.entries, query, category, energy),
+  const mine = labelFoodEntries(state.customFoods),
+    result = searchCatalog([...mine, ...data.entries], query, category, energy),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
   const changePage = (n) => {
@@ -53,6 +55,7 @@ export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
               onChange={(e) => setCategory(e.target.value)}
             >
               <option value="全部">全部分类</option>
+              <option>{MY_FOODS}</option>
               {[...new Set(data.entries.map((f) => f.category))].map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -80,6 +83,12 @@ export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
               }}
             >
               重置筛选
+            </button>
+          )}
+          {onCreate && (
+            <button className="text-link filter-reset" onClick={onCreate}>
+              <Plus size={17} aria-hidden="true" />
+              照标签录入
             </button>
           )}
         </div>
@@ -130,12 +139,22 @@ export function FoodLibrary({ query, setQuery, fallback, onSelect }) {
         </div>
         {!result.length && (
           <>
-            <Empty
-              title="没有找到符合条件的食品"
-              text={
-                onSelect ? "试试食材名称或调整筛选。" : "换个名称或调整筛选，也可以先手动记录。"
-              }
-            />
+            {category === MY_FOODS && !mine.length ? (
+              <Empty
+                title="还没有自己录入的食品"
+                text="照包装上的营养标签填一次，以后就能直接搜到。"
+              />
+            ) : (
+              <Empty
+                title="没有找到符合条件的食品"
+                text={
+                  onSelect
+                    ? "试试食材名称或调整筛选。"
+                    : "包装食品可以照标签录入，也可以先手动记录。"
+                }
+              />
+            )}
+            {onCreate && <Btn onClick={onCreate}>照标签录入</Btn>}
             <div className="manual-record">{fallback}</div>
           </>
         )}
@@ -195,7 +214,10 @@ function FoodRow({ food, onSelect, children, className }) {
       {children}
     </button>
   ) : (
-    <a className={className} href={`#/food-detail/${food.id}/revision/${food.revision}`}>
+    <a
+      className={className}
+      href={`#/food-detail/${food.id}${food.revision ? "/revision/" + food.revision : ""}`}
+    >
       {children}
     </a>
   );

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { loadFood } from "./catalog";
+import { findLabelFood } from "./label-food.js";
 import { FoodLibrary } from "./FoodLibrary";
 
-export function RecipeIngredientPicker({ current, ingredients, onPick, onClose }) {
+export function RecipeIngredientPicker({ state, current, ingredients, onPick, onClose }) {
   const [query, setQuery] = useState("");
   const [grams, setGrams] = useState(current?.grams ?? "");
   const [error, setError] = useState("");
@@ -27,7 +28,7 @@ export function RecipeIngredientPicker({ current, ingredients, onPick, onClose }
     setError("");
     setBusy(true);
     try {
-      const food = await loadFood(id);
+      const food = findLabelFood(state, id) || (await loadFood(id));
       if (active.current) onPick(food, Number(grams));
     } catch (e) {
       if (active.current) setError(e.message);
@@ -59,7 +60,7 @@ export function RecipeIngredientPicker({ current, ingredients, onPick, onClose }
       </label>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">正在读取食材…</p>}
-      <FoodLibrary query={query} setQuery={setQuery} onSelect={select} />
+      <FoodLibrary state={state} query={query} setQuery={setQuery} onSelect={select} />
     </section>
   );
 }

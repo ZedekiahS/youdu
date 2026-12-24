@@ -31,8 +31,48 @@ import { TODAY, recipes, totals, round, dateOffset, weekDates } from "./model";
 import { validDate } from "./validate-profile";
 import { Btn, Section, Empty, Note, Stat, LinkOut, fmt } from "./ui";
 import { WeightChart, IntakeChart } from "./Charts.jsx";
+import { weightAverages, weightTrend } from "./weight-trend.js";
 import { WeeklyReport } from "./WeeklyReport";
 export { WeightChart };
+const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n), 1);
+function WeightTrendSummary({ state }) {
+  const t = weightTrend(state.weights, state.profile.targetWeight);
+  if (!t) return null;
+  if (t.average == null)
+    return <p className="muted">7 天内测量两次以上，就能看到平均值和每周变化。</p>;
+  return (
+    <dl className="weight-trend">
+      <div>
+        <dt>7 天平均</dt>
+        <dd>{fmt(t.average, 1)} 千克</dd>
+        <dd>截至 {t.date.slice(5)}</dd>
+      </div>
+      <div>
+        <dt>比前 7 天</dt>
+        <dd>{t.change == null ? "暂无" : t.change === 0 ? "持平" : signed(t.change) + " 千克"}</dd>
+        <dd>{t.change == null ? "前 7 天测量不足两次" : "两段平均值之差"}</dd>
+      </div>
+      <div>
+        <dt>离目标</dt>
+        <dd>
+          {t.toGoal == null
+            ? "未设目标"
+            : t.toGoal === 0
+              ? "已到目标"
+              : fmt(Math.abs(t.toGoal), 1) + " 千克"}
+        </dd>
+        <dd>
+          {t.toGoal == null
+            ? "可在目标与计划里设置"
+            : `目标 ${fmt(state.profile.targetWeight, 1)} 千克` +
+              (t.closer
+                ? `，一周${t.closer > 0 ? "近" : "远"}了 ${fmt(Math.abs(t.closer), 1)}`
+                : "")}
+        </dd>
+      </div>
+    </dl>
+  );
+}
 export function BodyPage({ state, update, go, open, notify, route }) {
   const [tab, setTab] = useState(route[1] === "indicators" ? "测量与指标" : "身体概览");
   const last = state.weights.at(-1);
@@ -118,7 +158,7 @@ export function BodyPage({ state, update, go, open, notify, route }) {
               last && `${state.weights[0].date} 至 ${last.date} · ${state.weights.length} 次测量`
             }
             helpTitle="如何阅读体重趋势"
-            help="点位为原始测量，连线仅帮助阅读，不代表每天都有记录。"
+            help="圆点为原始测量，连线仅帮助阅读，不代表每天都有记录。粗线是当天及之前 6 天内测量值的平均，至少测量两次才计算，没有测量的日子不补值。每周变化是最近 7 天平均减去再往前 7 天的平均。目标离现在的体重较远时，图上不画目标线。"
             action={
               <button className="text-link" onClick={() => go("progress")}>
                 阶段复盘
@@ -126,7 +166,12 @@ export function BodyPage({ state, update, go, open, notify, route }) {
               </button>
             }
           >
-            <WeightChart weights={state.weights} />
+            <WeightTrendSummary state={state} />
+            <WeightChart
+              weights={state.weights}
+              averages={weightAverages(state.weights)}
+              target={state.profile.targetWeight}
+            />
           </Section>
           <Section
             title="测量记录"
@@ -634,7 +679,12 @@ export function ProgressPage({ state, go, open, route }) {
           </Section>
           <div className="dashboard-lower">
             <Section title="身体变化">
-              <WeightChart weights={weights} />
+              {weights.length > 0 && <WeightTrendSummary state={state} />}
+              <WeightChart
+                weights={weights}
+                averages={weightAverages(state.weights)}
+                target={state.profile.targetWeight}
+              />
               <button className="text-link" onClick={() => go("body")}>
                 核对测量记录
                 <ArrowRight size={16} />
@@ -744,6 +794,9 @@ export function SourcesPage({ go }) {
           <p className="readable">
             配方用于交互演示，不声称经专业审核。按原料用量加总营养，未计烹调损耗、残油或成品含水量变化。菜谱成品图由
             AI 根据配方生成。
+          </p>
+          <p className="readable">
+            自建食品由你照包装营养标签填写，标明为本人录入，不混入上面两个官方来源。
           </p>
           <Note>每条饮食记录保存所用数据快照，后续修改菜谱不会改变已吃过的记录。</Note>
         </Section>
