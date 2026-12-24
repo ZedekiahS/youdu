@@ -7,15 +7,17 @@ const WINDOW = 7,
 export function averageAt(weights, date) {
   const from = addDays(date, 1 - WINDOW),
     values = weights.filter((w) => w.date >= from && w.date <= date).map((w) => w.value);
-  return values.length < MIN_MEASUREMENTS
-    ? null
-    : values.reduce((a, b) => a + b, 0) / values.length;
+  if (values.length < MIN_MEASUREMENTS) return null;
+  // Drop binary noise (127.94999999999999), which would round the wrong way.
+  return Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(6));
 }
 export const weightAverages = (weights) =>
   Object.fromEntries(weights.map((w) => [w.date, averageAt(weights, w.date)]));
 const round1 = (n) => Math.round(n * 10) / 10 || 0;
 // The latest average, its change from the seven days before, and the distance
 // to the goal. `closer` is how much nearer the goal the average moved.
+// The distance is between the two numbers shown on screen (one decimal each),
+// so the goal is only reached when the shown average equals the shown goal.
 export function weightTrend(weights, target) {
   const last = weights.at(-1);
   if (!last) return null;
@@ -25,9 +27,9 @@ export function weightTrend(weights, target) {
     goal = average != null && target > 0;
   return {
     date: last.date,
-    average,
+    average: average == null ? null : round1(average),
     change: both ? round1(average - before) : null,
-    toGoal: goal ? round1(target - average) : null,
+    toGoal: goal ? round1(round1(target) - round1(average)) : null,
     closer: both && goal ? round1(Math.abs(before - target) - Math.abs(average - target)) : null,
   };
 }

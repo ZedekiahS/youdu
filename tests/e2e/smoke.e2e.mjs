@@ -384,6 +384,60 @@ test("search a food and record it in the diary", async () => {
   await context.close();
 });
 
+test("a past diary day survives typing, back, reload and adding food", async () => {
+  const context = await browser.newContext();
+  try {
+    const { page, errors } = await open(context, "food/diary/2026-12-11");
+    await page.evaluate(() => {
+      const key = "youdu-disposable-prototype-v1-qa";
+      const saved = JSON.parse(localStorage.getItem(key));
+      saved.state.meals = [{ ...saved.state.meals[0], date: "2026-12-11", title: "测试旧餐" }];
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await page.goto(base + "today");
+    await page.reload();
+    await page.goto(base + "food/diary");
+    const date = page.getByLabel("饮食日记日期"),
+      entry = page.locator(".entry-main").filter({ hasText: "测试旧餐" }),
+      stays = async () => {
+        await entry.waitFor();
+        assert.equal(await date.inputValue(), "2026-12-11");
+      };
+    const today = await date.inputValue();
+    // Typing passes through other years; the field must stay the same element.
+    await date.focus();
+    await page.keyboard.type("12112026");
+    await stays();
+    assert.ok(await date.evaluate((input) => input === document.activeElement));
+    await page.reload();
+    await stays();
+    await entry.click();
+    await page.getByRole("heading", { level: 1, name: "测试旧餐" }).waitFor();
+    await page.goBack();
+    await stays();
+    await page.getByRole("button", { name: "添加食品" }).click();
+    await page.getByText("正在记录：2026-12-11 · 午餐").waitFor();
+    await page.getByRole("button", { name: "饮食日记", exact: true }).click();
+    await stays();
+    // Choosing a day replaces the address, so back leaves the diary, and a
+    // diary opened without a day still shows today.
+    await page.goto(base + "food/diary");
+    await entry.waitFor({ state: "detached" });
+    assert.equal(await date.inputValue(), today);
+    await page.goto(base + "today");
+    await page.goto(base + "food/diary");
+    await date.fill("2026-12-11");
+    await stays();
+    await date.fill("2026-12-02");
+    await page.waitForURL(/food\/diary\/2026-12-02$/);
+    await page.goBack();
+    await page.waitForURL(/#\/today$/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a food entered from its label is found, logged, corrected and usable in a recipe", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {

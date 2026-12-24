@@ -184,3 +184,59 @@ test("the installed app opens offline after the first visit", async () => {
   await page.getByRole("button", { name: "周报" }).waitFor();
   await context.close();
 });
+
+test("a label food synced to a new device is found and logged offline before the library was ever opened", async () => {
+  const a = await device(),
+    b = await device();
+  try {
+    await a.page.locator('form input[name="name"]').first().fill("离线食品");
+    await a.page.locator('form input[name="height"]').first().fill("170");
+    await a.page.getByRole("button", { name: "创建并开始个人试用" }).click();
+    await a.page.goto(base + "food/foods");
+    await a.page.getByRole("button", { name: "照标签录入" }).first().click();
+    const dialog = a.page.getByRole("dialog");
+    await dialog.locator('[name="title"]').fill("试用芝麻吐司");
+    await dialog.locator('[name="kcal"]').fill("1046");
+    await dialog.getByRole("button", { name: "存入我的食品" }).click();
+    await a.page.getByRole("heading", { level: 1, name: "试用芝麻吐司" }).waitFor();
+    await a.page.goto(base + "settings");
+    await connect(a.page);
+    await sync(a.page);
+
+    await b.page.evaluate(() => navigator.serviceWorker.ready);
+    await connect(b.page);
+    await b.page
+      .locator(".source-row")
+      .filter({ hasText: "离线食品" })
+      .getByRole("button", { name: "加到本机" })
+      .click();
+    await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
+    await b.context.setOffline(true);
+    await b.page.goto(base + "food/foods");
+    await b.page.reload();
+    await b.page.getByText("现在只能查到你自己录入的食品").waitFor();
+    assert.equal(await b.page.getByText("Failed to fetch").count(), 0);
+    await b.page.getByRole("button", { name: "照标签录入" }).first().waitFor();
+    const search = b.page.getByRole("searchbox", { name: "搜索食品" }),
+      row = b.page.locator(".food-row").filter({ hasText: "试用芝麻吐司" });
+    await search.fill("鸡蛋");
+    await b.page.getByText("没有找到符合条件的食品").waitFor();
+    await search.fill("芝麻");
+    await row.getByText("250").waitFor();
+    // Back online, retrying brings the public library back.
+    await b.context.setOffline(false);
+    await b.page.getByRole("button", { name: "重新读取资料库" }).click();
+    await search.fill("鸡蛋");
+    await b.page.locator(".food-row").first().waitFor();
+    await b.context.setOffline(true);
+    await search.fill("芝麻");
+    await row.click();
+    await b.page.getByRole("button", { name: "单独记入一餐" }).click();
+    await b.page.getByRole("button", { name: "确认保存" }).click();
+    await b.page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    assert.deepEqual([...a.errors, ...b.errors], []);
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
+});
