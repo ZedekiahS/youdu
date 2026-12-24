@@ -4,6 +4,10 @@ import { adjustmentLabel } from "./workflows.js";
 import { PendingNotice } from "./PendingFood";
 import catalogMeta from "./catalog-meta.json";
 import tfdaMeta from "./tfda-meta.json";
+import packagedMeta from "../public/data/packaged/manifest.json";
+import dishesMeta from "../public/data/dishes/manifest.json";
+import fnddsMeta from "../public/data/fndds/manifest.json";
+import mextMeta from "../public/data/mext/manifest.json";
 import { RemoveRecord, DeletedRecords, UndoCorrection } from "./RecordRecovery";
 import { BodyRecords } from "./BodyRecords";
 import { PlanActions, ReminderControls } from "./PlanControls";
@@ -786,6 +790,33 @@ export function SourcesPage({ go }) {
             <LinkOut href="/licenses/opencc-Apache-2.0.txt">OpenCC 许可</LinkOut>
           </details>
         </Section>
+        {[
+          ["包装食品", "packaged", packagedMeta],
+          ["家常菜与小吃", "dishes", dishesMeta],
+          ["国外常见菜品 · 美国", "fndds", fnddsMeta],
+          ["国外常见菜品 · 日本", "mext", mextMeta],
+        ].map(([title, directory, meta]) => (
+          <Section
+            key={directory}
+            title={title}
+            sub={`${meta.count} 个食品条目 · 列表中标“${meta.label}”`}
+          >
+            <h3>{meta.dataset}</h3>
+            <p>
+              {meta.organization} · {meta.version}
+            </p>
+            <p className="readable">{meta.verification}</p>
+            <p className="readable">
+              {meta.region}。{meta.identityNote}
+            </p>
+            {meta.attribution && <p>{meta.attribution}</p>}
+            <LinkOut href={meta.sourceUrl}>查看原始来源</LinkOut>
+            <br />
+            <LinkOut href={meta.licenseUrl}>许可：{meta.license}</LinkOut>
+            <br />
+            <LinkOut href={`/data/${directory}/manifest.json`}>固定来源、字段与校验值</LinkOut>
+          </Section>
+        ))}
         <Section title="菜谱与营养计算" sub={`${recipes.length} 份自编示例配方`}>
           <span className="icon-tile beige">
             <ForkKnife size={26} />
@@ -796,7 +827,7 @@ export function SourcesPage({ go }) {
             AI 根据配方生成。
           </p>
           <p className="readable">
-            自建食品由你照包装营养标签填写，标明为本人录入，不混入上面两个官方来源。
+            自建食品由你照包装营养标签填写，标明为本人录入，不混入上面的公共食品库。
           </p>
           <Note>每条饮食记录保存所用数据快照，后续修改菜谱不会改变已吃过的记录。</Note>
         </Section>

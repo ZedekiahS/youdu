@@ -4,6 +4,12 @@ Desk Break assets: Shlomy Reshef, MIT, commit 8d475aa476b2c0e9ec6d09d8558faf1716
 
 USDA FoodData Central SR Legacy 2018-04: public domain / CC0. Public source excerpts and archive checksum: public/data/food-evidence.json.
 
+Open Food Facts: © Open Food Facts contributors, Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/. data-source/openfoodfacts-zh.jsonl.gz and public/data/packaged/ are derivative databases of the 2026-12-24 export and are offered under the same licence. Product images are not used.
+
+USDA FNDDS 2021-2023: public domain / CC0 1.0. Selected records with this project's Chinese names: public/data/fndds/.
+
+日本食品標準成分表（八訂）増補2023年（文部科学省）から引用. Selected records with this project's Chinese names: public/data/mext/.
+
 NHS: links and concise independently worded Chinese exercise summaries only; no copied images/video. Recipe images are generated illustrations, not nutrition evidence.
 
 Blender 4.5.9 is a separate local rendering tool (GPL); neither its executable nor upstream GLB is bundled into the web app.

@@ -29,6 +29,8 @@ export function RecipeIngredientPicker({ state, current, ingredients, onPick, on
     setBusy(true);
     try {
       const food = findLabelFood(state, id) || (await loadFood(id));
+      if (food.basisUnit === "ml")
+        throw Error("这项标签按毫升标示，不能直接按克加入。请换一项按克标示的食材。");
       if (active.current) onPick(food, Number(grams));
     } catch (e) {
       if (active.current) setError(e.message);

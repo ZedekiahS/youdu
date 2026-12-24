@@ -1259,7 +1259,6 @@ svg {
   padding: 7px 12px;
   font-size: 12px;
   color: #8a9e77;
-  white-space: nowrap;
 }
 .source-dl {
   display: grid;
@@ -4300,8 +4299,10 @@ a.text-link {
 }
 @media (max-width: 420px) {
   .food-search-panel .food-filters {
-    grid-template-columns: 1fr;
     gap: 12px;
+  }
+  .food-search-panel .food-filters label:first-child {
+    grid-column: 1 / -1;
   }
   .food-search-panel .food-results-bar {
     align-items: center;

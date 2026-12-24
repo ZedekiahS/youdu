@@ -1,6 +1,6 @@
 import { RecordContext } from "./DateInput";
 import { nameStatus } from "./catalog-core.js";
-import { revisionOf, nutrientLabels } from "./nutrition-core.js";
+import { amountUnit, revisionOf, nutrientLabels } from "./nutrition-core.js";
 import { loadFood } from "./catalog";
 import { tfdaStateSummary } from "./tfda-core.js";
 import React, { useState, useEffect } from "react";
@@ -120,6 +120,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
       // The view still works for this visit without saving the preference.
     }
   };
+  const unit = amountUnit(f);
   if (loading) return <p role="status">正在读取食品原始数据…</p>;
   if (loadError)
     return (
@@ -178,11 +179,12 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
       <div className="page-heading">
         <div>
           <h1>{f.name}</h1>
-          {f.sourceCode ? (
+          {f.sourceCode && !f.library ? (
             <p>{tfdaStateSummary(f.originalDescription)}</p>
           ) : (
             !f.translation && <p>{f.state}</p>
           )}
+          {f.sourceLabel && <p className="source-pill">来源：{f.source}</p>}
           {f.translation?.status === "needs-review" && (
             <p className="source-pill">
               名称待核对：{f.translation.notes?.[0] || "请核对原文与实际食品"}
@@ -205,7 +207,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
       <div className="detail-columns">
         <Section
           title={mode === "recipe" ? "这份食材在菜谱中的营养贡献" : "食品营养成分"}
-          sub={`原始基准：${f.basis} · 当前按 ${grams} 克换算`}
+          sub={`原始基准：${f.basis} · 当前按 ${grams} ${unit}换算`}
         >
           <div className="chips">
             {currentGrams != null && (
@@ -220,14 +222,14 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
               className={mode === "standard" && manual === 100 ? "selected" : ""}
               onClick={() => selectView("standard", 100)}
             >
-              标准 100 克
+              标准 100 {unit}
             </button>
             {f.servingGrams && (
               <button
                 className={mode === "standard" && manual === f.servingGrams ? "selected" : ""}
                 onClick={() => selectView("standard", f.servingGrams)}
               >
-                包装 1 份 {f.servingGrams} 克
+                {f.library ? "常见一份约" : "包装 1 份"} {f.servingGrams} 克
               </button>
             )}
           </div>
@@ -243,7 +245,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 selectView("standard", Math.max(1, Math.min(10000, Number(e.target.value))))
               }
             />
-            克
+            {unit}
           </label>
           <Nutri value={n} />
           <div className="facts-row">
@@ -315,7 +317,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 <dd>{f.sourceCode || f.fdcId}</dd>
                 <dt>原始名称</dt>
                 <dd>{f.originalName}</dd>
-                {f.sourceCode && (
+                {f.originalEnglishName !== undefined && (
                   <>
                     <dt>来源英文</dt>
                     <dd lang="en">{f.originalEnglishName || "来源未提供"}</dd>
@@ -334,7 +336,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 <dt>使用许可</dt>
                 <dd>{f.license || "CC0 1.0"}</dd>
               </dl>
-              <LinkOut href={f.sourceUrl}>查看官方来源</LinkOut>
+              <LinkOut href={f.sourceUrl}>{f.library ? "查看原始来源" : "查看官方来源"}</LinkOut>
               {f.attribution && (
                 <p>
                   {f.attribution} <LinkOut href={f.licenseUrl}>完整授权条款</LinkOut>
@@ -365,6 +367,36 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 </Section>
               )}
               {f.englishTranslation && <EnglishNameDetails translation={f.englishTranslation} />}
+              {f.ingredients && (
+                <Section
+                  title="估算用料与每项食材的来源"
+                  sub={`用料合计加水分变化后，成品约 ${fmt(f.finishedGrams, 0)} 克`}
+                >
+                  {f.ingredients.map((i) => (
+                    <button
+                      className="source-row"
+                      key={i.foodId}
+                      onClick={() => go("food-detail/" + i.foodId)}
+                    >
+                      <div>
+                        <strong>
+                          {i.name} · {fmt(i.grams, 1)} 克
+                        </strong>
+                        <p>
+                          {i.foodId.startsWith("tfda-") ? "台湾食药署" : "美国农业部"} · 版本{" "}
+                          {i.revision}
+                        </p>
+                      </div>
+                      <span>查看来源 →</span>
+                    </button>
+                  ))}
+                  <p>
+                    {f.waterGrams < 0
+                      ? `烹调中失去水分约 ${-f.waterGrams} 克。`
+                      : `成品中另含水约 ${f.waterGrams} 克。`}
+                  </p>
+                </Section>
+              )}
               <details>
                 <summary>逐项营养字段与原始依据</summary>
                 {Object.entries(nutrientLabels).map(([k, label]) => {

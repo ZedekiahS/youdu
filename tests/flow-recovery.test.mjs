@@ -191,7 +191,7 @@ test("invalid backup dates, units, source fields and training states are refused
   const s = fresh();
   for (const mutate of [
     (p) => (p.state.meals[0].date = "2026-02-30"),
-    (p) => (p.state.meals[0].items[0].snapshot.basisUnit = "ml"),
+    (p) => (p.state.meals[0].items[0].snapshot.basisUnit = "oz"),
     (p) => (p.state.meals[0].items[0].snapshot.fields = { kcal: { value: 999 } }),
     (p) =>
       (p.state.activeWorkout = {
