@@ -1,6 +1,7 @@
 import { buildBackupFile, checkBackupSize } from "./backup-file.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { LanSync } from "./LanSync";
+import { OfflineLibraryStatus } from "./offline-library.js";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
 import { remainingServings } from "./workflows.js";
@@ -227,6 +228,9 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
               />
               启用资料助手（演示）
             </label>
+            <p className="muted">
+              <OfflineLibraryStatus />
+            </p>
             <button className="text-link" onClick={() => go("sources")}>
               查看资料来源
             </button>

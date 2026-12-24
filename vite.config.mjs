@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { lanSyncRelay } from "./scripts/lan-sync-relay.mjs";
 
@@ -49,10 +49,27 @@ function protectPublicDownloads({ middlewares }) {
   });
 }
 
+// Every data file, for src/offline-library.js to store on the device: what search needs first,
+// then nutrient details and full name tables.
+function offlineFoodFiles() {
+  const search = /\/(?:manifest|index|names-(?:zh|en)-search)\.json$/;
+  return readdirSync("public/data", { recursive: true })
+    .map((name) => "/data/" + name.replaceAll("\\", "/"))
+    .filter((file) => file.endsWith(".json") && !isPrivateDownload(file))
+    .sort((a, b) => search.test(b) - search.test(a) || (a < b ? -1 : 1))
+    .map((file) => [
+      file,
+      createHash("sha256")
+        .update(readFileSync("public" + file))
+        .digest("hex"),
+    ]);
+}
+
 // The dev server listens on this computer only. To try the app on a phone on
 // the same Wi-Fi, build it and use `npm run preview:lan` (static files, no dev
 // middleware exposed to the network).
 export default defineConfig({
+  define: { __OFFLINE_FOOD_FILES__: JSON.stringify(offlineFoodFiles()) },
   build: {
     outDir: "dist/client",
     copyPublicDir: false,

@@ -47,7 +47,7 @@
 
 ## 离线与安装
 
-构建时生成 `sw.js`（模板在 `src/sw/service-worker.js`），预缓存应用外壳；`/data/`、`/images/`、`/motion/` 中的非视频文件用到时缓存。只在安全上下文（https 或本机地址）注册。`npm run cert:lan` 用 mkcert 生成 `certs/`，`vite.config.mjs` 发现证书后让预览服务器使用 https，并在 `/youdu-local-ca.crt` 提供根证书（只有公钥证书）。`vite.http.config.mjs` 保留 http，用于取回旧地址下的记录。
+构建时生成 `sw.js`（模板在 `src/sw/service-worker.js`），预缓存应用外壳；`/data/`、`/images/`、`/motion/` 中的非视频文件用到时缓存。应用外壳存好后，`src/offline-library.js` 在后台把 `public/data/` 下的全部 JSON（约 22 MB，清单在构建时生成，新增文件自动包含）存进同一个缓存，逐个核对构建时写入的 SHA-256；中断后下次打开、恢复联网或回到应用时继续，内容没变就不重新下载。“我的”页显示是否已存完。只在安全上下文（https 或本机地址）注册。`npm run cert:lan` 用 mkcert 生成 `certs/`，`vite.config.mjs` 发现证书后让预览服务器使用 https，并在 `/youdu-local-ca.crt` 提供根证书（只有公钥证书）。`vite.http.config.mjs` 保留 http，用于取回旧地址下的记录。
 
 ## 备份与导入
 

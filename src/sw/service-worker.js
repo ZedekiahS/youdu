@@ -68,6 +68,8 @@ self.addEventListener("fetch", (event) => {
   }
   // Videos use range requests; leave them to the network.
   if (/\.(?:mp4|webm|glb)$/i.test(url.pathname) || request.headers.has("range")) return;
+  // The background library download (src/offline-library.js) needs the server's copy.
+  if (request.cache === "reload") return;
   if (/^\/(?:data|images|motion|licenses)\//.test(url.pathname))
     event.respondWith(staleWhileRevalidate(request));
 });
