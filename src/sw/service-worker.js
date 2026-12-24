@@ -48,6 +48,14 @@ async function staleWhileRevalidate(request) {
     .catch(() => hit);
   return hit || fresh;
 }
+// The newest complete food library stored by src/offline-library.js, if any.
+async function libraryFile(request) {
+  const names = (await caches.keys()).filter((k) => k.startsWith("youdu-library-"));
+  for (const name of names.reverse()) {
+    const cache = await caches.open(name);
+    if (await cache.match("/data/.complete")) return cache.match(request, { ignoreVary: true });
+  }
+}
 self.addEventListener("fetch", (event) => {
   const request = event.request,
     url = new URL(request.url);
@@ -68,6 +76,12 @@ self.addEventListener("fetch", (event) => {
   }
   // Videos use range requests; leave them to the network.
   if (/\.(?:mp4|webm|glb)$/i.test(url.pathname) || request.headers.has("range")) return;
-  if (/^\/(?:data|images|motion|licenses)\//.test(url.pathname))
+  // The background library download (src/offline-library.js) needs the server's copy.
+  if (request.cache === "reload") return;
+  if (url.pathname.startsWith("/data/")) {
+    event.respondWith(libraryFile(request).then((hit) => hit || staleWhileRevalidate(request)));
+    return;
+  }
+  if (/^\/(?:images|motion|licenses)\//.test(url.pathname))
     event.respondWith(staleWhileRevalidate(request));
 });

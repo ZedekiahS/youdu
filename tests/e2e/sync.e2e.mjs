@@ -26,8 +26,11 @@ after(async () => {
   await new Promise((resolve) => server?.httpServer.close(resolve));
 });
 
-async function device(options) {
+const LIBRARY = "**/data/**";
+async function device(options, { libraryBlocked } = {}) {
   const context = await browser.newContext(options);
+  // The background download fails, as when the connection is lost right away.
+  if (libraryBlocked) await context.route(LIBRARY, (route) => route.abort());
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -187,7 +190,7 @@ test("the installed app opens offline after the first visit", async () => {
 
 test("a label food synced to a new device is found and logged offline before the library was ever opened", async () => {
   const a = await device(),
-    b = await device();
+    b = await device({}, { libraryBlocked: true });
   try {
     await a.page.locator('form input[name="name"]').first().fill("离线食品");
     await a.page.locator('form input[name="height"]').first().fill("170");
@@ -224,6 +227,7 @@ test("a label food synced to a new device is found and logged offline before the
     await search.fill("芝麻");
     await row.getByText("250").waitFor();
     // Back online, retrying brings the public library back.
+    await b.context.unroute(LIBRARY);
     await b.context.setOffline(false);
     await b.page.getByRole("button", { name: "重新读取资料库" }).click();
     await search.fill("鸡蛋");
@@ -238,5 +242,41 @@ test("a label food synced to a new device is found and logged offline before the
   } finally {
     await a.context.close();
     await b.context.close();
+  }
+});
+
+test("the whole public library works offline on a device that never opened it", async () => {
+  const { context, page, errors } = await device();
+  try {
+    await page.getByText("公共食品库：已存到本机，断网也能查").waitFor();
+    await context.setOffline(true);
+    await page.goto(base + "food/foods");
+    await page.reload();
+    const search = page.getByRole("searchbox", { name: "搜索食品" }),
+      row = page.locator(".food-row").first();
+    // One food from each library, neither among the foods built into the app.
+    for (const [name, id] of [
+      ["榴莲", "usda-"],
+      ["榴槤", "tfda-"],
+    ]) {
+      await page.goto(base + "food/foods");
+      await search.fill(name);
+      await row.filter({ hasText: name }).click();
+      await page.waitForURL(new RegExp(id));
+      await page.getByRole("button", { name: "单独记入一餐" }).click();
+      await page.getByRole("button", { name: "确认保存" }).click();
+      await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    }
+    // Reopening online does not download the library again.
+    await context.setOffline(false);
+    const downloads = [];
+    context.on("request", (r) => /\/data\//.test(r.url()) && downloads.push(r.url()));
+    await page.goto(base + "settings");
+    await page.reload();
+    await page.getByText("公共食品库：已存到本机，断网也能查").waitFor();
+    assert.deepEqual(downloads, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
   }
 });
