@@ -671,7 +671,7 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
   await page.getByText("还没有填 AI 服务的密钥").waitFor();
   ready = true;
   await page.getByRole("button", { name: "我填好了" }).click();
-  await page.getByText("由 OpenAI 听懂").waitFor();
+  await page.getByText("由 OpenAI 认出").waitFor();
   await page.getByLabel("吃了什么、吃了多少").fill("中午一碗米饭，半盘番茄炒蛋，一个外星果");
   await page.getByRole("button", { name: "识别" }).click();
   const form = page.getByRole("form", { name: "核对这一餐" });
@@ -708,6 +708,88 @@ test("one sentence becomes a checked meal, with unmatched food kept as pending",
     after.pendingMeals.map((m) => [m.title, m.amountText]),
     [["外星果", "一个"]],
   );
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("a photo of a meal is sent only on request and checked before saving", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const sent = [];
+  let items = [];
+  await context.route("**/__youdu-ai/**", async (route) => {
+    const request = route.request(),
+      name = new URL(request.url()).pathname.split("/").at(-1);
+    if (name === "status")
+      return route.fulfill({
+        json: { ready: true, id: "openai", name: "OpenAI", privacy: "", photo: "照片说明。" },
+      });
+    const body = request.postDataJSON();
+    sent.push([name, body]);
+    return route.fulfill({
+      json:
+        name === "photo"
+          ? { date: null, meal: "午餐", items }
+          : {
+              picks: [
+                {
+                  index: 0,
+                  choice: body.items[0].candidates.findIndex((c) => c.startsWith("番茄炒蛋（菜谱")),
+                },
+                { index: 1, choice: null },
+              ],
+            },
+    });
+  });
+  const { page, errors } = await open(context, "assistant");
+  const read = page.getByRole("button", { name: "识别" });
+  const pick = (file) => page.getByLabel("选照片").setInputFiles(file);
+  await page.getByLabel("选照片").waitFor();
+  await pick({ name: "a.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
+  await page.getByText("这张照片打不开").waitFor();
+  await pick("public/images/recipes/tomato-eggs.webp");
+  await page.getByText("这张照片会发给 OpenAI").waitFor();
+  assert.equal(sent.length, 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  // Nothing recognised: the photo stays, to add a note or take another.
+  await read.click();
+  await page.getByText("照片里没有认出吃的").waitFor();
+  items = [
+    ["番茄炒蛋", "约半盘", 180],
+    ["外星果", "一个", 90],
+  ].map(([name, amountText, grams]) => ({
+    name,
+    amountText,
+    grams,
+    ml: null,
+    estimated: true,
+    searchTerms: [name],
+  }));
+  await read.click();
+  const form = page.getByRole("form", { name: "核对这一餐" });
+  await form.getByText("从照片估计重量").waitFor();
+  const [name, body] = sent[1];
+  assert.equal(name, "photo");
+  assert.equal(body.text, "");
+  const size = await page.evaluate(async (data) => {
+    const image = await createImageBitmap(
+      await (await fetch("data:image/jpeg;base64," + data)).blob(),
+    );
+    return Math.max(image.width, image.height);
+  }, body.photo);
+  assert.ok(size > 0 && size <= 1536, String(size));
+  assert.ok(!("photo" in sent[2][1]));
+
+  await form.getByLabel("番茄炒蛋的份量").fill("150");
+  await form.getByRole("button", { name: "确认保存" }).click();
+  await page.getByRole("status").filter({ hasText: "1 项留作待核对" }).waitFor();
+  const raw = await page.evaluate(() => localStorage.getItem("youdu-disposable-prototype-v1-qa")),
+    { state } = JSON.parse(raw);
+  assert.equal(state.meals.at(-1).title, "番茄炒蛋");
+  assert.match(state.pendingMeals.at(-1).source, /照片/);
+  // The photo itself is kept nowhere.
+  const kept = raw + (await page.evaluate(() => JSON.stringify(sessionStorage)));
+  assert.ok(!kept.includes(body.photo.slice(0, 200)));
   assert.deepEqual(errors, []);
   await context.close();
 });

@@ -450,6 +450,40 @@
   grid-column: 1 / -1;
 }
 
+.photo-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* A computer opens the same file window for both, so one is enough there. */
+@media (hover: hover) and (pointer: fine) {
+  .photo-pickers .camera {
+    display: none;
+  }
+}
+
+.meal-photo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.meal-photo img {
+  width: 132px;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.meal-photo > div {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 10px;
+  align-content: start;
+  justify-items: start;
+}
+
 .meal-sentence {
   margin-top: 24px;
 }

@@ -149,6 +149,53 @@ for (const [id, keyName, path, input] of [
     }
   });
 
+const jpeg = Buffer.from("ffd8ffe000104a464946", "hex").toString("base64"),
+  dataUrl = "data:image/jpeg;base64," + jpeg;
+for (const [id, keyName, model, parts] of [
+  [
+    "claude",
+    "YOUDU_ANTHROPIC_API_KEY",
+    "claude-opus-5-6",
+    (b) => [b.messages[0].content[0].source.data, b.messages[0].content[1].text],
+  ],
+  [
+    "openai",
+    "YOUDU_OPENAI_API_KEY",
+    "gpt-6.2-sol",
+    (b) => [b.input[0].content[0].image_url, b.input[0].content[1].text],
+  ],
+  // DeepSeek's text model takes no pictures, so its photo model is another one.
+  [
+    "deepseek",
+    "YOUDU_DEEPSEEK_API_KEY",
+    "deepseek-flash",
+    (b) => [b.messages[1].content[0].image_url.url, b.messages[1].content[1].text],
+  ],
+])
+  test(`${id} gets the photo once, with the note beside it`, async () => {
+    const { seen, call, close } = await setUp({ [keyName]: "test-key" });
+    const note = { ...sentence, text: "" },
+      send = (photo) => call("photo", { ...note, provider: id, photo });
+    try {
+      assert.ok((await call("status")).body.photo);
+      for (const bad of [undefined, "", dataUrl, "aGVsbG8=", jpeg + "A".repeat(4 * 1024 * 1024)])
+        assert.equal((await send(bad)).status, 400);
+      assert.equal(seen.length, 0);
+      assert.equal((await send(jpeg)).status, 200);
+      assert.equal(seen[0].body.model, model);
+      const [picture, input] = parts(seen[0].body);
+      assert.equal(picture, id === "claude" ? jpeg : dataUrl);
+      assert.deepEqual(JSON.parse(input), note);
+      // Picking among library foods works without a sentence, and without the photo.
+      const items = [{ name: "米饭", candidates: ["白米饭"] }];
+      await call("match", { provider: id, text: "", items, photo: jpeg });
+      assert.equal(seen.length, 2);
+      assert.ok(!JSON.stringify(seen[1].body).includes(jpeg));
+    } finally {
+      close();
+    }
+  });
+
 test("the filled-in key picks the service, and .env can name one", () => {
   const openai = { YOUDU_OPENAI_API_KEY: "o" },
     deepseek = { YOUDU_DEEPSEEK_API_KEY: "d" };

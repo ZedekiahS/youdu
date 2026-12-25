@@ -486,7 +486,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           }}
         >
           <Sparkle size={29} />
-          <span>一句话记餐</span>
+          <span>拍照或一句话记餐</span>
         </button>
         {[
           ["meal", "饮食", ForkKnife],
