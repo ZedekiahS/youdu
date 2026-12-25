@@ -130,7 +130,7 @@ export function CommonMeals({ state, open, update, notify }) {
         <div className="row-between" key={c.id}>
           <button
             className="source-row"
-            onClick={() => open("meal", { name: c.title, items: c.items, servings: 1 })}
+            onClick={() => open("meal", { name: c.title, items: c.items })}
           >
             <strong>{c.title}</strong>
             <span>核对份量后记录 →</span>
@@ -163,9 +163,9 @@ export function RecentMeals({ state, open, title = "最近吃过" }) {
               open("meal", {
                 name: m.title,
                 items: m.items,
-                servings: 1,
                 recipeId: m.recipeId,
-                meal: state.recordContext?.meal || m.meal,
+                date: state.recordContext?.date,
+                meal: state.recordContext?.meal,
               })
             }
           >

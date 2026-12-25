@@ -361,14 +361,43 @@ textarea:focus {
 .quick-actions button svg {
   color: #bd672a;
 }
-.quick-actions button:nth-child(2) svg {
+.quick-actions button:nth-child(3) svg {
   color: #8057ac;
 }
-.quick-actions button:nth-child(3) svg {
+.quick-actions button:nth-child(4) svg {
   color: #2180bc;
 }
-.quick-actions button:nth-child(4) svg {
+.quick-actions button:nth-child(5) svg {
   color: var(--green);
+}
+.quick-actions .quick-sentence {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  min-height: 64px;
+  padding: 16px 12px;
+  background: var(--sage);
+}
+.quick-actions .quick-sentence svg {
+  color: var(--green);
+}
+.profile-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 60px;
+  padding: 8px 0;
+}
+.profile-row > strong {
+  flex: 1 1 130px;
+  overflow-wrap: anywhere;
+}
+.profile-row + .profile-row {
+  border-top: 1px solid var(--line);
+}
+.record-actions {
+  gap: 24px;
+  margin: 6px 0 0;
 }
 .chat-panel {
   background: white;

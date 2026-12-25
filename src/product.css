@@ -3952,11 +3952,6 @@ a.text-link {
 .plan-controls[open] {
   flex-basis: 100%;
 }
-.plan-controls label {
-  display: grid;
-  gap: 8px;
-  margin: 12px 0;
-}
 .week-strip {
   grid-template-columns: repeat(7, minmax(44px, 1fr));
   overflow-x: auto;

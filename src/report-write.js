@@ -71,3 +71,28 @@ export async function writeReportFiles({
   }
   return "";
 }
+// Deleting records first and originals second: the journal lets an interrupted
+// clean-up be retried, and a file some profile still uses is never deleted.
+export async function dropReportFiles({
+  ids,
+  persist,
+  storage,
+  key,
+  store,
+  getState,
+  operationId,
+}) {
+  const journal = prefix(key) + operationId;
+  if (ids.length) storage.setItem(journal, JSON.stringify(ids));
+  if (persist() !== true) {
+    storage.removeItem(journal);
+    throw Error("更改未保存，原有资料保持不变");
+  }
+  if (!ids.length) return "";
+  try {
+    await settle(storage, journal, store, getState);
+    return "";
+  } catch {
+    return "档案已删除；还有报告原件没清理完，请在“我的”点重试清理";
+  }
+}

@@ -170,7 +170,7 @@ test("a DIY recipe recalculates nutrients, reopens from My Recipes and preserves
     await page.getByRole("button", { name: "记录我吃的" }).click();
     assert.equal(await page.locator('input[name="portion"]').inputValue(), "0.5");
     await page.getByRole("button", { name: "确认保存" }).click();
-    await page.getByText("已保存实际摄入，制作记录保留").waitFor();
+    await page.getByText(/^已记入/).waitFor();
     await page.getByRole("button", { name: "收藏菜谱", exact: true }).waitFor();
     await page.getByRole("button", { name: "菜谱灵感" }).click();
     await page.reload();
@@ -188,6 +188,7 @@ test("a DIY recipe recalculates nutrients, reopens from My Recipes and preserves
     await page.getByRole("button", { name: "换低钠酱油" }).waitFor();
     await page.getByRole("button", { name: "菜谱灵感" }).click();
     await myRecipes.click();
+    await search.fill("");
     await page.getByText("还没有自选配方", { exact: true }).waitFor();
     assert.equal(await cards.count(), 0);
     await page.goto(base + "food/diary");
@@ -296,7 +297,7 @@ test("missing sodium and fiber show conservative bounds for a batch, serving, lo
     const date = "2020-05-01";
     await page.locator('input[name="date"]').fill(date);
     await page.getByRole("button", { name: "确认保存" }).click();
-    await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    await page.getByRole("status").filter({ hasText: "已记入" }).waitFor();
     await page.goto(base + "food/diary/" + date);
     for (const [label, now] of [
       ["钠", "≥ 131 毫克"],
@@ -375,13 +376,47 @@ test("search a food and record it in the diary", async () => {
   const { page, errors } = await open(context, "food/foods");
   await page.getByRole("searchbox", { name: "搜索食品" }).fill("鸡蛋");
   await page.locator(".food-row").first().click();
-  await page.getByRole("button", { name: "单独记入一餐" }).click();
+  await page.getByRole("button", { name: /^记入/ }).click();
   await page.getByRole("button", { name: "确认保存" }).click();
-  await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "已记入" }).waitFor();
   await page.goto(base + "food/diary");
   assert.ok((await page.locator(".diary-entry").count()) > 0);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test("grams can be cleared and retyped, and two foods go into the same meal in a row", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, errors } = await open(context, "food");
+    const lunch = page.locator(".diary-meals section").filter({ hasText: "午餐" });
+    await lunch.getByRole("button", { name: "添加" }).first().click();
+    const search = page.getByRole("searchbox", { name: "搜索食品" });
+    for (const [food, grams] of [
+      ["米饭", "50"],
+      ["鸡蛋", "60"],
+    ]) {
+      await search.fill(food);
+      await page.locator(".food-row").first().click();
+      const amount = page.getByLabel("食品份量");
+      await amount.fill("");
+      await amount.pressSequentially(grams);
+      assert.equal(await amount.inputValue(), grams);
+      await page.getByRole("button", { name: "记入午餐" }).click();
+      await page.getByRole("button", { name: "确认保存" }).click();
+      await page.getByRole("status").filter({ hasText: "已记入午餐" }).waitFor();
+      assert.equal(await search.inputValue(), food);
+    }
+    await page.goto(base + "food");
+    const entries = lunch.locator(".diary-entry");
+    await entries.first().waitFor();
+    // 50 g of cooked rice at 130 kcal per 100 g.
+    assert.ok((await entries.allInnerTexts()).some((text) => /\b65\b/.test(text)));
+    assert.equal(await entries.count(), 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
 });
 
 test("a past diary day survives typing, back, reload and adding food", async () => {
@@ -416,7 +451,7 @@ test("a past diary day survives typing, back, reload and adding food", async () 
     await page.goBack();
     await stays();
     await page.getByRole("button", { name: "添加食品" }).click();
-    await page.getByText("正在记录：2026-12-11 · 午餐").waitFor();
+    await page.getByText("正在记录：2026-12-11 · ").waitFor();
     await page.getByRole("button", { name: "饮食日记", exact: true }).click();
     await stays();
     // Choosing a day replaces the address, so back leaves the diary, and a
@@ -462,9 +497,13 @@ test("a food entered from its label is found, logged, corrected and usable in a 
     await dialog.getByRole("button", { name: "存入我的食品" }).click();
     await page.getByRole("heading", { level: 1, name: "测试苏打饼干" }).waitFor();
     await page.getByRole("button", { name: "包装 1 份 25 克" }).click();
-    await page.getByRole("button", { name: "单独记入一餐" }).click();
+    await page.getByRole("button", { name: /^记入/ }).click();
     await page.getByRole("button", { name: "确认保存" }).click();
-    await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    await page.getByRole("status").filter({ hasText: "已记入" }).waitFor();
+    // Saving returns to the search it came from, ready for the next food.
+    await search.waitFor();
+    assert.equal(await search.inputValue(), "测试苏打饼干");
+    await page.locator(".food-row").first().click();
     await page.getByRole("button", { name: "按标签更正" }).click();
     await dialog.locator('[name="kcal"]').fill("627.6");
     await dialog.getByRole("button", { name: "保存更正" }).click();
@@ -557,11 +596,14 @@ test("export a backup and import it as a new profile", async () => {
 test("an unsent assistant draft survives a reload", async () => {
   const context = await browser.newContext();
   const { page, errors } = await open(context, "assistant");
+  const old = page.getByText("资料查询（旧）");
+  await old.click();
   await page.getByRole("switch", { name: "开启 AI 流程演示" }).check();
   await page.getByLabel("给 AI 助手的消息").fill("查询 鸡蛋 的来源");
   await page.waitForTimeout(1200);
   await page.reload();
   await page.getByRole("heading", { level: 1 }).first().waitFor();
+  await old.click();
   assert.equal(await page.getByLabel("给 AI 助手的消息").inputValue(), "查询 鸡蛋 的来源");
   assert.deepEqual(errors, []);
   await context.close();

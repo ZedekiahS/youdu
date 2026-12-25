@@ -4,8 +4,17 @@ import { profileFor } from "./report-management.js";
 import { DateInput } from "./DateInput";
 import { resolvePending } from "./pending-food";
 import { reviseRecord, addMeal } from "./record-history.js";
+import { mealSlotNow } from "./day-clock.js";
 import React, { useState, useEffect, useRef } from "react";
-import { X, BookOpen, ForkKnife, Scales, Drop, PersonSimpleWalk } from "@phosphor-icons/react";
+import {
+  X,
+  BookOpen,
+  ForkKnife,
+  Scales,
+  Drop,
+  PersonSimpleWalk,
+  Sparkle,
+} from "@phosphor-icons/react";
 import { nav } from "./nav.js";
 import {
   foodById,
@@ -29,6 +38,7 @@ const titles = {
   water: "记录饮水",
   activity: "记录活动",
   plan: "添加计划",
+  editPlan: "修改计划",
   report: "保存身体资料",
   modules: "全部功能",
   quick: "快捷记录",
@@ -196,6 +206,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         modal.entry?.batchPortions ??
         Math.min(1, modal.batchId ? remainingServings(state, modal.batchId) : 1),
     ),
+    [chosenType, setChosenType] = useState("habit"),
     [url, setUrl] = useState("");
   const [items, setItems] = useState(() =>
     structuredClone(modal.items || modal.entry?.items || []),
@@ -220,7 +231,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       };
     }
   }, [modal.type]);
-  const save = (fn, msg) => {
+  const save = (fn, msg, then) => {
     if (saving.current) return;
     saving.current = true;
     if (!update(fn)) {
@@ -229,9 +240,13 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     }
     notify(msg);
     close();
+    then?.();
   };
+  const planForm = modal.type === "plan" || modal.type === "editPlan",
+    planType = modal.entry?.type || chosenType;
   const isMeal = modal.type === "meal" || modal.type === "editMeal";
-  const usesPortion = modal.type === "meal" || Boolean(batch);
+  // Only a dish with servings is recorded in portions; anything else in grams.
+  const usesPortion = Boolean(batch) || (modal.type === "meal" && modal.portion != null);
   const amount = Number(portion);
   const validPortion = Number.isFinite(amount) && amount > 0 && amount <= available;
   const mealItems = usesPortion
@@ -286,7 +301,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         return;
       }
       if (modal.type === "meal") {
-        save((s) => {
+        const again = modal.backToSearch && !pendingId;
+        const recorded = (s) => {
           if (s.meals.some((m) => m.id === entryId.current)) return;
           const meal = {
             ...makeMeal(modal.name, mealItems, f.meal, f.date),
@@ -297,7 +313,12 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           };
           if (pendingId) resolvePending(s, pendingId, meal);
           else addMeal(s, meal);
-        }, "已保存实际摄入，制作记录保留");
+          if (s.recordContext) Object.assign(s.recordContext, { date: f.date, meal: f.meal });
+        };
+        save(recorded, `已记入${f.meal}${again ? "，可继续添加" : ""}`, () => {
+          if (again) go("food/foods", { date: f.date, meal: f.meal });
+          else if (pendingId) go("food/diary/" + f.date);
+        });
       } else
         save((s) => {
           reviseRecord(s, "meals", modal.entry.id, {
@@ -342,6 +363,15 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           templateId: f.type === "workout" ? f.templateId : undefined,
         });
       }, "已加入计划，尚未计入完成");
+    if (modal.type === "editPlan")
+      save((s) => {
+        const p = s.plans.find((p) => p.id === modal.entry.id);
+        if (!p || p.done || s.activeWorkout?.planId === p.id)
+          throw Error("安排已变更，请返回核对后再修改");
+        Object.assign(p, { date: f.date, time: f.time, title: f.title });
+        if ("minutes" in f) p.minutes = Number(f.minutes);
+        p.revision = (p.revision || 0) + 1;
+      }, "计划已修改");
     if (modal.type === "member")
       save(
         (s) => s.family.push({ id: uid(), name: f.name, recipes: true, progress: false }),
@@ -448,6 +478,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   if (modal.type === "quick")
     return (
       <div className="module-grid quick-actions">
+        <button
+          className="quick-sentence"
+          onClick={() => {
+            close();
+            go("assistant");
+          }}
+        >
+          <Sparkle size={29} />
+          <span>一句话记餐</span>
+        </button>
         {[
           ["meal", "饮食", ForkKnife],
           ["weight", "体重", Scales],
@@ -543,7 +583,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
 
   return (
     <form className="form" onSubmit={submit}>
-      {["weight", "water", "meal", "activity", "plan", "report", "editMeal"].includes(
+      {["weight", "water", "meal", "activity", "plan", "editPlan", "report", "editMeal"].includes(
         modal.type,
       ) && (
         <label>
@@ -557,7 +597,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               undefined
             }
             min={batch?.date}
-            max={modal.type === "plan" ? undefined : TODAY}
+            max={planForm ? undefined : TODAY}
             required
           />
         </label>
@@ -609,7 +649,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             餐次
             <select
               name="meal"
-              defaultValue={modal.entry?.meal || modal.meal || state.recordContext?.meal || "午餐"}
+              defaultValue={
+                modal.entry?.meal || modal.meal || state.recordContext?.meal || mealSlotNow()
+              }
             >
               {["早餐", "午餐", "晚餐", "加餐"].map((x) => (
                 <option key={x}>{x}</option>
@@ -625,7 +667,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             </select>
           </label>
           <div className="form-subtitle">{modal.name || modal.entry?.title}</div>
-          {modal.type === "meal" || batch ? (
+          {usesPortion ? (
             <>
               <label>
                 我吃了几份（这份配方共 {servings} 份）
@@ -642,18 +684,18 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               </label>
               {mealPreview}
               {batch && <p className="muted">这次制作可记录 {available} 份，吃多少记多少。</p>}
-              <Note>保存实际吃掉的份量与当前数据版本；计划不会自动计入摄入。</Note>
             </>
           ) : (
             <>
               {items.map((i, idx) => (
                 <label key={idx}>
-                  {(i.snapshot || foodById[i.foodId]).name}（
+                  {items.length > 1 ? (i.snapshot || foodById[i.foodId]).name : "吃了多少"}（
                   {amountUnit(i.snapshot || foodById[i.foodId])}）
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
-                    max={Math.max(10000, modal.entry.items[idx].grams)}
+                    max={Math.max(10000, modal.entry?.items[idx].grams || 0)}
                     step="any"
                     value={i.grams}
                     onChange={(e) =>
@@ -687,37 +729,60 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           <Note>不根据活动名称推算消耗热量。</Note>
         </>
       )}
-      {modal.type === "plan" && (
+      {planForm && (
         <>
           <label>
             安排内容
-            <input name="title" placeholder="例如：晚饭后散步" required maxLength="80" />
+            <input
+              name="title"
+              placeholder="例如：晚饭后散步"
+              defaultValue={modal.entry?.title}
+              required
+              maxLength="80"
+            />
           </label>
           <div className="form-grid">
-            <label>
-              类型
-              <select name="type">
-                <option value="habit">习惯</option>
-                <option value="workout">运动</option>
-                <option value="meal">饮食</option>
-              </select>
-            </label>
+            {!modal.entry && (
+              <label>
+                类型
+                <select
+                  name="type"
+                  value={chosenType}
+                  onChange={(e) => setChosenType(e.target.value)}
+                >
+                  <option value="habit">习惯</option>
+                  <option value="workout">运动</option>
+                  <option value="meal">饮食</option>
+                </select>
+              </label>
+            )}
             <label>
               时间
-              <input type="time" name="time" defaultValue="19:00" required />
+              <input type="time" name="time" defaultValue={modal.entry?.time || "19:00"} required />
             </label>
           </div>
-          <label>
-            运动安排使用的方案（仅运动类型生效）
-            <select name="templateId">
-              <option value="free">自由活动 · 手动记录</option>
-              {state.demo && <option value="home-basic">居家基础练习 · 示例模板</option>}
-            </select>
-          </label>
-          <label>
-            预留分钟（仅运动类型生效）
-            <input name="minutes" type="number" min="1" max="300" placeholder="自行填写，可留空" />
-          </label>
+          {planType === "workout" && !modal.entry && (
+            <label>
+              使用的方案
+              <select name="templateId">
+                <option value="free">自由活动 · 手动记录</option>
+                {state.demo && <option value="home-basic">居家基础练习 · 示例模板</option>}
+              </select>
+            </label>
+          )}
+          {planType === "workout" && !modal.entry?.training && (
+            <label>
+              预留分钟
+              <input
+                name="minutes"
+                type="number"
+                min="1"
+                max="300"
+                defaultValue={modal.entry?.minutes || ""}
+                placeholder="可留空"
+              />
+            </label>
+          )}
         </>
       )}
       {modal.type === "member" && (

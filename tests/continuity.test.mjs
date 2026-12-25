@@ -34,7 +34,7 @@ import { planStatus, togglePlanDone, togglePlanSkipped } from "../src/plan-state
 import { stageReportDeletion, finishReportDeletion } from "../src/report-management.js";
 import { profileSnapshot, asNewProfile } from "../src/storage-core.js";
 import { addMeal } from "../src/record-history.js";
-test("day rollover updates today without moving a started workout; record context is consumed once", () => {
+test("day rollover updates today without moving a started workout; record context stays for the next food", () => {
   const actual = new Date();
   try {
     refreshToday(new Date(2026, 10, 11, 23, 59));
@@ -57,7 +57,7 @@ test("day rollover updates today without moving a started workout; record contex
     s.recordContext = { date: old, meal: "早餐" };
     s.completeness[old] = "complete";
     addMeal(s, { id: "m", date: old, meal: "早餐" });
-    assert.equal(s.recordContext, undefined);
+    assert.deepEqual(s.recordContext, { date: old, meal: "早餐" });
     assert.equal(s.completeness[old], "review");
     assert.equal(addMeal(s, { id: "m", date: day }), false);
     assert.equal(s.meals.length, 1);
@@ -241,7 +241,7 @@ test("reload resumes the active diary or match only on meal-entry routes", () =>
   assert.equal(profileSnapshot(resumed).recordContext, undefined);
   assert.equal(reload(["food", "diary", old]).recordContext, undefined);
   resolvePending(resumed, "pending", { id: "one", date: old, meal: "晚餐", items: [] });
-  assert.equal(resumed.recordContext, undefined);
+  assert.deepEqual(resumed.recordContext, { date: old, meal: "晚餐" });
   assert.equal(resumed.meals[0].pendingOriginal.id, "pending");
   assert.throws(() =>
     resolvePending(resumed, "pending", { id: "two", date: old, meal: "晚餐", items: [] }),

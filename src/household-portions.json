@@ -1,0 +1,882 @@
+{
+  "sources": {
+    "usda": {
+      "name": "美国农业部 SR Legacy 份量表",
+      "url": "https://fdc.nal.usda.gov/"
+    },
+    "fndds": {
+      "name": "美国农业部 FNDDS 2021–2023 份量表",
+      "url": "https://fdc.nal.usda.gov/"
+    },
+    "ntuh": {
+      "name": "台大医院营养师《醣类食物的份量代换》（2018 年 6 月）",
+      "url": "https://health.ntuh.gov.tw/health/NTUH_e_Net/NTUH_e_Net_no151/%E9%86%A3%E9%A1%9E%E9%A3%9F%E7%89%A9%E7%9A%84%E4%BB%BD%E9%87%8F%E4%BB%A3%E6%8F%9B.pdf"
+    }
+  },
+  "foods": {
+    "rice": [
+      {
+        "label": "1 碗",
+        "grams": 160,
+        "source": "ntuh",
+        "original": "白飯 1/4 碗 40 公克"
+      }
+    ],
+    "rice-white-cooked": [
+      {
+        "label": "1 碗",
+        "grams": 160,
+        "source": "ntuh",
+        "original": "白飯 1/4 碗 40 公克"
+      }
+    ],
+    "tfda-A0550601": [
+      {
+        "label": "1 碗",
+        "grams": 160,
+        "source": "ntuh",
+        "original": "白飯 1/4 碗 40 公克"
+      }
+    ],
+    "tfda-R2400201": [
+      {
+        "label": "1 个（中）",
+        "grams": 90,
+        "source": "ntuh",
+        "original": "白饅頭 1/3 個 30 公克"
+      }
+    ],
+    "brown-rice-cooked": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 202,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "oats-cooked": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 234,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "millet-cooked": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 174,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "quinoa-cooked": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 185,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "pasta-cooked": [
+      {
+        "label": "1 杯（240 毫升，不压实）",
+        "grams": 124,
+        "source": "usda",
+        "original": "1 cup spaghetti not packed"
+      }
+    ],
+    "usda-168926": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 160,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "usda-168907": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 114,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "usda-174924": [
+      {
+        "label": "1 大片",
+        "grams": 30,
+        "source": "usda",
+        "original": "1 slice, large"
+      }
+    ],
+    "usda-172688": [
+      {
+        "label": "1 片",
+        "grams": 32,
+        "source": "usda",
+        "original": "1 slice"
+      }
+    ],
+    "egg": [
+      {
+        "label": "1 个（小）",
+        "grams": 38,
+        "source": "usda",
+        "original": "1 small"
+      },
+      {
+        "label": "1 个（中）",
+        "grams": 44,
+        "source": "usda",
+        "original": "1 medium"
+      },
+      {
+        "label": "1 个（大）",
+        "grams": 50,
+        "source": "usda",
+        "original": "1 large"
+      }
+    ],
+    "egg-boiled": [
+      {
+        "label": "1 个（大）",
+        "grams": 50,
+        "source": "usda",
+        "original": "1 large"
+      }
+    ],
+    "usda-173423": [
+      {
+        "label": "1 个（大）",
+        "grams": 46,
+        "source": "usda",
+        "original": "1 large"
+      }
+    ],
+    "usda-172187": [
+      {
+        "label": "1 个蛋的量",
+        "grams": 61,
+        "source": "usda",
+        "original": "1 large"
+      }
+    ],
+    "egg-white-raw": [
+      {
+        "label": "1 个蛋的蛋清",
+        "grams": 33,
+        "source": "usda",
+        "original": "1 large"
+      }
+    ],
+    "milk": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 244,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "milk-lowfat": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 244,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "milk-skim": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 245,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "usda-172446": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 243,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "yogurt-whole": [
+      {
+        "label": "1 小盒",
+        "grams": 170,
+        "source": "usda",
+        "original": "1 container (6 oz)"
+      },
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 245,
+        "source": "usda",
+        "original": "1 cup (8 fl oz)"
+      }
+    ],
+    "yogurt-lowfat": [
+      {
+        "label": "1 小盒",
+        "grams": 170,
+        "source": "usda",
+        "original": "1 container (6 oz)"
+      },
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 245,
+        "source": "usda",
+        "original": "1 cup (8 fl oz)"
+      }
+    ],
+    "tofu": [
+      {
+        "label": "1/4 盒",
+        "grams": 116,
+        "source": "usda",
+        "original": "0.25 block"
+      }
+    ],
+    "tofu-firm": [
+      {
+        "label": "1/4 盒",
+        "grams": 81,
+        "source": "usda",
+        "original": "0.25 block"
+      }
+    ],
+    "edamame-cooked": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 155,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "chicken-roasted": [
+      {
+        "label": "半块胸肉（去骨去皮）",
+        "grams": 86,
+        "source": "usda",
+        "original": "0.5 breast, bone and skin removed"
+      }
+    ],
+    "usda-173612": [
+      {
+        "label": "1 只（带皮，去骨）",
+        "grams": 105,
+        "source": "usda",
+        "original": "1 drumstick with skin (yield from 1 lb ready-to-cook chicken)"
+      }
+    ],
+    "usda-172388": [
+      {
+        "label": "1 只（去皮去骨）",
+        "grams": 116,
+        "source": "usda",
+        "original": "1 thigh without skin"
+      }
+    ],
+    "salmon-cooked": [
+      {
+        "label": "半条鱼排",
+        "grams": 178,
+        "source": "usda",
+        "original": "0.5 fillet"
+      }
+    ],
+    "tilapia-cooked": [
+      {
+        "label": "1 片鱼排",
+        "grams": 87,
+        "source": "usda",
+        "original": "1 fillet"
+      }
+    ],
+    "usda-171971": [
+      {
+        "label": "4 只大虾",
+        "grams": 22,
+        "source": "usda",
+        "original": "4 large"
+      }
+    ],
+    "usda-167914": [
+      {
+        "label": "1 片（熟）",
+        "grams": 8.1,
+        "source": "usda",
+        "original": "1 slice cooked"
+      }
+    ],
+    "apple-raw": [
+      {
+        "label": "1 个（小）",
+        "grams": 149,
+        "source": "usda",
+        "original": "1 small (2-3/4\" dia)"
+      },
+      {
+        "label": "1 个（中）",
+        "grams": 182,
+        "source": "usda",
+        "original": "1 medium (3\" dia)"
+      },
+      {
+        "label": "1 个（大）",
+        "grams": 223,
+        "source": "usda",
+        "original": "1 large (3-1/4\" dia)"
+      }
+    ],
+    "banana": [
+      {
+        "label": "1 根（小，去皮）",
+        "grams": 101,
+        "source": "usda",
+        "original": "1 small (6\" to 6-7/8\" long)"
+      },
+      {
+        "label": "1 根（中，去皮）",
+        "grams": 118,
+        "source": "usda",
+        "original": "1 medium (7\" to 7-7/8\" long)"
+      },
+      {
+        "label": "1 根（大，去皮）",
+        "grams": 136,
+        "source": "usda",
+        "original": "1 large (8\" to 8-7/8\" long)"
+      }
+    ],
+    "orange-raw": [
+      {
+        "label": "1 个（小，去皮）",
+        "grams": 96,
+        "source": "usda",
+        "original": "1 small (2-3/8\" dia)"
+      },
+      {
+        "label": "1 个（中，去皮）",
+        "grams": 131,
+        "source": "usda",
+        "original": "1 fruit (2-5/8\" dia)"
+      },
+      {
+        "label": "1 个（大，去皮）",
+        "grams": 184,
+        "source": "usda",
+        "original": "1 large (3-1/16\" dia)"
+      }
+    ],
+    "usda-169105": [
+      {
+        "label": "1 个（中，去皮）",
+        "grams": 88,
+        "source": "usda",
+        "original": "1 medium (2-1/2\" dia)"
+      }
+    ],
+    "pear-raw": [
+      {
+        "label": "1 个（中）",
+        "grams": 178,
+        "source": "usda",
+        "original": "1 medium"
+      }
+    ],
+    "usda-169928": [
+      {
+        "label": "1 个（中）",
+        "grams": 150,
+        "source": "usda",
+        "original": "1 medium (2-2/3\" dia)"
+      }
+    ],
+    "usda-169949": [
+      {
+        "label": "1 个",
+        "grams": 66,
+        "source": "usda",
+        "original": "1 fruit (2-1/8\" dia)"
+      }
+    ],
+    "kiwi-green": [
+      {
+        "label": "1 个",
+        "grams": 69,
+        "source": "usda",
+        "original": "1 fruit (2\" dia)"
+      }
+    ],
+    "mango-raw": [
+      {
+        "label": "1 个（去皮去核）",
+        "grams": 336,
+        "source": "usda",
+        "original": "1 fruit without refuse"
+      }
+    ],
+    "grapes-raw": [
+      {
+        "label": "10 颗",
+        "grams": 49,
+        "source": "usda",
+        "original": "10 grapes"
+      }
+    ],
+    "strawberry-raw": [
+      {
+        "label": "1 颗（中）",
+        "grams": 12,
+        "source": "usda",
+        "original": "1 medium (1-1/4\" dia)"
+      }
+    ],
+    "watermelon-raw": [
+      {
+        "label": "1 牙（约 1/16 个）",
+        "grams": 286,
+        "source": "usda",
+        "original": "1 wedge (approx 1/16 of melon)"
+      },
+      {
+        "label": "1 杯切块（240 毫升）",
+        "grams": 152,
+        "source": "usda",
+        "original": "1 cup, diced"
+      }
+    ],
+    "pineapple-raw": [
+      {
+        "label": "1 厚片",
+        "grams": 84,
+        "source": "usda",
+        "original": "1 slice (3-1/2\" dia x 3/4\" thick)"
+      }
+    ],
+    "usda-171719": [
+      {
+        "label": "1 颗（去核）",
+        "grams": 8.2,
+        "source": "usda",
+        "original": "1 cherry"
+      }
+    ],
+    "usda-169086": [
+      {
+        "label": "1 颗（去壳去核）",
+        "grams": 9.6,
+        "source": "usda",
+        "original": "1 fruit without refuse"
+      }
+    ],
+    "usda-171711": [
+      {
+        "label": "50 颗",
+        "grams": 68,
+        "source": "usda",
+        "original": "50 berries"
+      }
+    ],
+    "usda-171705": [
+      {
+        "label": "1 个（去皮去核）",
+        "grams": 201,
+        "source": "usda",
+        "original": "1 avocado, NS as to Florida or California"
+      }
+    ],
+    "tomato": [
+      {
+        "label": "1 个（小）",
+        "grams": 91,
+        "source": "usda",
+        "original": "1 small whole (2-2/5\" dia)"
+      },
+      {
+        "label": "1 个（中）",
+        "grams": 123,
+        "source": "usda",
+        "original": "1 medium whole (2-3/5\" dia)"
+      },
+      {
+        "label": "1 个（大）",
+        "grams": 182,
+        "source": "usda",
+        "original": "1 large whole (3\" dia)"
+      }
+    ],
+    "cucumber": [
+      {
+        "label": "1 根（约 21 厘米）",
+        "grams": 301,
+        "source": "usda",
+        "original": "1 cucumber (8-1/4\")"
+      }
+    ],
+    "carrot-raw": [
+      {
+        "label": "1 根（中）",
+        "grams": 61,
+        "source": "usda",
+        "original": "1 medium"
+      }
+    ],
+    "potato-raw": [
+      {
+        "label": "1 个（小）",
+        "grams": 170,
+        "source": "usda",
+        "original": "1 Potato small (1-3/4\" to 2-1/2\" dia)"
+      },
+      {
+        "label": "1 个（中）",
+        "grams": 213,
+        "source": "usda",
+        "original": "1 Potato medium (2-1/4\" to 3-1/4\" dia)"
+      }
+    ],
+    "potato-boiled": [
+      {
+        "label": "1 个",
+        "grams": 136,
+        "source": "usda",
+        "original": "1 potato (2-1/2\" dia, sphere)"
+      }
+    ],
+    "sweet-potato-raw": [
+      {
+        "label": "1 个",
+        "grams": 130,
+        "source": "usda",
+        "original": "1 sweetpotato, 5\" long"
+      }
+    ],
+    "sweet-potato-boiled": [
+      {
+        "label": "1 个（中）",
+        "grams": 151,
+        "source": "usda",
+        "original": "1 medium"
+      }
+    ],
+    "corn-boiled": [
+      {
+        "label": "1 根（中，玉米粒）",
+        "grams": 103,
+        "source": "usda",
+        "original": "1 ear medium (6-3/4\" to 7-1/2\" long)"
+      }
+    ],
+    "broccoli-boiled": [
+      {
+        "label": "1 小朵（带茎）",
+        "grams": 37,
+        "source": "usda",
+        "original": "1 spear (about 5\" long)"
+      }
+    ],
+    "onion-raw": [
+      {
+        "label": "1 个（中）",
+        "grams": 110,
+        "source": "usda",
+        "original": "1 medium (2-1/2\" dia)"
+      }
+    ],
+    "usda-170427": [
+      {
+        "label": "1 个（中）",
+        "grams": 119,
+        "source": "usda",
+        "original": "1 medium (approx 2-3/4\" long, 2-1/2\" dia)"
+      }
+    ],
+    "usda-169230": [
+      {
+        "label": "1 瓣",
+        "grams": 3,
+        "source": "usda",
+        "original": "1 clove"
+      }
+    ],
+    "shiitake-raw": [
+      {
+        "label": "1 朵",
+        "grams": 19,
+        "source": "usda",
+        "original": "1 piece whole"
+      }
+    ],
+    "almonds": [
+      {
+        "label": "23 颗",
+        "grams": 28.35,
+        "source": "usda",
+        "original": "1 oz (23 whole kernels)"
+      }
+    ],
+    "walnuts": [
+      {
+        "label": "14 个半仁",
+        "grams": 28.35,
+        "source": "usda",
+        "original": "1 oz (14 halves)"
+      }
+    ],
+    "peanuts-roasted": [
+      {
+        "label": "1 颗",
+        "grams": 1,
+        "source": "usda",
+        "original": "1 peanut"
+      }
+    ],
+    "usda-170571": [
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 8.6,
+        "source": "usda",
+        "original": "1 tbsp"
+      }
+    ],
+    "oil": [
+      {
+        "label": "1 茶匙（5 毫升）",
+        "grams": 4.5,
+        "source": "usda",
+        "original": "1 tsp"
+      },
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 13.5,
+        "source": "usda",
+        "original": "1 tablespoon"
+      }
+    ],
+    "soybean-oil": [
+      {
+        "label": "1 茶匙（5 毫升）",
+        "grams": 4.5,
+        "source": "usda",
+        "original": "1 tsp"
+      },
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 13.6,
+        "source": "usda",
+        "original": "1 tbsp"
+      }
+    ],
+    "sesame-oil": [
+      {
+        "label": "1 茶匙（5 毫升）",
+        "grams": 4.5,
+        "source": "usda",
+        "original": "1 tsp"
+      }
+    ],
+    "salt": [
+      {
+        "label": "1 茶匙（5 毫升）",
+        "grams": 6,
+        "source": "usda",
+        "original": "1 tsp"
+      }
+    ],
+    "usda-169655": [
+      {
+        "label": "1 茶匙（5 毫升）",
+        "grams": 4.2,
+        "source": "usda",
+        "original": "1 tsp"
+      }
+    ],
+    "usda-169640": [
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 21,
+        "source": "usda",
+        "original": "1 tbsp"
+      }
+    ],
+    "usda-174266": [
+      {
+        "label": "2 汤匙（30 毫升）",
+        "grams": 32,
+        "source": "usda",
+        "original": "2 tbsp"
+      }
+    ],
+    "usda-173410": [
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 14.2,
+        "source": "usda",
+        "original": "1 tbsp"
+      }
+    ],
+    "usda-174277": [
+      {
+        "label": "1 汤匙（15 毫升）",
+        "grams": 16,
+        "source": "usda",
+        "original": "1 tbsp"
+      }
+    ],
+    "usda-170899": [
+      {
+        "label": "1 片",
+        "grams": 21,
+        "source": "usda",
+        "original": "1 slice (3/4 oz)"
+      }
+    ],
+    "usda-169098": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 248,
+        "source": "usda",
+        "original": "1 cup"
+      }
+    ],
+    "usda-168746": [
+      {
+        "label": "1 罐（355 毫升）",
+        "grams": 356,
+        "source": "usda",
+        "original": "1 can"
+      }
+    ],
+    "fndds-92410310": [
+      {
+        "label": "1 瓶（500 毫升）",
+        "grams": 524,
+        "source": "fndds",
+        "original": "1 bottle (16.9 fl oz or 500 ml)"
+      }
+    ],
+    "fndds-92101000": [
+      {
+        "label": "1 杯（240 毫升）",
+        "grams": 240,
+        "source": "fndds",
+        "original": "1 cup (8 fl oz)"
+      }
+    ],
+    "fndds-92101900": [
+      {
+        "label": "1 小杯（约 360 毫升）",
+        "grams": 360,
+        "source": "fndds",
+        "original": "1 small"
+      }
+    ],
+    "fndds-92306910": [
+      {
+        "label": "1 份",
+        "grams": 435,
+        "source": "fndds",
+        "original": "1 item, any size"
+      }
+    ],
+    "fndds-93101000": [
+      {
+        "label": "1 罐或瓶（355 毫升）",
+        "grams": 360,
+        "source": "fndds",
+        "original": "1 can or bottle (12 fl oz)"
+      }
+    ],
+    "fndds-58123110": [
+      {
+        "label": "1 个",
+        "grams": 100,
+        "source": "fndds",
+        "original": "1 item, any size"
+      }
+    ],
+    "fndds-58112510": [
+      {
+        "label": "1 个",
+        "grams": 25,
+        "source": "fndds",
+        "original": "1 item, any size"
+      }
+    ],
+    "fndds-58111110": [
+      {
+        "label": "1 个",
+        "grams": 25,
+        "source": "fndds",
+        "original": "1 item, any size"
+      }
+    ],
+    "fndds-58106210": [
+      {
+        "label": "1 块（中号披萨）",
+        "grams": 86,
+        "source": "fndds",
+        "original": "1 piece, medium pizza"
+      }
+    ],
+    "fndds-27510521": [
+      {
+        "label": "1 个",
+        "grams": 145,
+        "source": "fndds",
+        "original": "1 hamburger"
+      }
+    ],
+    "fndds-24198731": [
+      {
+        "label": "1 块",
+        "grams": 16,
+        "source": "fndds",
+        "original": "1 nugget"
+      }
+    ],
+    "fndds-53209015": [
+      {
+        "label": "1 块夹心",
+        "grams": 14,
+        "source": "fndds",
+        "original": "1 sandwich"
+      }
+    ],
+    "fndds-58407030": [
+      {
+        "label": "1 桶（泡好）",
+        "grams": 440,
+        "source": "fndds",
+        "original": "1 individual container"
+      }
+    ],
+    "fndds-51180010": [
+      {
+        "label": "1 个",
+        "grams": 105,
+        "source": "fndds",
+        "original": "1 regular"
+      }
+    ],
+    "fndds-51166000": [
+      {
+        "label": "1 个（中）",
+        "grams": 57,
+        "source": "fndds",
+        "original": "1 medium croissant"
+      }
+    ],
+    "usda-174032": [
+      {
+        "label": "1 块肉饼（熟）",
+        "grams": 77,
+        "source": "usda",
+        "original": "1 patty (yield from 1/4 lb raw meat)"
+      }
+    ]
+  }
+}

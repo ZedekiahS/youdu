@@ -13,6 +13,7 @@ const recordLists = [
   "pendingMeals",
   "indicators",
   "customFoods",
+  "plans",
 ];
 const fail = (message) => {
   throw Error(message);
@@ -68,6 +69,16 @@ function moves(rows) {
     rows.flatMap((m) => Array.from({ length: m.sets }, (_, i) => m.exerciseId + "-" + i)),
   );
 }
+function plan(p) {
+  if (
+    !validDate(p.date) ||
+    typeof p.time !== "string" ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ||
+    !["meal", "workout", "habit"].includes(p.type)
+  )
+    fail("计划日期、时间或类型无效");
+  if (p.training) moves(p.training.moves);
+}
 function record(kind, r, state, history = false) {
   if (!r || typeof r.id !== "string" || (r.date != null && !validDate(r.date)))
     fail("记录编号或日期无效");
@@ -103,6 +114,7 @@ function record(kind, r, state, history = false) {
   if (kind === "weights" || kind === "measurements") {
     if (!validDate(r.date) || !positive(r.value)) fail("测量数值或日期无效");
   }
+  if (kind === "plans") plan(r);
   if (kind === "customFoods") {
     if (!validDate(r.date)) fail("自建食品日期无效");
     labelFood(r);
@@ -329,16 +341,6 @@ export function validateProfileRecords(s) {
     if (deleted.has(key) || s[d.kind].some((r) => r.id === d.record.id))
       fail("已删除记录重复或仍在使用");
     deleted.add(key);
-  }
-  for (const p of s.plans) {
-    if (
-      !validDate(p.date) ||
-      typeof p.time !== "string" ||
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ||
-      !["meal", "workout", "habit"].includes(p.type)
-    )
-      fail("计划日期、时间或类型无效");
-    if (p.training) moves(p.training.moves);
   }
   const active = s.activeWorkout;
   if (active) {

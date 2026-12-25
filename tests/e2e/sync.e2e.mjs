@@ -84,7 +84,7 @@ test("two devices exchange new records of the same profile", async () => {
     await route.continue();
   });
   await a.page.getByRole("button", { name: "同步这个档案" }).click();
-  await a.page.getByRole("button", { name: "体验用户" }).click();
+  await a.page.getByRole("button", { name: "切换到体验用户" }).click();
   release();
   await a.page.waitForTimeout(1500);
   await a.page.unroute(/__youdu-sync\/profiles\/[^?]+/);
@@ -98,7 +98,7 @@ test("two devices exchange new records of the same profile", async () => {
     ["同步测试"],
   );
   await a.page.goto(base + "settings");
-  await a.page.getByRole("button", { name: "同步测试" }).click();
+  await a.page.getByRole("button", { name: "切换到同步测试" }).click();
   await a.page.getByRole("heading", { level: 1 }).first().waitFor();
 
   const b = await device();
@@ -222,7 +222,7 @@ test("a label food synced to a new device is found and logged offline before the
     await b.page.getByRole("button", { name: "照标签录入" }).first().waitFor();
     const search = b.page.getByRole("searchbox", { name: "搜索食品" }),
       row = b.page.locator(".food-row").filter({ hasText: "试用芝麻吐司" });
-    await search.fill("鸡蛋");
+    await search.fill("榴槤");
     await b.page.getByText("没有找到符合条件的食品").waitFor();
     await search.fill("芝麻");
     await row.getByText("250").waitFor();
@@ -235,9 +235,9 @@ test("a label food synced to a new device is found and logged offline before the
     await b.context.setOffline(true);
     await search.fill("芝麻");
     await row.click();
-    await b.page.getByRole("button", { name: "单独记入一餐" }).click();
+    await b.page.getByRole("button", { name: /^记入/ }).click();
     await b.page.getByRole("button", { name: "确认保存" }).click();
-    await b.page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+    await b.page.getByRole("status").filter({ hasText: "已记入" }).waitFor();
     assert.deepEqual([...a.errors, ...b.errors], []);
   } finally {
     await a.context.close();
@@ -286,9 +286,9 @@ test("the whole public library works offline on a device that never opened it", 
       await search.fill(name);
       await row.filter({ hasText: name }).click();
       await page.waitForURL(new RegExp(id));
-      await page.getByRole("button", { name: "单独记入一餐" }).click();
+      await page.getByRole("button", { name: /^记入/ }).click();
       await page.getByRole("button", { name: "确认保存" }).click();
-      await page.getByRole("status").filter({ hasText: "已保存实际摄入" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "已记入" }).waitFor();
     }
     // Reopening online does not download the library again.
     await context.setOffline(false);

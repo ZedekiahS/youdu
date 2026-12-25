@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import portions from "./household-portions.json";
 import { foods, foodById } from "./model";
 import { expandFood, nameFor, nameStatus } from "./catalog-core.js";
 import { expandTfdaFood, tfdaEnglishFor } from "./tfda-core.js";
 import { LIBRARIES, expandLibraryFood, libraryEntry, libraryOf } from "./library-core.js";
 import { searchNameFor, tfdaSearchEntry } from "./search-names.js";
 const curated = new Map(foods.map((f) => [f.fdcId, f]));
+// The project's own list starts with the most basic form of each food.
+const curatedOrder = new Map(foods.map((f, i) => [f.id, i]));
+const orderOf = (f) => curatedOrder.get(f.id) ?? curatedOrder.size;
 let cache, pending;
 const shards = new Map();
 async function json(url) {
@@ -63,7 +67,8 @@ export function loadCatalog() {
         entries: rows
           .map((row) => usdaCatalogEntry(row, manifest, searchNameFor(row, names)))
           .concat(englishEntries, ...libraries.map((l) => l.entries))
-          .sort((a, b) => Number(!!b.curated) - Number(!!a.curated)),
+          .map((f) => (f.id in portions.foods ? { ...f, common: true } : f))
+          .sort((a, b) => orderOf(a) - orderOf(b)),
       };
       // Read the missing part again next time instead of keeping the gap.
       if (incomplete) pending = null;

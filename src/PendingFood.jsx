@@ -1,6 +1,7 @@
 import { DateInput } from "./DateInput";
 import React, { useState, useRef } from "react";
 import { TODAY, uid } from "./model";
+import { mealSlotNow } from "./day-clock.js";
 import { Btn, Section, Note } from "./ui";
 import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
 import { pendingInRange } from "./pending-food";
@@ -100,7 +101,7 @@ export function PendingFood({
               </label>
               <label>
                 餐次
-                <select name="meal" defaultValue={state.recordContext?.meal || "午餐"}>
+                <select name="meal" defaultValue={state.recordContext?.meal || mealSlotNow()}>
                   {["早餐", "午餐", "晚餐", "加餐"].map((m) => (
                     <option key={m}>{m}</option>
                   ))}

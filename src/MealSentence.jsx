@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Sparkle } from "@phosphor-icons/react";
-import { TODAY, foodById, makeMeal, recipeById, recipes, totals, uid } from "./model";
+import { STORE_KEY, TODAY, foodById, makeMeal, recipeById, recipes, totals, uid } from "./model";
 import { loadCatalog, loadFood } from "./catalog";
 import { findLabelFood, labelFoodEntries } from "./label-food.js";
 import { amountUnit } from "./nutrition-core.js";
@@ -16,9 +16,30 @@ import {
   recipePortion,
 } from "./meal-sentence.js";
 import { DateInput } from "./DateInput";
+import { mealSlotNow } from "./day-clock.js";
 import { Btn, Help, Note, Nutri, Section, fmt } from "./ui";
 
 const SKIP = "skip";
+// The sentence and its unsaved result stay in this browser tab, so looking up
+// something else and coming back does not lose them.
+function readDraft(key) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(key)) || {};
+    // A row that was still loading its food has to be chosen again.
+    for (const row of draft.result?.rows || [])
+      if (row.loading) Object.assign(row, { choice: "", loading: false });
+    return draft;
+  } catch {
+    return {};
+  }
+}
+function writeDraft(key, patch) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ ...readDraft(key), ...patch }));
+  } catch {
+    // It still works, only without the copy.
+  }
+}
 const ask = async (path, code, body) => {
   const response = await callComputer("/__youdu-ai/" + path, code, {
     ...(body && {
@@ -37,10 +58,14 @@ export function MealSentence({ day, state, update, notify, go }) {
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
     [service, setService] = useState(null),
-    [text, setText] = useState(""),
+    draftKey = `youdu-meal-sentence:${STORE_KEY}:${state.profileId}`,
+    [draft] = useState(() => readDraft(draftKey)),
+    [text, setText] = useState(draft.text || ""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
-    [result, setResult] = useState(null);
+    [result, setResult] = useState(draft.result || null);
+  useEffect(() => writeDraft(draftKey, { text }), [text]);
+  useEffect(() => writeDraft(draftKey, { result }), [result]);
   async function check(value = code) {
     setError("");
     try {
@@ -90,6 +115,7 @@ export function MealSentence({ day, state, update, notify, go }) {
         }),
         TODAY,
         target,
+        mealSlotNow(now),
       );
       if (!parsed.items.length) throw Error("这句话里没有听出吃了什么，请写上食物和份量");
       setBusy("正在从食品库里找对应食品…");
@@ -118,7 +144,10 @@ export function MealSentence({ day, state, update, notify, go }) {
           choose(i, i.choice || "").catch(() => ({ ...i, choice: "", food: null, amount: "" })),
         ),
       );
-      setResult({ id: uid(), sentence, date: parsed.date, meal: parsed.meal, rows });
+      const found = { id: uid(), sentence, date: parsed.date, meal: parsed.meal, rows };
+      // Also kept when this page was left while the answer was on its way.
+      writeDraft(draftKey, { result: found });
+      setResult(found);
       setError(warning);
     } catch (e) {
       setError(e.message);
@@ -197,6 +226,7 @@ export function MealSentence({ day, state, update, notify, go }) {
       if (waiting.length) s.completeness[date] = "partial";
     });
     if (!ok) return;
+    writeDraft(draftKey, { text: "", result: null });
     setResult(null);
     setText("");
     setError("");

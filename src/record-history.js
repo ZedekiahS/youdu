@@ -8,6 +8,7 @@ export const recordKinds = {
   weights: "体重",
   measurements: "围度",
   customFoods: "自建食品",
+  plans: "计划",
 };
 export function invalidateMeals(state, ...dates) {
   state.completeness ||= {};
@@ -21,7 +22,8 @@ export function addMeal(state, meal, ownerId = state.profileId) {
   checkPlacement(state, "meals", meal, undefined, target);
   target.meals.push(meal);
   invalidateMeals(target, meal.date);
-  delete state.recordContext;
+  // Keep adding to the same meal; only the pending entry it completed is done.
+  delete state.recordContext?.pendingId;
   return true;
 }
 const copyRecord = (r) => {

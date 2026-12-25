@@ -144,6 +144,7 @@ export function FollowAlong({ state, update, notify, prescription }) {
           </p>
           <MotionPlayer
             compact
+            controls={false}
             key={current.exerciseId}
             exercise={exerciseById[current.exerciseId]}
             followPlay={phase.kind === "work" && !run.pausedAt}

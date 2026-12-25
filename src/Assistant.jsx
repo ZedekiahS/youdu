@@ -243,105 +243,100 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
         "/chat/" +
         encodeURIComponent(key),
     );
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <h1>AI 助手</h1>
-        </div>
-      </div>
-      {key === "general" && (
-        <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
-      )}
-      <div className="assistant-layout">
-        <section className={`chat-panel${messages.length ? "" : " is-empty"}`}>
-          <div className="chat-top">
-            <span className="ai-avatar">
-              <Sparkle size={24} />
-            </span>
-            <div>
-              <strong>资料查询</strong>
-              <p>本地规则演示，不使用 AI 模型</p>
-            </div>
-            <label className="ai-enable">
-              <span>启用演示</span>
-              <input
-                role="switch"
-                aria-label="开启 AI 流程演示"
-                type="checkbox"
-                checked={state.settings.ai}
-                onChange={(e) =>
-                  update((s) => {
-                    s.settings.ai = e.target.checked;
-                  })
-                }
-              />
-            </label>
+  const earlier = Object.entries(state.chats || {})
+    .filter(([k, c]) => c.messages.length && k !== key)
+    .slice(-4);
+  const lookup = (
+    <div className="assistant-layout">
+      <section className={`chat-panel${messages.length ? "" : " is-empty"}`}>
+        <div className="chat-top">
+          <span className="ai-avatar">
+            <Sparkle size={24} />
+          </span>
+          <div>
+            <strong>资料查询</strong>
+            <p>本地规则演示，不使用 AI 模型</p>
           </div>
-          {(recipe || food) && (
-            <button
-              className="context-chip"
-              onClick={() =>
-                food
-                  ? linkFood(food.id)
-                  : go("recipe/" + recipe.id + "/chat/" + encodeURIComponent(key))
+          <label className="ai-enable">
+            <span>启用演示</span>
+            <input
+              role="switch"
+              aria-label="开启 AI 流程演示"
+              type="checkbox"
+              checked={state.settings.ai}
+              onChange={(e) =>
+                update((s) => {
+                  s.settings.ai = e.target.checked;
+                })
               }
-            >
-              <ForkKnife size={17} />
-              正在讨论：{food?.name || recipe?.name}
-              <ArrowUpRight size={16} />
-            </button>
+            />
+          </label>
+        </div>
+        {(recipe || food) && (
+          <button
+            className="context-chip"
+            onClick={() =>
+              food
+                ? linkFood(food.id)
+                : go("recipe/" + recipe.id + "/chat/" + encodeURIComponent(key))
+            }
+          >
+            <ForkKnife size={17} />
+            正在讨论：{food?.name || recipe?.name}
+            <ArrowUpRight size={16} />
+          </button>
+        )}
+        {context?.type === "plan" && (
+          <button className="context-chip" onClick={() => go("workout-plan/" + context.id)}>
+            正在讨论：{target?.title || "原训练安排"}
+            <ArrowUpRight size={16} />
+          </button>
+        )}
+        <div ref={scroll} className="chat-messages">
+          {!messages.length && (
+            <div className="chat-welcome">
+              <span className="ai-avatar large">
+                <Sparkle size={32} />
+              </span>
+              <h2>今天想了解什么？</h2>
+              <p>
+                {state.settings.ai
+                  ? "选择一个场景，查询来源或核对记录。"
+                  : "开启本地助手后，可查询来源或核对记录。"}
+                <br />
+                离开页面会保留对话。
+              </p>
+            </div>
           )}
-          {context?.type === "plan" && (
-            <button className="context-chip" onClick={() => go("workout-plan/" + context.id)}>
-              正在讨论：{target?.title || "原训练安排"}
-              <ArrowUpRight size={16} />
-            </button>
-          )}
-          <div ref={scroll} className="chat-messages">
-            {!messages.length && (
-              <div className="chat-welcome">
-                <span className="ai-avatar large">
-                  <Sparkle size={32} />
+          {messages.map((m) => {
+            const change = state.changes.find((c) => c.id === m.changeId),
+              status = change && adjustmentStatus(change);
+            return (
+              <div key={m.id} className={`chat-message ${m.role}`}>
+                <span className="message-label">
+                  {m.role === "user" ? "你" : "有度 · 演示回答"}
                 </span>
-                <h2>今天想了解什么？</h2>
-                <p>
-                  {state.settings.ai
-                    ? "选择一个场景，查询来源或核对记录。"
-                    : "开启本地助手后，可查询来源或核对记录。"}
-                  <br />
-                  离开页面会保留对话。
-                </p>
-              </div>
-            )}
-            {messages.map((m) => {
-              const change = state.changes.find((c) => c.id === m.changeId),
-                status = change && adjustmentStatus(change);
-              return (
-                <div key={m.id} className={`chat-message ${m.role}`}>
-                  <span className="message-label">
-                    {m.role === "user" ? "你" : "有度 · 演示回答"}
-                  </span>
-                  <p>{m.text}</p>
-                  {change && (
-                    <div className="adjustment-card">
-                      <span className={"workflow-status " + status}>
-                        {adjustmentLabel(change, status)}
-                      </span>
-                      <p>{status === "expired" ? expiredAdjustmentMessage : change.explanation}</p>
-                      {change.before && (
-                        <div className="adjustment-diff">
-                          <span>原安排：{trainingSummary(change.before)}</span>
-                          <strong>
-                            {status === "applied"
-                              ? "调整后"
-                              : status === "restored"
-                                ? "已撤销的修改"
-                                : "拟调整"}
-                            ：{trainingSummary(change.after)}
-                          </strong>
-                        </div>
-                      )}
+                <p>{m.text}</p>
+                {change && (
+                  <div className="adjustment-card">
+                    <span className={"workflow-status " + status}>
+                      {adjustmentLabel(change, status)}
+                    </span>
+                    <p>{status === "expired" ? expiredAdjustmentMessage : change.explanation}</p>
+                    {change.before && (
+                      <div className="adjustment-diff">
+                        <span>原安排：{trainingSummary(change.before)}</span>
+                        <strong>
+                          {status === "applied"
+                            ? "调整后"
+                            : status === "restored"
+                              ? "已撤销的修改"
+                              : "拟调整"}
+                          ：{trainingSummary(change.after)}
+                        </strong>
+                      </div>
+                    )}
+                    <div className="workflow-actions">
                       {status === "pending" && (
                         <Btn
                           disabled={!state.settings.ai}
@@ -373,7 +368,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
                       )}
                       {change.planId && (
                         <button
-                          className="text-link block-link"
+                          className="text-link"
                           onClick={() => go("workout-plan/" + change.planId)}
                         >
                           查看对应训练安排
@@ -381,236 +376,248 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
                         </button>
                       )}
                     </div>
-                  )}
-                  {m.recordFingerprint &&
-                    m.recordFingerprint !==
-                      JSON.stringify([
-                        TODAY,
-                        mealFingerprint(state.meals),
-                        state.pendingMeals || [],
-                        state.workouts,
-                      ]) && (
-                      <Note>
-                        记录已更正，这段旧汇总已过时。请重新询问；今日与复盘已按新记录重算。
-                      </Note>
-                    )}
-                  {m.kind === "food-search" && (
-                    <div className="chat-links">
-                      {m.foodRefs.map((ref) => (
-                        <button
-                          key={ref.id}
-                          onClick={() =>
-                            go(
-                              "food-detail/" +
-                                ref.id +
-                                "/revision/" +
-                                ref.revision +
-                                "/chat/" +
-                                encodeURIComponent(key),
-                            )
-                          }
-                        >
-                          <span className="food-identity">
-                            {ref.name || foodById[ref.id]?.name || "食品详情"}
-                            {ref.stateSummary && <small>{ref.stateSummary}</small>}
-                            {ref.needsReview && (
-                              <small>{ref.identityWarning ? "品种待核对" : "名称待核对"}</small>
-                            )}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {m.kind === "recipe" && (
-                    <div className="chat-links">
-                      {!food && (
-                        <button
-                          onClick={() =>
-                            go(
-                              "recipe/" +
-                                (recipe?.id || "tomato-eggs") +
-                                "/chat/" +
-                                encodeURIComponent(key),
-                            )
-                          }
-                        >
-                          打开菜谱
-                          <ArrowRight size={16} />
-                        </button>
-                      )}
-                      {(food
-                        ? [food.id]
-                        : (recipe || recipeById["tomato-eggs"]).ingredients
-                            .slice(0, 2)
-                            .map((i) => i.foodId)
-                      ).map((id) => (
-                        <button key={id} onClick={() => linkFood(id)}>
-                          {foodById[id].name} · 食品详情
-                          <ArrowUpRight size={16} />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {m.kind === "review" && (
-                    <div className="chat-links">
-                      <button onClick={() => go("food/diary")}>核对饮食记录</button>
-                      <button onClick={() => go("progress")}>打开进度复盘</button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {lookupError && <p role="alert">{lookupError}，可重试查询或重新打开对应食品。</p>}
-          {busy && <p role="status">正在查询食品资料…</p>}
-          <div className="scenario-strip">
-            {[
-              "看看今天的记录",
-              "这道菜的营养从哪来",
-              ...(state.demo
-                ? ["今天只有10分钟训练", "今天想练30分钟", "今天不舒服，暂停调整"]
-                : []),
-            ].map((t) => (
-              <button disabled={!state.settings.ai || busy} key={t} onClick={() => ask(t)}>
-                {t}
-              </button>
-            ))}
-          </div>
-          <form
-            className="chat-compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (state.settings.ai)
-                ask(draft).then((sent) => {
-                  if (sent) setDraft((current) => (current === draft ? "" : current));
-                });
-            }}
-          >
-            <input
-              aria-label="给 AI 助手的消息"
-              disabled={!state.settings.ai}
-              placeholder={state.settings.ai ? "输入问题，或选择演示场景…" : "开启演示后可以提问"}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => saveDraft.current()}
-              maxLength="1000"
-            />
-            <button
-              className="send-btn"
-              aria-label="发送消息"
-              disabled={!state.settings.ai || busy || !draft.trim()}
-            >
-              <PaperPlaneTilt size={21} />
-            </button>
-          </form>
-        </section>
-        <div>
-          <Section title="助手能力">
-            {!state.demo && (
-              <>
-                <p>可查询资料、汇总记录；暂不能自动安排训练。</p>
-                <Help title="关于助手演示">
-                  这里的对话按固定规则回答，不使用 AI
-                  模型。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
-                </Help>
-              </>
-            )}
-            {state.demo && (
-              <>
-                {state.settings.adjustmentHold && (
-                  <div className="adjustment-card">
-                    <span className="workflow-status paused">调整已暂停</span>
-                    <p>{state.settings.adjustmentHold}</p>
-                    <Btn
-                      kind="secondary"
-                      onClick={() =>
-                        update((s) => {
-                          delete s.settings.adjustmentHold;
-                        })
-                      }
-                    >
-                      结束暂停演示
-                    </Btn>
                   </div>
                 )}
-                <label className="toggle-row">
-                  <span>
-                    <strong>允许自动微调本次训练</strong>
-                    <small>仅今天、尚未开始的居家示例训练</small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-label="允许自动微调本次训练"
-                    disabled={!state.settings.ai || !state.demo}
-                    checked={state.settings.autoAdjust}
-                    onChange={(e) =>
+                {m.recordFingerprint &&
+                  m.recordFingerprint !==
+                    JSON.stringify([
+                      TODAY,
+                      mealFingerprint(state.meals),
+                      state.pendingMeals || [],
+                      state.workouts,
+                    ]) && (
+                    <Note>
+                      记录已更正，这段旧汇总已过时。请重新询问；今日与复盘已按新记录重算。
+                    </Note>
+                  )}
+                {m.kind === "food-search" && (
+                  <div className="chat-links">
+                    {m.foodRefs.map((ref) => (
+                      <button
+                        key={ref.id}
+                        onClick={() =>
+                          go(
+                            "food-detail/" +
+                              ref.id +
+                              "/revision/" +
+                              ref.revision +
+                              "/chat/" +
+                              encodeURIComponent(key),
+                          )
+                        }
+                      >
+                        <span className="food-identity">
+                          {ref.name || foodById[ref.id]?.name || "食品详情"}
+                          {ref.stateSummary && <small>{ref.stateSummary}</small>}
+                          {ref.needsReview && (
+                            <small>{ref.identityWarning ? "品种待核对" : "名称待核对"}</small>
+                          )}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {m.kind === "recipe" && (
+                  <div className="chat-links">
+                    {!food && (
+                      <button
+                        onClick={() =>
+                          go(
+                            "recipe/" +
+                              (recipe?.id || "tomato-eggs") +
+                              "/chat/" +
+                              encodeURIComponent(key),
+                          )
+                        }
+                      >
+                        打开菜谱
+                        <ArrowRight size={16} />
+                      </button>
+                    )}
+                    {(food
+                      ? [food.id]
+                      : (recipe || recipeById["tomato-eggs"]).ingredients
+                          .slice(0, 2)
+                          .map((i) => i.foodId)
+                    ).map((id) => (
+                      <button key={id} onClick={() => linkFood(id)}>
+                        {foodById[id].name} · 食品详情
+                        <ArrowUpRight size={16} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {m.kind === "review" && (
+                  <div className="chat-links">
+                    <button onClick={() => go("food/diary")}>核对饮食记录</button>
+                    <button onClick={() => go("progress")}>打开进度复盘</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {lookupError && <p role="alert">{lookupError}，可重试查询或重新打开对应食品。</p>}
+        {busy && <p role="status">正在查询食品资料…</p>}
+        <div className="scenario-strip">
+          {[
+            "看看今天的记录",
+            "这道菜的营养从哪来",
+            ...(state.demo ? ["今天只有10分钟训练", "今天想练30分钟", "今天不舒服，暂停调整"] : []),
+          ].map((t) => (
+            <button disabled={!state.settings.ai || busy} key={t} onClick={() => ask(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <form
+          className="chat-compose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (state.settings.ai)
+              ask(draft).then((sent) => {
+                if (sent) setDraft((current) => (current === draft ? "" : current));
+              });
+          }}
+        >
+          <input
+            aria-label="给 AI 助手的消息"
+            disabled={!state.settings.ai}
+            placeholder={state.settings.ai ? "输入问题，或选择演示场景…" : "开启演示后可以提问"}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => saveDraft.current()}
+            maxLength="1000"
+          />
+          <button
+            className="send-btn"
+            aria-label="发送消息"
+            disabled={!state.settings.ai || busy || !draft.trim()}
+          >
+            <PaperPlaneTilt size={21} />
+          </button>
+        </form>
+      </section>
+      <div>
+        <Section title="助手能力">
+          {!state.demo && (
+            <>
+              <p>可查询资料、汇总记录；暂不能自动安排训练。</p>
+              <Help title="关于助手演示">
+                这里的对话按固定规则回答，不使用 AI
+                模型。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
+              </Help>
+            </>
+          )}
+          {state.demo && (
+            <>
+              {state.settings.adjustmentHold && (
+                <div className="adjustment-card">
+                  <span className="workflow-status paused">调整已暂停</span>
+                  <p>{state.settings.adjustmentHold}</p>
+                  <Btn
+                    kind="secondary"
+                    onClick={() =>
                       update((s) => {
-                        s.settings.autoAdjust = e.target.checked;
+                        delete s.settings.adjustmentHold;
                       })
                     }
-                  />
-                </label>
-                <p className="readable">
-                  允许范围：10–20 分钟。范围内自动更新动作与组数；30
-                  分钟示例须确认。有身体限制、已开始或已有执行记录时暂停。
-                </p>
-                <Note>
-                  这些是原型场景规则，不是根据身体情况生成的训练处方。长期目标和实际记录不随之修改。
-                </Note>
-              </>
-            )}
-          </Section>
-          <Disclosure title="本次对话使用的资料">
-            <p>
-              {context?.type === "plan"
-                ? "训练安排：" + (target?.title || "已不存在")
-                : food
-                  ? "食品：" + food.name
-                  : recipe
-                    ? "菜谱：" + recipe.name
-                    : "今天的饮食、活动与安排"}
-            </p>
-            {food && recipe && <p>来自菜谱：{recipe.name}</p>}
-            <p>
-              身高：{state.profile.height ? `${state.profile.height} 厘米` : "未填写"} · 目标：
-              {state.profile.goal}
-            </p>
-            <p>报告原件不用于回答。</p>
-            <button className="text-link block-link" onClick={() => go("settings")}>
-              隐私与本机数据
-              <ArrowRight size={16} />
-            </button>
-          </Disclosure>
+                  >
+                    结束暂停演示
+                  </Btn>
+                </div>
+              )}
+              <label className="toggle-row">
+                <span>
+                  <strong>允许自动微调本次训练</strong>
+                  <small>仅今天、尚未开始的居家示例训练</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="允许自动微调本次训练"
+                  disabled={!state.settings.ai || !state.demo}
+                  checked={state.settings.autoAdjust}
+                  onChange={(e) =>
+                    update((s) => {
+                      s.settings.autoAdjust = e.target.checked;
+                    })
+                  }
+                />
+              </label>
+              <p className="readable">
+                允许范围：10–20 分钟。范围内自动更新动作与组数；30
+                分钟示例须确认。有身体限制、已开始或已有执行记录时暂停。
+              </p>
+              <Note>
+                这些是原型场景规则，不是根据身体情况生成的训练处方。长期目标和实际记录不随之修改。
+              </Note>
+            </>
+          )}
+        </Section>
+        <Disclosure title="本次对话使用的资料">
+          <p>
+            {context?.type === "plan"
+              ? "训练安排：" + (target?.title || "已不存在")
+              : food
+                ? "食品：" + food.name
+                : recipe
+                  ? "菜谱：" + recipe.name
+                  : "今天的饮食、活动与安排"}
+          </p>
+          {food && recipe && <p>来自菜谱：{recipe.name}</p>}
+          <p>
+            身高：{state.profile.height ? `${state.profile.height} 厘米` : "未填写"} · 目标：
+            {state.profile.goal}
+          </p>
+          <p>报告原件不用于回答。</p>
+          <button className="text-link block-link" onClick={() => go("settings")}>
+            隐私与本机数据
+            <ArrowRight size={16} />
+          </button>
+        </Disclosure>
+        {earlier.length > 0 && (
           <Section title="继续上次对话">
-            {Object.entries(state.chats || {})
-              .filter(([k, c]) => c.messages.length && k !== key)
-              .slice(-4)
-              .map(([k, c]) => (
-                <button
-                  className="source-row"
-                  key={k}
-                  onClick={() => go("assistant" + (k === "general" ? "" : "/" + k))}
-                >
-                  <strong>
-                    {c.context?.type === "recipe"
-                      ? recipeById[c.context.id]?.name
-                      : c.context?.type === "food"
-                        ? foodById[c.context.id]?.name
-                        : c.context?.type === "plan"
-                          ? state.plans.find((p) => p.id === c.context.id)?.title || "训练对话"
-                          : "日常对话"}
-                  </strong>
-                  <ArrowRight size={17} />
-                </button>
-              ))}
-            <button className="text-link block-link" onClick={() => go("plan")}>
-              查看计划与调整历史
-              <ArrowRight size={16} />
-            </button>
+            {earlier.map(([k, c]) => (
+              <button
+                className="source-row"
+                key={k}
+                onClick={() => go("assistant" + (k === "general" ? "" : "/" + k))}
+              >
+                <strong>
+                  {c.context?.type === "recipe"
+                    ? recipeById[c.context.id]?.name
+                    : c.context?.type === "food"
+                      ? foodById[c.context.id]?.name
+                      : c.context?.type === "plan"
+                        ? state.plans.find((p) => p.id === c.context.id)?.title || "训练对话"
+                        : "日常对话"}
+                </strong>
+                <ArrowRight size={17} />
+              </button>
+            ))}
           </Section>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>AI 助手</h1>
         </div>
       </div>
+      {key === "general" ? (
+        <>
+          <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
+          <Disclosure title="资料查询（旧）" sub="按固定规则回答，不使用 AI">
+            {lookup}
+          </Disclosure>
+        </>
+      ) : (
+        lookup
+      )}
     </>
   );
 }
