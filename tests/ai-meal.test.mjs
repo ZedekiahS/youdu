@@ -73,14 +73,15 @@ async function setUp(env, limit) {
     });
     return { status: res.status, body: await res.json() };
   };
-  const log = console.error;
-  console.error = () => {};
+  const log = console.error,
+    errors = [];
+  console.error = (...args) => errors.push(args.join(" "));
   const close = () => {
     console.error = log;
     service.server.close();
     app.server.close();
   };
-  return { seen, answer, call, close };
+  return { seen, answer, call, close, errors };
 }
 
 test("the relay keeps the key on the computer, checks the code and caps requests", async () => {
@@ -151,6 +152,26 @@ for (const [id, keyName, path, input] of [
 
 const jpeg = Buffer.from("ffd8ffe000104a464946", "hex").toString("base64"),
   dataUrl = "data:image/jpeg;base64," + jpeg;
+
+test("the relay logs no meal content from malformed answers or provider errors", async () => {
+  const { answer, call, close, errors } = await setUp({ YOUDU_OPENAI_API_KEY: "test-key" });
+  const note = "PRIVATE_NOTE";
+  const ask = () => call("photo", { ...sentence, provider: "openai", photo: jpeg, text: note });
+  try {
+    answer.text = note;
+    assert.equal((await ask()).status, 502);
+    answer.status = 400;
+    answer.error = { message: note + jpeg };
+    assert.equal((await ask()).status, 502);
+    assert.equal(errors.length, 2);
+    assert.ok(!errors.some((line) => line.includes("PRIVATE") || line.includes(jpeg)));
+    assert.match(errors[0], /OpenAI.*响应/);
+    assert.match(errors[1], /OpenAI.*HTTP 400/);
+  } finally {
+    close();
+  }
+});
+
 for (const [id, keyName, model, parts] of [
   [
     "claude",

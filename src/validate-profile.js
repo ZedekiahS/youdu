@@ -2,6 +2,7 @@ import { calculate } from "./nutrition-core.js";
 import { labelFood } from "./label-food.js";
 import foods from "./foods.json" with { type: "json" };
 import recipeFoods from "./recipe-foods.json" with { type: "json" };
+import legacyRecipes from "./legacy-meal-recipes.json" with { type: "json" };
 import motionExercises from "./motion-exercises.json" with { type: "json" };
 const defaultFoodIds = new Set([...foods, ...recipeFoods].map((f) => f.id));
 const exerciseIds = new Set(["chair", "wall", "squat", ...motionExercises.map((e) => e.id)]);
@@ -28,13 +29,43 @@ export function validDate(value) {
     new Date(value).toISOString().slice(0, 10) === value
   );
 }
-function items(rows) {
+// PRs 13–16 flattened each recipe into an ordered run of ingredients, rounded
+// to 0.1 g. The original serving weight was not saved. Use the ratios from
+// 4f941d8, independent of future recipes, without rewriting historical intake.
+function roundedIngredient(rows, index) {
+  return legacyRecipes.some((recipe) => {
+    const offset = recipe.findIndex(([id]) => id === rows[index].foodId);
+    if (offset < 0 || offset > index) return false;
+    const start = index - offset;
+    const total = recipe.reduce((sum, [, weight]) => sum + weight, 0);
+    let low = 0.1 / total,
+      high = 10000 / total;
+    // Every ingredient's rounding interval must admit the same portion ratio.
+    for (const [j, [id, weight]] of recipe.entries()) {
+      const row = rows[start + j];
+      if (
+        row?.foodId !== id ||
+        row.snapshot?.id !== id ||
+        row.snapshot.basisUnit !== "g" ||
+        !Number.isInteger(row.grams * 10)
+      )
+        return false;
+      low = Math.max(low, (row.grams - 0.05) / weight);
+      high = Math.min(high, (row.grams + 0.05) / weight);
+    }
+    return low <= high + Number.EPSILON;
+  });
+}
+function items(rows, allowLegacyPortions = false) {
   if (!list(rows) || !rows.length) fail("食品记录为空或无效");
-  for (const i of rows) {
+  for (const [index, i] of rows.entries()) {
     if (
       !i ||
       typeof i.foodId !== "string" ||
-      !positive(i.grams) ||
+      !(
+        positive(i.grams) ||
+        (allowLegacyPortions && i.grams === 0 && roundedIngredient(rows, index))
+      ) ||
       !i.snapshot?.nutrients ||
       (i.snapshot.id && i.snapshot.id !== i.foodId)
     )
@@ -105,7 +136,7 @@ function record(kind, r, state, history = false) {
   if (kind === "meals") {
     if (!validDate(r.date) || !["早餐", "午餐", "晚餐", "加餐"].includes(r.meal))
       fail("餐次或日期无效");
-    items(r.items);
+    items(r.items, !r.batchId && !r.recipeId);
     if (r.batchId) {
       const b = state.batches.find((b) => b.id === r.batchId);
       if (!b || !positive(r.batchPortions) || r.date < b.date) fail("摄入与制作记录不匹配");
@@ -332,7 +363,7 @@ export function validateProfileRecords(s) {
     if (used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) > b.servings + 0.000001)
       fail("摄入份量超过本次制作");
   }
-  for (const c of s.combos) items(c.items);
+  for (const c of s.combos) items(c.items, true);
   const deleted = new Set();
   for (const d of s.deletedRecords) {
     if (!d || !recordLists.includes(d.kind)) fail("已删除记录无效");

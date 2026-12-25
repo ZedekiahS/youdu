@@ -21,6 +21,7 @@ import { mealSlotNow } from "./day-clock.js";
 import { Btn, Help, Note, Nutri, Section, fmt } from "./ui";
 
 const SKIP = "skip";
+const PREPARING = "正在处理照片…";
 // The sentence and its unsaved result stay in this browser tab, so looking up
 // something else and coming back does not lose them.
 function readDraft(key) {
@@ -65,8 +66,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     [photo, setPhoto] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
-    [result, setResult] = useState(draft.result || null);
-  useEffect(() => writeDraft(draftKey, { text }), [text]);
+    [result, setResult] = useState(draft.result?.sentence === text.trim() ? draft.result : null);
   useEffect(() => writeDraft(draftKey, { result }), [result]);
   async function check(value = code) {
     setError("");
@@ -90,18 +90,27 @@ export function MealSentence({ day, state, update, notify, go }) {
     setCode(value);
     check(value);
   }
+  function changeInput(value) {
+    setText(value);
+    setResult(null);
+    setError("");
+    writeDraft(draftKey, { text: value, result: null, pending: null });
+  }
   async function pickPhoto(e) {
     const input = e.target,
       file = input.files[0];
     if (!file) return;
-    setError("");
+    changeInput(text);
+    setBusy(PREPARING);
     try {
       setPhoto(await preparePhoto(file));
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy("");
+      // So that picking the same file again still counts as a change.
+      input.value = "";
     }
-    // So that picking the same file again still counts as a change.
-    input.value = "";
   }
   // Fills in the food a row points at, and its amount in that food's own unit.
   async function choose(item, choice) {
@@ -113,6 +122,8 @@ export function MealSentence({ day, state, update, notify, go }) {
   async function read(e) {
     e.preventDefault();
     if (busy) return;
+    const id = uid();
+    writeDraft(draftKey, { pending: id, result: null });
     setError("");
     setResult(null);
     setBusy(photo ? "正在看照片，可能要十几秒…" : "正在理解这句话…");
@@ -166,15 +177,16 @@ export function MealSentence({ day, state, update, notify, go }) {
         ),
       );
       const found = {
-        id: uid(),
+        id,
         sentence,
         fromPhoto: !!photo,
         date: parsed.date,
         meal: parsed.meal,
         rows,
       };
-      // Also kept when this page was left while the answer was on its way.
-      writeDraft(draftKey, { result: found });
+      // A late answer after leaving the page must not overwrite newer input.
+      if (readDraft(draftKey).pending === id)
+        writeDraft(draftKey, { result: found, pending: null });
       setResult(found);
       setError(warning);
     } catch (e) {
@@ -185,6 +197,18 @@ export function MealSentence({ day, state, update, notify, go }) {
   }
   const setRow = (index, row) =>
     setResult((r) => r && { ...r, rows: r.rows.map((x, i) => (i === index ? row : x)) });
+  function changeAmount(index, row, amount) {
+    // Keep the correction for another choice in this unit. The old estimate in
+    // the other unit no longer describes the corrected portion.
+    const volume = row.food?.basisUnit === "ml";
+    setRow(index, {
+      ...row,
+      amount,
+      grams: volume ? null : amount,
+      ml: volume ? amount : null,
+      estimated: false,
+    });
+  }
   async function change(index, choice) {
     const { id } = result,
       row = result.rows[index];
@@ -309,7 +333,15 @@ export function MealSentence({ day, state, update, notify, go }) {
                   点“识别”后，这张照片会发给 {service.name}
                   。留意画面里有没有人脸、单据等不想发送的内容。
                 </p>
-                <Btn kind="secondary" type="button" disabled={!!busy} onClick={() => setPhoto("")}>
+                <Btn
+                  kind="secondary"
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => {
+                    changeInput(text);
+                    setPhoto("");
+                  }}
+                >
                   <X size={18} />
                   移除照片
                 </Btn>
@@ -342,7 +374,8 @@ export function MealSentence({ day, state, update, notify, go }) {
             {photo ? "补充说明（可不填）" : "吃了什么、吃了多少"}
             <textarea
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              disabled={!!busy}
+              onChange={(e) => changeInput(e.target.value)}
               maxLength="500"
               rows="2"
               placeholder={
@@ -356,7 +389,7 @@ export function MealSentence({ day, state, update, notify, go }) {
           {target !== TODAY && <p className="muted">没写日期时，记到 {target}。</p>}
           <Btn type="submit" disabled={!!busy || (!photo && !text.trim())}>
             <Sparkle size={18} />
-            {busy ? "识别中…" : "识别"}
+            {busy && busy !== PREPARING ? "识别中…" : "识别"}
           </Btn>
         </form>
       )}
@@ -434,9 +467,8 @@ export function MealSentence({ day, state, update, notify, go }) {
                       max="10000"
                       step="any"
                       value={row.amount}
-                      onChange={(e) =>
-                        setRow(index, { ...row, amount: e.target.value, estimated: false })
-                      }
+                      placeholder={`请填写实际${amountUnit(row.food)}数`}
+                      onChange={(e) => changeAmount(index, row, e.target.value)}
                       required
                     />
                   </label>

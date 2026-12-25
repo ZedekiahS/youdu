@@ -191,7 +191,14 @@ const providers = {
     privacy: "Claude 由 Anthropic 提供，这个模型的请求内容会保留 30 天。",
     photo: "照片同样保留 30 天，Anthropic 不用它训练模型。",
     async run(task, input, key, baseURL, photo) {
-      const client = new Anthropic({ apiKey: key, baseURL, timeout: TIMEOUT, maxRetries: 1 });
+      // Do not inherit ANTHROPIC_LOG=debug, which prints request and response bodies.
+      const client = new Anthropic({
+        apiKey: key,
+        baseURL,
+        timeout: TIMEOUT,
+        maxRetries: 1,
+        logLevel: "off",
+      });
       const reply = await client.beta.messages
         .create({
           model: "claude-opus-5-6",
@@ -288,7 +295,7 @@ function explain(error, { name, keyName }) {
   )
     return `${name} 的 API 额度不足或已到消费上限，请到它的后台核对`;
   if (status === 429) return `${name} 暂时限流，请稍后再试`;
-  if (status) return `${name} 没有完成这次请求（${status}），详情见电脑上的运行窗口`;
+  if (status) return `${name} 没有完成这次请求（${status}），请稍后再试`;
   return "没有得到可用的结果，请换个说法或换张照片再试";
 }
 
@@ -365,8 +372,13 @@ export function aiRelay(server, { authorize, env, baseURL, limit = DAILY_LIMIT }
         if (!Array.isArray(reply?.[task.list])) throw Error("reply has no " + task.list);
         send(response, 200, reply);
       } catch (e) {
-        // The person's words and photo are not logged, only what went wrong.
-        console.error(`有度 AI 请求失败（${provider.name}）：${e.message}`);
+        // Both JSON parse errors and service messages can quote the person's input.
+        const reason = e.offline
+          ? "连接失败或超时"
+          : Number.isInteger(e.status)
+            ? "HTTP " + e.status
+            : "响应不可用";
+        console.error(`有度 AI 请求失败（${provider.name}）：${reason}`);
         send(response, 502, { error: explain(e, provider) });
       }
     });
