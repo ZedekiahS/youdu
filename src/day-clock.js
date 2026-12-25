@@ -10,6 +10,14 @@ export function refreshToday(now = new Date()) {
   }
   return TODAY;
 }
+// The meal someone is most likely recording at this hour; it only fills the form.
+export function mealSlotNow(now = new Date()) {
+  const hour = now.getHours();
+  if (hour >= 5 && hour < 10) return "早餐";
+  if (hour >= 10 && hour < 15) return "午餐";
+  if (hour >= 17 && hour < 22) return "晚餐";
+  return "加餐";
+}
 export const todaySnapshot = () => TODAY;
 function watchClock(notify, untilNextTick) {
   let timer;

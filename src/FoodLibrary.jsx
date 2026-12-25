@@ -1,11 +1,19 @@
 import React, { useState, useEffect, useRef } from "react";
 import { CaretLeft, CaretRight, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { useCatalog } from "./catalog";
-import { searchCatalog } from "./catalog-core.js";
+import { matchesWords, searchCatalog } from "./catalog-core.js";
 import { MY_FOODS, labelFoodEntries } from "./label-food.js";
 import { Btn, Empty, Note, fmt } from "./ui";
 const pageSize = 20;
-export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCreate }) {
+export function FoodLibrary({
+  state,
+  query,
+  setQuery,
+  fallback,
+  onSelect,
+  onCreate,
+  recipes = [],
+}) {
   const { data, error, retry } = useCatalog(),
     [category, setCategory] = useState("全部"),
     [energy, setEnergy] = useState("all"),
@@ -21,6 +29,28 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
     result = searchCatalog([...mine, ...publicFoods], query, category, energy, source),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
+  // A dish may only exist as one of the app's recipes.
+  const dishes =
+    query.trim() && category === "全部" && energy === "all" && source === "全部"
+      ? recipes.filter((r) => matchesWords(r.name, query))
+      : [];
+  // “鸡蛋” asks for the food itself; “番茄炒蛋” asks for the dish.
+  const plainFood = result[0]?.common;
+  const dishRows = dishes.length > 0 && (
+    <div className="food-list" aria-label="菜谱">
+      {dishes.map((r) => (
+        <a className="food-row" key={r.id} href={"#/recipe/" + r.id}>
+          <span className="food-identity">
+            <strong>{r.name}</strong>
+            <small className="muted">来源：有度菜谱，按用料计算</small>
+          </span>
+          <span className="food-kcal">
+            <small>按份记录</small>
+          </span>
+        </a>
+      ))}
+    </div>
+  );
   const changePage = (n) => {
     setPage(n);
     top.current?.focus({ preventScroll: true });
@@ -130,7 +160,7 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
           <span role="status">
             {(query.trim() || category !== "全部" || energy !== "all" || source !== "全部") && (
               <>
-                找到 {fmt(result.length)} 项{result.length > 0 && " · "}
+                找到 {fmt(result.length + dishes.length)} 项{result.length > 0 && " · "}
               </>
             )}
             {result.length > 0 && `第 ${current} / ${pages} 页`}
@@ -154,6 +184,7 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             </div>
           )}
         </div>
+        {!plainFood && dishRows}
         <div className="food-list">
           {result.slice((current - 1) * pageSize, current * pageSize).map((f) => (
             <FoodRow className="food-row" key={f.id} food={f} onSelect={onSelect}>
@@ -172,7 +203,8 @@ export function FoodLibrary({ state, query, setQuery, fallback, onSelect, onCrea
             </FoodRow>
           ))}
         </div>
-        {!result.length && !loading && (
+        {plainFood && dishRows}
+        {!result.length && !dishes.length && !loading && (
           <>
             {!mine.length && (category === MY_FOODS || error) ? (
               <Empty

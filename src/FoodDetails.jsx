@@ -4,7 +4,9 @@ import { amountUnit, revisionOf, nutrientLabels } from "./nutrition-core.js";
 import { loadFood } from "./catalog";
 import { tfdaStateSummary } from "./tfda-core.js";
 import React, { useState, useEffect } from "react";
-import { ArrowLeft, Plus, Sparkle } from "@phosphor-icons/react";
+import portions from "./household-portions.json";
+import { GramInput } from "./GramInput";
+import { ArrowLeft, Plus } from "@phosphor-icons/react";
 import { foodById, recipeById, totals, round } from "./model";
 import { LABEL_SOURCE, findLabelFood, isLabelFoodId } from "./label-food.js";
 import { LabelSource } from "./LabelFood";
@@ -143,6 +145,13 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
     );
   const grams = mode === "recipe" ? currentGrams : manual,
     n = totals([{ foodId: f.id, grams, snapshot: f }]);
+  const household = portions.foods[f.id] || [],
+    amounts = [
+      ...(f.servingGrams
+        ? [{ label: f.library ? "常见一份约" : "包装 1 份", grams: f.servingGrams }]
+        : []),
+      ...household,
+    ];
   const chatRoute = "assistant" + (chatKey && chatKey !== "general" ? "/" + chatKey : "");
   return (
     <>
@@ -224,26 +233,41 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
             >
               标准 100 {unit}
             </button>
-            {f.servingGrams && (
+            {amounts.map((a) => (
               <button
-                className={mode === "standard" && manual === f.servingGrams ? "selected" : ""}
-                onClick={() => selectView("standard", f.servingGrams)}
+                key={a.label}
+                className={mode === "standard" && manual === a.grams ? "selected" : ""}
+                onClick={() => selectView("standard", a.grams)}
               >
-                {f.library ? "常见一份约" : "包装 1 份"} {f.servingGrams} 克
+                {a.label} {a.grams} 克
               </button>
-            )}
+            ))}
           </div>
+          {household.length > 0 && (
+            <details className="inline-disclosure portion-source">
+              <summary>这些重量从哪来</summary>
+              <ul>
+                {household.map((p) => (
+                  <li key={p.label}>
+                    {p.label}：{portions.sources[p.source].name}，原文“{p.original}”
+                  </li>
+                ))}
+              </ul>
+              {[...new Set(household.map((p) => p.source))].map((s) => (
+                <LinkOut key={s} href={portions.sources[s].url}>
+                  {portions.sources[s].name}
+                </LinkOut>
+              ))}
+              <p className="muted">大小因品种和餐具而异，称过的以称量为准。</p>
+            </details>
+          )}
           <label className="food-weight">
-            查看份量
-            <input
+            吃了多少
+            <GramInput
               aria-label="食品份量"
-              type="number"
-              min="1"
-              max="10000"
               value={grams}
-              onChange={(e) =>
-                selectView("standard", Math.max(1, Math.min(10000, Number(e.target.value))))
-              }
+              unit={unit}
+              onValue={(g) => selectView("standard", g)}
             />
             {unit}
           </label>
@@ -262,30 +286,16 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 open("meal", {
                   name: f.name,
                   items: [{ foodId: f.id, grams, snapshot: f }],
-                  servings: 1,
                   date: state.recordContext?.date,
                   meal: state.recordContext?.meal,
+                  // Someone adding a meal usually has another food to add.
+                  backToSearch: !recipe && !chatKey && !record,
                 })
               }
             >
               <Plus size={18} />
-              单独记入一餐
+              {recipe ? "单独记入一餐" : "记入" + (state.recordContext?.meal || "一餐")}
             </Btn>
-            {!byLabel && (
-              <Btn
-                kind="secondary"
-                onClick={() =>
-                  go(
-                    chatKey
-                      ? chatRoute
-                      : "assistant/food/" + f.id + (recipe ? "/recipe/" + recipe.id : ""),
-                  )
-                }
-              >
-                <Sparkle size={18} />
-                {chatKey ? "继续原对话" : "带着这条食品问 AI"}
-              </Btn>
-            )}
           </div>
           {own && (
             <div className="workflow-actions">

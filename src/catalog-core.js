@@ -118,6 +118,10 @@ const synonyms = {
   烧麦: ["燒賣", "烧卖"],
   烧卖: ["燒賣", "烧麦"],
   咸鸭蛋: ["鴨鹹蛋", "鹹鴨蛋"],
+  吐司: ["土司", "面包，白色", "面包，全麦"],
+  白面包: ["面包，白色"],
+  白糖: ["糖，颗粒状"],
+  稀饭: ["粥"],
   粉丝: ["冬粉"],
   魔芋: ["蒟蒻", "konjac"],
   生抽: ["淡色醬油", "酱油"],
@@ -142,10 +146,31 @@ const synonyms = {
   意面: ["意大利面", "義大利麵", "spaghetti"],
   冰淇淋: ["冰激凌", "ice cream"],
 };
+// Everyday words for the same dish or ingredient, so 西红柿炒鸡蛋 finds 番茄炒蛋.
+const everyday = [
+  [/西红柿|蕃茄/g, "番茄"],
+  [/马铃薯|洋芋/g, "土豆"],
+  [/炒鸡蛋/g, "炒蛋"],
+  [/鸡蛋炒/g, "蛋炒"],
+  [/地瓜|番薯|甘薯/g, "红薯"],
+  [/圆白菜|卷心菜/g, "包菜"],
+];
+const plainWords = (text) =>
+  everyday.reduce((t, [from, to]) => t.replace(from, to), text.trim().toLowerCase());
+const wordsFor = (q) => [...new Set([q, plainWords(q), ...(synonyms[q] || [])])];
+// `text` is whatever a recipe should be found by: its name, or name and ingredients.
+export function matchesWords(text, query) {
+  const own = plainWords(text);
+  return wordsFor(query.trim().toLowerCase()).some((w) => own.includes(plainWords(w)));
+}
+// The name without a trailing note such as （生） or （未注明品牌）.
+const plainName = (name) => name.replace(/（.*$/, "").trim();
+const uncooked = /[（，](生|干)|干燥|浓缩物|粉末|干混合|未制备|皮$/;
+const uncookedMatters = /谷物|肉|禽|水产|鱼|豆|烘焙|餐|面食|饮料/;
 export function searchCatalog(entries, query, category = "全部", energy = "all", source = "全部") {
   const q = query.trim().toLowerCase(),
     translated = hints[q],
-    wider = synonyms[q];
+    wider = wordsFor(q).slice(1);
   // Search hints for comparable seasoning samples; keep the source names on screen.
   const seasoningTerms = { P0700401: "生抽", P0700501: "减盐生抽 低钠生抽 减盐酱油" };
   const textOf = (f) =>
@@ -166,13 +191,31 @@ export function searchCatalog(entries, query, category = "全部", energy = "all
       (!q ||
         textOf(f).includes(q) ||
         (translated && f.originalName.toLowerCase().includes(translated)) ||
-        wider?.some((w) => textOf(f).includes(w))),
+        wider.some((w) => textOf(f).includes(w))),
   );
   if (!q) return found;
-  // Exact and leading matches first; the library order decides the rest.
+  // The exact name first, then everyday foods, then ready-to-eat before raw, and
+  // names still waiting for review last; the library order decides the rest.
   const rank = (f) => {
-    const names = [f.name, ...(f.aliases || [])].map((n) => (n || "").toLowerCase());
-    return names.includes(q) ? 0 : names[0].startsWith(q) ? 1 : names[0].includes(q) ? 2 : 3;
+    const names = [f.name, ...(f.aliases || [])].map((n) => (n || "").toLowerCase()),
+      found = (w) =>
+        names.includes(w) || plainName(names[0]) === w
+          ? 0
+          : names[0].startsWith(w)
+            ? 1
+            : names.some((n) => n.includes(w))
+              ? 2
+              : 3,
+      code = [f.fdcId, f.sourceCode].some((c) => c && String(c).toLowerCase() === q),
+      match = code ? 0 : Math.min(found(q), ...wider.map(found)),
+      raw = uncookedMatters.test(f.category) && uncooked.test(f.name);
+    return (
+      (match === 3) * 1000 +
+      (f.needsReview || false) * 100 +
+      !(f.common && match < 3) * 50 +
+      raw * 10 +
+      match
+    );
   };
   const ranks = new Map(found.map((f) => [f, rank(f)]));
   return found.sort((a, b) => ranks.get(a) - ranks.get(b));

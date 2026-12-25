@@ -7,6 +7,7 @@ export function MotionPlayer({
   followPlay = false,
   compact = false,
   showSteps = compact,
+  controls = true,
 }) {
   const asset = media[exercise.id],
     video = useRef(),
@@ -59,14 +60,17 @@ export function MotionPlayer({
       >
         <source src={base + ".mp4"} type="video/mp4" />
       </video>
-      <div className="workflow-actions">
-        <Btn onClick={() => (playing ? video.current.pause() : play())}>
-          {playing ? "暂停示范" : "播放示范"}
-        </Btn>
-        <Btn kind="secondary" onClick={() => play(true)}>
-          从头重播
-        </Btn>
-      </div>
+      {/* While following along the timer plays and pauses the clip. */}
+      {(controls || error) && (
+        <div className="workflow-actions">
+          <Btn onClick={() => (playing ? video.current.pause() : play())}>
+            {playing ? "暂停示范" : "播放示范"}
+          </Btn>
+          <Btn kind="secondary" onClick={() => play(true)}>
+            从头重播
+          </Btn>
+        </div>
+      )}
       {!compact && (
         <Help title="播放说明">
           静音循环，点击后播放。暂停或重播示范不影响训练计时和已记录组数。

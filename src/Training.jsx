@@ -231,15 +231,17 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                       w.moves && <p>{w.moves.map((id) => exerciseById[id].name).join("、")}</p>
                     )}
                     {!!w.targetMinutes && <small>开始时安排：{w.targetMinutes} 分钟</small>}
-                    <RemoveRecord kind="workouts" record={w} update={update} notify={notify} />
-                    {w.planId && (
-                      <button
-                        className="text-link block-link"
-                        onClick={() => go("workout-plan/" + w.planId)}
-                      >
-                        查看关联安排
-                      </button>
-                    )}
+                    <div className="workflow-actions record-actions">
+                      {state.plans.some((p) => p.id === w.planId) && (
+                        <button
+                          className="text-link"
+                          onClick={() => go("workout-plan/" + w.planId)}
+                        >
+                          查看关联安排
+                        </button>
+                      )}
+                      <RemoveRecord kind="workouts" record={w} update={update} notify={notify} />
+                    </div>
                   </div>
                 ))
             ) : (
@@ -326,7 +328,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
               记录实际活动
             </Btn>
           )}
-          {plan && (
+          {plan && state.demo && (
             <Btn kind="secondary" onClick={() => go("assistant/plan/" + plan.id)}>
               讨论这次训练
             </Btn>

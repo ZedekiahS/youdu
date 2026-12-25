@@ -1,4 +1,5 @@
 import { mealEntryRoute } from "./storage-core.js";
+import { clearKeptSearch } from "./kept-search.js";
 import { subscribeToday, todaySnapshot, refreshToday } from "./day-clock.js";
 import { Today } from "./Today";
 import { pauseSession } from "./follow-clock.js";
@@ -169,8 +170,7 @@ export function App() {
   const go = (path, context, replace = false) => {
     refreshToday();
     if (
-      (context ||
-        ((path === "food/foods" || path === "food") && stateRef.current.recordContext && token)) &&
+      (context || (path === "food/foods" && stateRef.current.recordContext && token)) &&
       !update((s) => {
         if (context) s.recordContext = context;
         else delete s.recordContext;
@@ -197,6 +197,7 @@ export function App() {
   useEffect(() => {
     const cb = () => {
       const next = parse();
+      if (!mealEntryRoute(next)) clearKeptSearch();
       if (profileWriter.token && !mealEntryRoute(next) && stateRef.current.recordContext)
         change((s) => {
           delete s.recordContext;

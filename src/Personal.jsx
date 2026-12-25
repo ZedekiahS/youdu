@@ -1,17 +1,19 @@
 import { buildBackupFile, checkBackupSize } from "./backup-file.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { LanSync } from "./LanSync";
+import { ProfileList } from "./ProfileList";
 import { OfflineLibraryStatus } from "./offline-library.js";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
 import { remainingServings } from "./workflows.js";
 import { DateInput } from "./DateInput";
 import React, { useState, useRef, useEffect } from "react";
-import { Users, DownloadSimple, UploadSimple, UserCircle } from "@phosphor-icons/react";
+import { Users, DownloadSimple, UploadSimple } from "@phosphor-icons/react";
 import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY } from "./model";
 import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
 import { Btn, Section, Disclosure, Help, Note, Empty } from "./ui";
 import { nav } from "./nav.js";
+import { mealSlotNow } from "./day-clock.js";
 export function SettingsPage({ state, setState, getState, go, notify, update }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -45,20 +47,19 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     const f = Object.fromEntries(new FormData(ev.currentTarget)),
       next = initialState(false);
     next.profile = { ...next.profile, name: f.name, height: Number(f.height), goal: f.goal };
-    next.recordingMode = f.mode;
     next.otherProfiles = { ...state.otherProfiles, [state.profileId]: profileSnapshot(state) };
     if (!setState(next)) return;
     notify("个人档案已创建，原档案保留");
     go("today");
   }
-  async function backup() {
+  async function backup(owner = state.profileId) {
     // Record the export on the profile it came from, even if the user switches meanwhile.
-    const owner = state.profileId;
+    const profile = owner === state.profileId ? state : switchProfile(state, owner);
     setBusy(true);
     setError("");
     try {
       const blob = await profileWriter.withFiles(() =>
-          buildBackupFile(state, (id) => reportStore("get", id), readBase64),
+          buildBackupFile(profile, (id) => reportStore("get", id), readBase64),
         ),
         url = URL.createObjectURL(blob),
         a = document.createElement("a");
@@ -70,9 +71,10 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
         const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
         if (p) p.lastBackupAt = new Date().toISOString();
       });
-      notify("已导出当前档案，含本地报告原件");
+      notify(`已导出“${profile.profile.name}”，含本地报告原件`);
     } catch (e) {
       setError(e.message);
+      notify("备份没有导出：" + e.message);
     } finally {
       setBusy(false);
     }
@@ -138,24 +140,16 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
       </Section>
       <div className="settings-layout">
         <div>
-          <Section title="本机档案" sub="共用此浏览器的人可以切换档案">
-            <div className="chips">
-              <span className="current-profile">
-                <UserCircle size={22} weight="duotone" />
-                当前 · {state.profile.name}
-              </span>
-              {Object.entries(state.otherProfiles || {}).map(([id, p]) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    if (setState(switchProfile(state, id))) go("today");
-                  }}
-                >
-                  {p.profile.name}
-                </button>
-              ))}
-            </div>
-          </Section>
+          <ProfileList
+            state={state}
+            setState={setState}
+            getState={getState}
+            update={update}
+            go={go}
+            notify={notify}
+            backup={backup}
+            busy={busy}
+          />
           <Disclosure
             title="创建另一个个人档案"
             defaultOpen={state.demo}
@@ -180,32 +174,11 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
                     <option>提高体能</option>
                   </select>
                 </label>
-                <label>
-                  记录方式（之后可切换）
-                  <select name="mode">
-                    <option>简单记录</option>
-                    <option>详细记录</option>
-                  </select>
-                </label>
               </div>
               <Btn type="submit">创建并开始个人试用</Btn>
             </form>
           </Disclosure>
           <Section title="记录与隐私">
-            <label className="form">
-              记录方式
-              <select
-                value={state.recordingMode || "简单记录"}
-                onChange={(e) =>
-                  update((s) => {
-                    s.recordingMode = e.target.value;
-                  })
-                }
-              >
-                <option>简单记录</option>
-                <option>详细记录</option>
-              </select>
-            </label>
             <p>资料仅保存在此浏览器，请定期备份。</p>
             <Help title="数据使用与共享说明">
               <p>
@@ -217,18 +190,6 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
                 家庭页仅代记明确选择的本次制作与份量，不展示报告和对话。同一浏览器中的档案不是安全账户隔离，共用设备的人仍可切换查看。
               </p>
             </Help>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={state.settings.ai}
-                onChange={(e) =>
-                  update((s) => {
-                    s.settings.ai = e.target.checked;
-                  })
-                }
-              />
-              启用资料助手（演示）
-            </label>
             <p className="muted">
               <OfflineLibraryStatus />
             </p>
@@ -250,7 +211,7 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
             </p>
             <p className="muted">长期未访问时，浏览器可能清除本地资料。建议每两周导出一次。</p>
             <div className="workflow-actions">
-              <Btn disabled={busy} onClick={backup}>
+              <Btn disabled={busy} onClick={() => backup()}>
                 <DownloadSimple size={18} />
                 导出备份（含报告原件）
               </Btn>
@@ -391,7 +352,7 @@ export function FamilyPage({ state, update, go, notify, route }) {
                   </label>
                   <label>
                     餐次
-                    <select name="meal">
+                    <select name="meal" defaultValue={mealSlotNow()}>
                       <option>早餐</option>
                       <option>午餐</option>
                       <option>晚餐</option>

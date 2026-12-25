@@ -422,7 +422,7 @@ export function PlanPage({ state, update, go, open, notify, route }) {
                     {p.done ? "已完成" : "完成"}
                   </button>
                 )}
-                <PlanActions plan={p} state={state} update={update} notify={notify} />
+                <PlanActions plan={p} state={state} open={open} update={update} notify={notify} />
                 {p.type !== "habit" && (
                   <button
                     className="text-link"
@@ -449,6 +449,7 @@ export function PlanPage({ state, update, go, open, notify, route }) {
           )}
         </div>
       </Section>
+      <DeletedRecords kind="plans" state={state} update={update} notify={notify} />
       <div className="dashboard-lower">
         <Section title="日常提醒" sub="仅在打开应用时提醒">
           <label className="toggle-row">
@@ -717,10 +718,6 @@ export function ProgressPage({ state, go, open, route }) {
                   </p>
                 </div>
               </div>
-              <button className="text-link" onClick={() => go("assistant/review")}>
-                带着这些记录聊一聊
-                <ArrowRight size={16} />
-              </button>
             </Section>
           </div>
         </>
@@ -858,7 +855,7 @@ export function SourcesPage({ go }) {
           <p className="readable">
             首次使用为无健康预设的个人档案，示例仅在独立体验档案中。手动录入记录保存时间与来源；上传资料保存原件，指标可人工核对录入。“一句话记餐”由你在电脑上设定的
             AI
-            服务听懂食物和份量并从食品库挑选条目，营养数值全部取自食品库，经你确认后才保存。助手里的对话仍是固定规则，不具备开放问答和诊断能力。
+            服务听懂食物和份量并从食品库挑选条目，营养数值全部取自食品库，经你确认后才保存。助手页里收起的“资料查询”仍是固定规则，不具备开放问答和诊断能力。
           </p>
           <button className="text-link" onClick={() => go("assistant")}>
             打开 AI 助手

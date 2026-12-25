@@ -273,7 +273,7 @@ export function Today({ state, go, open, update }) {
   return (
     <div className="today-view">
       <Welcome state={state} go={go} open={open} />
-      <TodayReminder state={state} go={go} />
+      <TodayReminder state={state} go={go} update={update} />
       <PendingNotice state={state} />
       {backupDue(state, TODAY) && (
         <Note tone="warning">

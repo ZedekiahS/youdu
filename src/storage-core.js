@@ -134,6 +134,17 @@ export function switchProfile(s, id) {
   delete next.otherProfiles[id];
   return next;
 }
+// Permanently removes another profile from this device. What its owner ate from
+// a shared batch stays reserved, so those portions cannot be eaten twice.
+export function removeProfile(s, id) {
+  if (!s.otherProfiles?.[id]) throw Error("未找到本机档案");
+  const profiles = [s, ...Object.values(s.otherProfiles)];
+  for (const p of profiles)
+    if (p.profileId !== id)
+      for (const b of p.batches || [])
+        Object.assign(b, batchReservations(b, profiles, { owner: p.profileId }));
+  delete s.otherProfiles[id];
+}
 export function validateBackup(input) {
   if (input?.format !== "youdu-backup" || input.version !== 2 || !input.state)
     throw Error("只接受有度 v2 备份；原档案保持不变");

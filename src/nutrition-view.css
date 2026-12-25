@@ -293,8 +293,22 @@
 
 .diary-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
   gap: 20px;
+}
+
+.diary-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.portion-source {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.portion-source .text-link {
+  display: flex;
 }
 
 .diary-meals .manual-record {

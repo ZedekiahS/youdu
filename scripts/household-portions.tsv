@@ -1,0 +1,113 @@
+# 食品编号	显示的单位	来源	来源中的原文（数量|描述），台大医院行为 克数|原文
+rice	1 碗	ntuh	160|白飯 1/4 碗 40 公克
+rice-white-cooked	1 碗	ntuh	160|白飯 1/4 碗 40 公克
+tfda-A0550601	1 碗	ntuh	160|白飯 1/4 碗 40 公克
+tfda-R2400201	1 个（中）	ntuh	90|白饅頭 1/3 個 30 公克
+brown-rice-cooked	1 杯（240 毫升）	usda	1|cup
+oats-cooked	1 杯（240 毫升）	usda	1|cup
+millet-cooked	1 杯（240 毫升）	usda	1|cup
+quinoa-cooked	1 杯（240 毫升）	usda	1|cup
+pasta-cooked	1 杯（240 毫升，不压实）	usda	1|cup spaghetti not packed
+usda-168926	1 杯（240 毫升）	usda	1|cup
+usda-168907	1 杯（240 毫升）	usda	1|cup
+usda-174924	1 大片	usda	1|slice, large
+usda-172688	1 片	usda	1|slice
+egg	1 个（小）	usda	1|small
+egg	1 个（中）	usda	1|medium
+egg	1 个（大）	usda	1|large
+egg-boiled	1 个（大）	usda	1|large
+usda-173423	1 个（大）	usda	1|large
+usda-172187	1 个蛋的量	usda	1|large
+egg-white-raw	1 个蛋的蛋清	usda	1|large
+milk	1 杯（240 毫升）	usda	1|cup
+milk-lowfat	1 杯（240 毫升）	usda	1|cup
+milk-skim	1 杯（240 毫升）	usda	1|cup
+usda-172446	1 杯（240 毫升）	usda	1|cup
+yogurt-whole	1 小盒	usda	1|container (6 oz)
+yogurt-whole	1 杯（240 毫升）	usda	1|cup (8 fl oz)
+yogurt-lowfat	1 小盒	usda	1|container (6 oz)
+yogurt-lowfat	1 杯（240 毫升）	usda	1|cup (8 fl oz)
+tofu	1/4 盒	usda	0.25|block
+tofu-firm	1/4 盒	usda	0.25|block
+edamame-cooked	1 杯（240 毫升）	usda	1|cup
+chicken-roasted	半块胸肉（去骨去皮）	usda	0.5|breast, bone and skin removed
+usda-173612	1 只（带皮，去骨）	usda	1|drumstick with skin (yield from 1 lb ready-to-cook chicken)
+usda-172388	1 只（去皮去骨）	usda	1|thigh without skin
+salmon-cooked	半条鱼排	usda	0.5|fillet
+tilapia-cooked	1 片鱼排	usda	1|fillet
+usda-171971	4 只大虾	usda	4|large
+usda-167914	1 片（熟）	usda	1|slice cooked
+apple-raw	1 个（小）	usda	1|small (2-3/4" dia)
+apple-raw	1 个（中）	usda	1|medium (3" dia)
+apple-raw	1 个（大）	usda	1|large (3-1/4" dia)
+banana	1 根（小，去皮）	usda	1|small (6" to 6-7/8" long)
+banana	1 根（中，去皮）	usda	1|medium (7" to 7-7/8" long)
+banana	1 根（大，去皮）	usda	1|large (8" to 8-7/8" long)
+orange-raw	1 个（小，去皮）	usda	1|small (2-3/8" dia)
+orange-raw	1 个（中，去皮）	usda	1|fruit (2-5/8" dia)
+orange-raw	1 个（大，去皮）	usda	1|large (3-1/16" dia)
+usda-169105	1 个（中，去皮）	usda	1|medium (2-1/2" dia)
+pear-raw	1 个（中）	usda	1|medium
+usda-169928	1 个（中）	usda	1|medium (2-2/3" dia)
+usda-169949	1 个	usda	1|fruit (2-1/8" dia)
+kiwi-green	1 个	usda	1|fruit (2" dia)
+mango-raw	1 个（去皮去核）	usda	1|fruit without refuse
+grapes-raw	10 颗	usda	10|grapes
+strawberry-raw	1 颗（中）	usda	1|medium (1-1/4" dia)
+watermelon-raw	1 牙（约 1/16 个）	usda	1|wedge (approx 1/16 of melon)
+watermelon-raw	1 杯切块（240 毫升）	usda	1|cup, diced
+pineapple-raw	1 厚片	usda	1|slice (3-1/2" dia x 3/4" thick)
+usda-171719	1 颗（去核）	usda	1|cherry
+usda-169086	1 颗（去壳去核）	usda	1|fruit without refuse
+usda-171711	50 颗	usda	50|berries
+usda-171705	1 个（去皮去核）	usda	1|avocado, NS as to Florida or California
+tomato	1 个（小）	usda	1|small whole (2-2/5" dia)
+tomato	1 个（中）	usda	1|medium whole (2-3/5" dia)
+tomato	1 个（大）	usda	1|large whole (3" dia)
+cucumber	1 根（约 21 厘米）	usda	1|cucumber (8-1/4")
+carrot-raw	1 根（中）	usda	1|medium
+potato-raw	1 个（小）	usda	1|Potato small (1-3/4" to 2-1/2" dia)
+potato-raw	1 个（中）	usda	1|Potato medium (2-1/4" to 3-1/4" dia)
+potato-boiled	1 个	usda	1|potato (2-1/2" dia, sphere)
+sweet-potato-raw	1 个	usda	1|sweetpotato, 5" long
+sweet-potato-boiled	1 个（中）	usda	1|medium
+corn-boiled	1 根（中，玉米粒）	usda	1|ear medium (6-3/4" to 7-1/2" long)
+broccoli-boiled	1 小朵（带茎）	usda	1|spear (about 5" long)
+onion-raw	1 个（中）	usda	1|medium (2-1/2" dia)
+usda-170427	1 个（中）	usda	1|medium (approx 2-3/4" long, 2-1/2" dia)
+usda-169230	1 瓣	usda	1|clove
+shiitake-raw	1 朵	usda	1|piece whole
+almonds	23 颗	usda	1|oz (23 whole kernels)
+walnuts	14 个半仁	usda	1|oz (14 halves)
+peanuts-roasted	1 颗	usda	1|peanut
+usda-170571	1 汤匙（15 毫升）	usda	1|tbsp
+oil	1 茶匙（5 毫升）	usda	1|tsp
+oil	1 汤匙（15 毫升）	usda	1|tablespoon
+soybean-oil	1 茶匙（5 毫升）	usda	1|tsp
+soybean-oil	1 汤匙（15 毫升）	usda	1|tbsp
+sesame-oil	1 茶匙（5 毫升）	usda	1|tsp
+salt	1 茶匙（5 毫升）	usda	1|tsp
+usda-169655	1 茶匙（5 毫升）	usda	1|tsp
+usda-169640	1 汤匙（15 毫升）	usda	1|tbsp
+usda-174266	2 汤匙（30 毫升）	usda	2|tbsp
+usda-173410	1 汤匙（15 毫升）	usda	1|tbsp
+usda-174277	1 汤匙（15 毫升）	usda	1|tbsp
+usda-170899	1 片	usda	1|slice (3/4 oz)
+usda-169098	1 杯（240 毫升）	usda	1|cup
+usda-168746	1 罐（355 毫升）	usda	1|can
+fndds-92410310	1 瓶（500 毫升）	fndds	1 bottle (16.9 fl oz or 500 ml)
+fndds-92101000	1 杯（240 毫升）	fndds	1 cup (8 fl oz)
+fndds-92101900	1 小杯（约 360 毫升）	fndds	1 small
+fndds-92306910	1 份	fndds	1 item, any size
+fndds-93101000	1 罐或瓶（355 毫升）	fndds	1 can or bottle (12 fl oz)
+fndds-58123110	1 个	fndds	1 item, any size
+fndds-58112510	1 个	fndds	1 item, any size
+fndds-58111110	1 个	fndds	1 item, any size
+fndds-58106210	1 块（中号披萨）	fndds	1 piece, medium pizza
+fndds-27510521	1 个	fndds	1 hamburger
+fndds-24198731	1 块	fndds	1 nugget
+fndds-53209015	1 块夹心	fndds	1 sandwich
+fndds-58407030	1 桶（泡好）	fndds	1 individual container
+fndds-51180010	1 个	fndds	1 regular
+fndds-51166000	1 个（中）	fndds	1 medium croissant
+usda-174032	1 块肉饼（熟）	usda	1|patty (yield from 1/4 lb raw meat)

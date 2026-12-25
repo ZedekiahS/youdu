@@ -9,11 +9,11 @@ export const isRecipe = (id) => id.startsWith(RECIPE);
 
 // Structured output fixes the shape; the values are still checked here.
 // `fallback` is the day being recorded when the sentence names none.
-export function readMeal(reply, today, fallback = today) {
+export function readMeal(reply, today, fallback = today, slot = "午餐") {
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(reply?.date) && !Number.isNaN(Date.parse(reply.date));
   return {
     date: valid && reply.date <= today ? reply.date : fallback,
-    meal: SLOTS.includes(reply?.meal) ? reply.meal : "午餐",
+    meal: SLOTS.includes(reply?.meal) ? reply.meal : slot,
     items: (Array.isArray(reply?.items) ? reply.items : [])
       .filter((i) => typeof i?.name === "string" && i.name.trim())
       .slice(0, 20)
