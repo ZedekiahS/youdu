@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Sparkle } from "@phosphor-icons/react";
+import { Camera, Image, Sparkle, X } from "@phosphor-icons/react";
 import { STORE_KEY, TODAY, foodById, makeMeal, recipeById, recipes, totals, uid } from "./model";
 import { loadCatalog, loadFood } from "./catalog";
 import { findLabelFood, labelFoodEntries } from "./label-food.js";
@@ -15,6 +15,7 @@ import {
   recipeOf,
   recipePortion,
 } from "./meal-sentence.js";
+import { preparePhoto } from "./meal-photo.js";
 import { DateInput } from "./DateInput";
 import { mealSlotNow } from "./day-clock.js";
 import { Btn, Help, Note, Nutri, Section, fmt } from "./ui";
@@ -61,6 +62,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     draftKey = `youdu-meal-sentence:${STORE_KEY}:${state.profileId}`,
     [draft] = useState(() => readDraft(draftKey)),
     [text, setText] = useState(draft.text || ""),
+    [photo, setPhoto] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
     [result, setResult] = useState(draft.result || null);
@@ -88,6 +90,19 @@ export function MealSentence({ day, state, update, notify, go }) {
     setCode(value);
     check(value);
   }
+  async function pickPhoto(e) {
+    const input = e.target,
+      file = input.files[0];
+    if (!file) return;
+    setError("");
+    try {
+      setPhoto(await preparePhoto(file));
+    } catch (e) {
+      setError(e.message);
+    }
+    // So that picking the same file again still counts as a change.
+    input.value = "";
+  }
   // Fills in the food a row points at, and its amount in that food's own unit.
   async function choose(item, choice) {
     if (!choice || choice === SKIP || isRecipe(choice))
@@ -100,14 +115,15 @@ export function MealSentence({ day, state, update, notify, go }) {
     if (busy) return;
     setError("");
     setResult(null);
-    setBusy("正在理解这句话…");
+    setBusy(photo ? "正在看照片，可能要十几秒…" : "正在理解这句话…");
     try {
       const now = new Date(),
         sentence = text.trim();
       const entries = [...labelFoodEntries(state.customFoods), ...(await loadCatalog()).entries];
       const parsed = readMeal(
-        await ask("meal", code, {
+        await ask(photo ? "photo" : "meal", code, {
           provider: service.id,
+          ...(photo && { photo: photo.slice(photo.indexOf(",") + 1) }),
           text: sentence,
           today: TODAY,
           weekday: "周" + "日一二三四五六"[now.getDay()],
@@ -117,7 +133,12 @@ export function MealSentence({ day, state, update, notify, go }) {
         target,
         mealSlotNow(now),
       );
-      if (!parsed.items.length) throw Error("这句话里没有听出吃了什么，请写上食物和份量");
+      if (!parsed.items.length)
+        throw Error(
+          photo
+            ? "照片里没有认出吃的，请换个角度重拍，或写上吃了什么"
+            : "这句话里没有听出吃了什么，请写上食物和份量",
+        );
       setBusy("正在从食品库里找对应食品…");
       let items = parsed.items.map((i) => ({
         ...i,
@@ -137,14 +158,21 @@ export function MealSentence({ day, state, update, notify, go }) {
           });
           items = applyPicks(items, picks);
         } catch (e) {
-          warning = e.message + "。食物和份量已听懂，请自己选择对应食品";
+          warning = e.message + "。食物和份量已认出，请自己选择对应食品";
         }
       const rows = await Promise.all(
         items.map((i) =>
           choose(i, i.choice || "").catch(() => ({ ...i, choice: "", food: null, amount: "" })),
         ),
       );
-      const found = { id: uid(), sentence, date: parsed.date, meal: parsed.meal, rows };
+      const found = {
+        id: uid(),
+        sentence,
+        fromPhoto: !!photo,
+        date: parsed.date,
+        meal: parsed.meal,
+        rows,
+      };
       // Also kept when this page was left while the answer was on its way.
       writeDraft(draftKey, { result: found });
       setResult(found);
@@ -190,7 +218,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     waiting = rows.filter((r) => !r.choice);
   function save(e) {
     e.preventDefault();
-    const { id, date, meal, sentence } = result,
+    const { id, date, meal, sentence, fromPhoto } = result,
       quantityMethod = new FormData(e.currentTarget).get("quantityMethod");
     if (!date || date > TODAY) return setError("请核对日期");
     const ok = update((s) => {
@@ -208,7 +236,7 @@ export function MealSentence({ day, state, update, notify, go }) {
           id,
           quantityMethod,
         });
-        if (!added) throw Error("这句话已经保存过了");
+        if (!added) throw Error("这一餐已经保存过了");
       }
       waiting.forEach((r, i) =>
         s.pendingMeals.push({
@@ -218,8 +246,8 @@ export function MealSentence({ day, state, update, notify, go }) {
           date,
           meal,
           amountText: r.amountText,
-          note: sentence,
-          source: "用户原始文字；营养待核对",
+          note: sentence || "拍照记餐，照片没有保存",
+          source: fromPhoto ? "AI 从照片认出；营养待核对" : "用户原始文字；营养待核对",
           createdAt: new Date().toISOString(),
         }),
       );
@@ -229,12 +257,16 @@ export function MealSentence({ day, state, update, notify, go }) {
     writeDraft(draftKey, { text: "", result: null });
     setResult(null);
     setText("");
+    setPhoto("");
     setError("");
     notify(waiting.length ? `已保存，其中 ${waiting.length} 项留作待核对` : "已保存到饮食日记");
     go("food/diary/" + date);
   }
   return (
-    <Section title="一句话记餐" sub={`由 ${service?.name || "AI"} 听懂食物和份量，你核对后才保存`}>
+    <Section
+      title="拍照或一句话记餐"
+      sub={`由 ${service?.name || "AI"} 认出食物和份量，你核对后才保存`}
+    >
       {status === "checking" ? (
         <p role="status" className="muted">
           正在连接电脑…
@@ -269,19 +301,60 @@ export function MealSentence({ day, state, update, notify, go }) {
         </Btn>
       ) : (
         <form className="form" onSubmit={read}>
+          {photo ? (
+            <div className="meal-photo">
+              <img src={photo} alt="要识别的饭菜照片" />
+              <div>
+                <p>
+                  点“识别”后，这张照片会发给 {service.name}
+                  。留意画面里有没有人脸、单据等不想发送的内容。
+                </p>
+                <Btn kind="secondary" type="button" disabled={!!busy} onClick={() => setPhoto("")}>
+                  <X size={18} />
+                  移除照片
+                </Btn>
+              </div>
+            </div>
+          ) : service.photo ? (
+            <div className="photo-pickers">
+              {[
+                ["拍照", Camera, "environment"],
+                ["选照片", Image],
+              ].map(([name, Icon, capture]) => (
+                <span key={name} className={`btn secondary file-picker ${capture ? "camera" : ""}`}>
+                  <Icon size={18} />
+                  {name}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture={capture}
+                    aria-label={name}
+                    disabled={!!busy}
+                    onChange={pickPhoto}
+                  />
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">重启电脑上的预览服务器后，这里可以拍照记餐。</p>
+          )}
           <label>
-            吃了什么、吃了多少
+            {photo ? "补充说明（可不填）" : "吃了什么、吃了多少"}
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength="500"
               rows="2"
-              placeholder="例如：中午吃了一碗米饭、半盘番茄炒蛋，喝了一杯豆浆"
-              required
+              placeholder={
+                photo
+                  ? "例如：两个人分着吃，我吃了一半；米饭没吃完"
+                  : "例如：中午吃了一碗米饭、半盘番茄炒蛋，喝了一杯豆浆"
+              }
+              required={!photo}
             />
           </label>
           {target !== TODAY && <p className="muted">没写日期时，记到 {target}。</p>}
-          <Btn type="submit" disabled={!!busy || !text.trim()}>
+          <Btn type="submit" disabled={!!busy || (!photo && !text.trim())}>
             <Sparkle size={18} />
             {busy ? "识别中…" : "识别"}
           </Btn>
@@ -319,6 +392,9 @@ export function MealSentence({ day, state, update, notify, go }) {
               </select>
             </label>
           </div>
+          {result.fromPhoto && (
+            <Note>从照片估计重量，误差可能不小，油和酱料也看不准。请按实际吃的量修改。</Note>
+          )}
           {rows.map((row, index) => {
             const items = itemsOf(row),
               kcal = items.length ? totals(items).kcal : null;
@@ -400,9 +476,11 @@ export function MealSentence({ day, state, update, notify, go }) {
         </form>
       )}
       <Help title="会发送什么">
-        点“识别”时，这句话、当前日期时间，以及食品库里可能匹配的食品名称（包括你自建的食品）会经你的电脑发给
+        点“识别”时，你写的话、选的照片、当前日期时间，以及食品库里可能匹配的食品名称（包括你自建的食品）会经你的电脑发给
         {service?.name || "你在电脑上设定的 AI 服务"}
         。身体资料、报告和以往记录不会发送。{service?.privacy}
+        {service?.photo}
+        照片发送前会缩小，并去掉拍摄地点等信息；有度不保存照片，识别后离开页面就没有了。
         热量和营养数值全部取自食品库，不由 AI 给出。
       </Help>
     </Section>

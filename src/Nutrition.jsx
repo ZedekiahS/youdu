@@ -309,7 +309,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             <div className="diary-actions">
               <Btn onClick={() => go("assistant/meal/" + date)}>
                 <Sparkle size={18} />
-                一句话记餐
+                拍照或一句话记餐
               </Btn>
               <Btn
                 kind="secondary"
