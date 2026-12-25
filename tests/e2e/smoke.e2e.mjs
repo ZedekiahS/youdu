@@ -794,6 +794,101 @@ test("a photo of a meal is sent only on request and checked before saving", asyn
   await context.close();
 });
 
+async function milkReview(t) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const sent = [];
+  await context.route("**/__youdu-ai/**", (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname.split("/").at(-1);
+    if (path === "status")
+      return route.fulfill({
+        json: { ready: true, id: "openai", name: "OpenAI", photo: "支持照片" },
+      });
+    sent.push(path);
+    if (path === "match") {
+      const choice = request
+        .postDataJSON()
+        .items[0].candidates.findIndex((c) => c.startsWith("全脂牛奶（"));
+      return route.fulfill({ json: { picks: [{ index: 0, choice }] } });
+    }
+    const item = { name: "牛奶", grams: 250, ml: 240, searchTerms: ["香蕉牛奶", "MOS Fresh Milk"] };
+    return route.fulfill({ json: { items: [item] } });
+  });
+  const { page } = await open(context, "assistant");
+  const pick = (name) =>
+      page.getByLabel("选照片").setInputFiles("public/images/recipes/" + name + ".webp"),
+    read = page.getByRole("button", { name: "识别", exact: true }),
+    form = page.getByRole("form", { name: "核对这一餐" });
+  await pick("banana-milk");
+  await page.getByRole("img", { name: "要识别的饭菜照片" }).waitFor();
+  await read.click();
+  await form.waitFor();
+  return { page, form, read, pick, sent };
+}
+
+test("corrected meal amounts survive a food or recipe change in the same unit only", async (t) => {
+  const { page, form } = await milkReview(t);
+  const choice = form.getByLabel("牛奶对应的食品"),
+    amount = form.getByLabel("牛奶的份量");
+  await amount.fill("100");
+  await choice.selectOption("milk-skim");
+  assert.equal(await amount.inputValue(), "100");
+  await choice.selectOption("recipe:banana-milk");
+  assert.equal(await amount.inputValue(), "100");
+  await page.reload();
+  await choice.selectOption("pack-4710009840000");
+  await form.getByText("吃了多少（毫升）").waitFor();
+  assert.equal(await amount.inputValue(), "");
+  await amount.fill("120");
+  await choice.selectOption("milk");
+  assert.equal(await amount.inputValue(), "");
+});
+
+test("changing a meal photo or its note invalidates the review without uploading again", async (t) => {
+  const { page, form, read, pick, sent } = await milkReview(t);
+  await page.getByLabel(/补充说明/).fill("只喝了一半");
+  assert.equal(await form.count(), 0);
+  await read.click();
+  await form.waitFor();
+  await page.getByRole("button", { name: "移除照片" }).click();
+  assert.equal(await form.count(), 0);
+  await read.click();
+  await form.waitFor();
+  await pick("tomato-eggs");
+  await page.getByRole("img", { name: "要识别的饭菜照片" }).waitFor();
+  assert.equal(await form.count(), 0);
+  await page.reload();
+  await read.waitFor();
+  assert.equal(await form.count(), 0);
+  assert.deepEqual(sent, ["photo", "match", "photo", "match", "meal", "match"]);
+});
+
+test("a late meal reply cannot restore an old review after returning and picking a new photo", async (t) => {
+  const { page, form, read, pick } = await milkReview(t);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/__youdu-ai/match**", async (route) => {
+    await held;
+    await route.fulfill({ json: { picks: [] } });
+  });
+  const matching = page.waitForRequest("**/__youdu-ai/match**");
+  await read.click();
+  await matching;
+  assert.ok(await page.getByLabel(/补充说明/).isDisabled());
+  await page.goto(base + "today");
+  await page.getByLabel(/补充说明/).waitFor({ state: "detached" });
+  await page.goto(base + "assistant");
+  await pick("tomato-eggs");
+  await page.getByRole("img", { name: "要识别的饭菜照片" }).waitFor();
+  const response = page.waitForResponse("**/__youdu-ai/match**");
+  release();
+  await (await response).finished();
+  await page.reload();
+  await read.waitFor();
+  assert.equal(await form.count(), 0);
+});
+
 test("a broken stored record shows a recovery screen instead of a blank page", async () => {
   const context = await browser.newContext();
   const { page } = await open(context);

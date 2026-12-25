@@ -70,7 +70,8 @@ export function recipePortion(recipe, grams) {
   const total = recipe.ingredients.reduce((sum, i) => sum + i.grams, 0);
   return recipe.ingredients.map((i) => ({
     ...i,
-    grams: Number(((i.grams * grams) / total).toFixed(1)),
+    // Keep even a trace of seasoning. Rounding here can turn it into zero.
+    grams: (i.grams * grams) / total,
   }));
 }
 export const recipeOf = (id, recipeById) => recipeById[id.slice(RECIPE.length)];

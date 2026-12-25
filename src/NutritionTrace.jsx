@@ -5,6 +5,7 @@ import { foodById, totals, TODAY, dateOffset, uid } from "./model";
 import { recentMeals, copySource, copyMealSlot, dayBefore } from "./quick-log.js";
 import { amountUnit, contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
+const displayAmount = (grams) => (grams > 0 && grams < 0.001 ? "< 0.001" : fmt(grams, 3));
 export function MealPage({ state, route, go, open, update, notify }) {
   const meal = state.meals.find((m) => m.id === route[1]);
   if (!meal) return <Empty title="当前档案没有这条饮食记录" />;
@@ -35,6 +36,9 @@ export function MealPage({ state, route, go, open, update, notify }) {
         <Nutri value={totals(meal.items)} detailed />
       </Section>
       <Section title="每项食品的贡献与依据">
+        {meal.items.some((i) => i.grams === 0) && (
+          <Note>旧版将少量食材四舍五入为 0 克。实际份量无法还原，营养合计沿用原记录。</Note>
+        )}
         {meal.items.map((i, index) => (
           <button
             className="source-row"
@@ -44,7 +48,7 @@ export function MealPage({ state, route, go, open, update, notify }) {
             <div>
               <strong>{i.snapshot?.name || foodById[i.foodId]?.name}</strong>
               <p>
-                {i.grams} {amountUnit(i.snapshot)} · {i.snapshot?.state}
+                {displayAmount(i.grams)} {amountUnit(i.snapshot)} · {i.snapshot?.state}
                 <br />
                 版本 {revisionOf(i.snapshot)} · {fmt(totals([i]).kcal)} 千卡
               </p>
@@ -110,7 +114,7 @@ export function NutrientTrace({ state, route, go }) {
                 {r.date} · {r.meal} · {r.snapshot.name}
               </strong>
               <p>
-                {r.grams} {amountUnit(r.snapshot)} × 每100{amountUnit(r.snapshot)}{" "}
+                {displayAmount(r.grams)} {amountUnit(r.snapshot)} × 每100{amountUnit(r.snapshot)}{" "}
                 {fmt(r.snapshot.nutrients[key], 2)} {unit} ÷ 100
                 <br />
                 {r.revision}

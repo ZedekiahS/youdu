@@ -167,7 +167,8 @@ export function validateBackup(input) {
       if (
         typeof i.foodId !== "string" ||
         !Number.isFinite(i.grams) ||
-        i.grams <= 0 ||
+        // validateProfileRecords below also checks zeroes against legacy recipe portions.
+        i.grams < 0 ||
         !i.snapshot?.nutrients
       )
         throw Error("食品快照或份量无效");
