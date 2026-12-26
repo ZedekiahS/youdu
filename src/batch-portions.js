@@ -1,3 +1,54 @@
+// Older servings were rounded to 0.001 g before saving. Repair only lost
+// quantities, and only when the whole row matches that exact frozen batch.
+export function recoverRoundedPortions(state) {
+  if (!state.batches.length) return;
+  const batches = new Map(state.batches.map((b) => [b.id, b]));
+  const combos = new Map(state.combos.map((c) => [c.originMealId, c]));
+  function recover(items, { batchId, batchPortions }) {
+    if (!batchId || !Array.isArray(items) || !items.some((i) => i?.grams === 0)) return;
+    const batch = batches.get(batchId);
+    if (
+      !batch ||
+      !Number.isFinite(batch.servings) ||
+      !Number.isFinite(batchPortions) ||
+      batchPortions <= 0 ||
+      batchPortions > batch.servings ||
+      !Array.isArray(batch.items) ||
+      batch.items.length !== items.length
+    )
+      return;
+    const grams = batch.items.map((i) => (i?.grams * batchPortions) / batch.servings);
+    for (const [index, item] of items.entries()) {
+      const source = batch.items[index];
+      if (
+        !source ||
+        !item ||
+        item.foodId !== source.foodId ||
+        item.snapshot?.id !== source.foodId ||
+        item.snapshot?.revision !== source.snapshot?.revision ||
+        !(grams[index] > 0) ||
+        item.grams !== Number(grams[index].toFixed(3))
+      )
+        return;
+    }
+    for (const [index, item] of items.entries()) if (item.grams === 0) item.grams = grams[index];
+  }
+  function visit(meal) {
+    if (!meal) return;
+    const combo = combos.get(meal.id);
+    recover(meal.items, meal);
+    if (combo) recover(combo.items, meal);
+    if (!Array.isArray(meal.corrections)) return;
+    for (const c of meal.corrections) {
+      if (!c?.before) continue;
+      recover(c.before.items, c.before);
+      if (combo) recover(combo.items, c.before);
+    }
+  }
+  for (const meal of state.meals) visit(meal);
+  for (const d of state.deletedRecords) if (d?.kind === "meals") visit(d.record);
+}
+
 // A reservation identifies the meal, without sharing its contents. Zero portions
 // represent a deletion so that an older copy cannot reintroduce that meal.
 export function batchReservations(batch, profiles, { owner = null, incoming, excludeMealId } = {}) {

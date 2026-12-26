@@ -72,7 +72,7 @@ function GoalTargets({ state }) {
       },
       Number(TODAY.slice(0, 4)),
     );
-    setEstimate(result);
+    setEstimate({ ...result, goal: f.goal });
     if (result.missing.length) return;
     form.elements.kcal.value = result.kcal;
     form.elements.proteinTarget.value = result.protein;
@@ -117,7 +117,7 @@ function GoalTargets({ state }) {
         ) : estimate ? (
           <p role="status">
             静息消耗约 {estimate.bmr} 千卡，加上日常活动约 {estimate.tdee} 千卡；已按“
-            {state.profile.goal}”填入，可以再改。
+            {estimate.goal}”填入，可以再改。
           </p>
         ) : null}
         <p className="muted">

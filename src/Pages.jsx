@@ -560,7 +560,7 @@ export function PlanPage({ state, update, go, open, notify, route }) {
   );
 }
 export function ProgressPage({ state, go, open, route }) {
-  const [range, setRange] = useState(route?.[1] === "week" ? "week" : 7);
+  const range = route[1] === "week" ? "week" : route[1] === "14" ? 14 : 7;
   const span = range === "week" ? 7 : range;
   const from = dateOffset(-span + 1),
     ms = state.meals.filter((m) => m.date >= from && m.date <= TODAY),
@@ -603,7 +603,9 @@ export function ProgressPage({ state, go, open, route }) {
               className={range === n ? "selected" : ""}
               aria-pressed={range === n}
               key={n}
-              onClick={() => setRange(n)}
+              onClick={() => {
+                if (n !== range) go(n === 7 ? "progress" : "progress/" + n, undefined, true);
+              }}
             >
               {n === "week" ? "周报" : `近 ${n} 天`}
             </button>
@@ -611,7 +613,7 @@ export function ProgressPage({ state, go, open, route }) {
         </div>
       </div>
       {range === "week" ? (
-        <WeeklyReport state={state} go={go} />
+        <WeeklyReport state={state} go={go} date={route[2]} />
       ) : (
         <>
           <div className="stat-grid">

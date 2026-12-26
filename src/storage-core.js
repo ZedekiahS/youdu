@@ -1,5 +1,5 @@
 import { validateProfileRecords, validDate } from "./validate-profile.js";
-import { batchReservations } from "./batch-portions.js";
+import { batchReservations, recoverRoundedPortions } from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
@@ -73,6 +73,7 @@ export function migrateState(input, id = "legacy-local", route) {
       s.deletedRecords.push({ kind: "meals", record: s.removedMeal, deletedAt: null });
     delete s.removedMeal;
   }
+  recoverRoundedPortions(s);
   for (const k of [
     "chats",
     "water",
@@ -177,11 +178,11 @@ export function validateBackup(input) {
     }
   }
   validateProfileRecords(s);
-  const reportIds = new Set(s.reports.map((r) => r.id));
+  const reports = new Map(s.reports.map((r) => [r.id, r]));
   for (const f of input.files) {
+    const report = reports.get(f?.id);
     if (
-      !f ||
-      !reportIds.has(f.id) ||
+      !report ||
       !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(f.type) ||
       typeof f.base64 !== "string" ||
       !f.base64.length ||
@@ -190,11 +191,19 @@ export function validateBackup(input) {
       !/^[A-Za-z0-9+/]+={0,2}$/.test(f.base64)
     )
       throw Error("报告文件结构无效");
+    // Count decoded bytes without allocating another copy of a large report.
+    const padding = f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0;
+    const size = (f.base64.length / 4) * 3 - padding;
+    // Older backups can omit these fields. Only fill them on the migrated copy.
+    report.size ??= size;
+    report.type ??= f.type;
+    if (report.size !== size) throw Error("报告原件大小不符：" + (report.name || report.id));
+    if (report.type !== f.type) throw Error("报告原件类型不符：" + (report.name || report.id));
   }
   const ids = new Set(input.files.map((f) => f.id));
   if (ids.size !== input.files.length) throw Error("文件重复");
   if (s.reports.some((r) => !ids.has(r.id))) throw Error("备份缺少报告原件");
-  if (s.indicators.some((i) => !reportIds.has(i.reportId))) throw Error("指标没有对应报告");
+  if (s.indicators.some((i) => !reports.has(i.reportId))) throw Error("指标没有对应报告");
   delete s.otherProfiles;
   return { state: s, files: input.files };
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildBackupFile } from "../src/backup-file.js";
+import { recordFamilyPortion } from "../src/family-batches.js";
 import { recipePortion } from "../src/meal-sentence.js";
 import { calculate } from "../src/nutrition-core.js";
 import {
@@ -14,10 +15,12 @@ import {
   migrateState,
   packState,
   profileSnapshot,
+  switchProfile,
   unpackState,
   validateBackup,
 } from "../src/storage-core.js";
 import { mergeProfiles } from "../src/sync-merge.js";
+import { portionItems, remainingServings } from "../src/workflows.js";
 import foods from "../src/foods.json" with { type: "json" };
 import recipeFoods from "../src/recipe-foods.json" with { type: "json" };
 import recipes from "../src/recipes-extra.json" with { type: "json" };
@@ -40,6 +43,81 @@ const old = shrimp.ingredients.map(({ foodId }, i) => ({
 }));
 const exportFile = async (s, snapshot) =>
   JSON.parse(await (await buildBackupFile(s, null, null, { snapshot })).text());
+
+function sharedBatch() {
+  const s = fresh();
+  s.otherProfiles.member = { ...fresh(), profileId: "member", demo: false };
+  const items = meal("batch", shrimp.ingredients).items;
+  items.at(-1).grams = 0.1;
+  s.batches.push({ id: "batch", date: "2026-12-25", servings: 3, items });
+  for (const id of ["current", "edited", "deleted"])
+    recordFamilyPortion(s, {
+      member: "member",
+      batchId: "batch",
+      portion: 0.01,
+      date: "2026-12-25",
+      meal: "晚餐",
+      id,
+    });
+  return switchProfile(s, "member");
+}
+
+test("a small family serving keeps even sub-milligram ingredients in export and sync", async () => {
+  const s = sharedBatch();
+  const salt = (0.1 * 0.01) / 3;
+  assert.equal(s.meals[0].items.at(-1).grams, salt);
+  assert.equal(remainingServings(s, "batch"), 2.97);
+  for (const snapshot of [undefined, profileSnapshot])
+    assert.equal((await exportFile(s, snapshot)).state.meals[0].items.at(-1).grams, salt);
+});
+
+function legacyBatch() {
+  const s = sharedBatch();
+  for (const m of s.meals) for (const i of m.items) i.grams = Number(i.grams.toFixed(3));
+  s.combos.push({ id: "saved", originMealId: "edited", items: structuredClone(s.meals[1].items) });
+  reviseRecord(s, "meals", "edited", {
+    batchPortions: 1,
+    items: portionItems(s.batches[0], 1),
+  });
+  removeRecord(s, "meals", "deleted");
+  return s;
+}
+
+test("old family portions recover from their frozen batch, including corrections and saved combinations", async () => {
+  const oldState = legacyBatch();
+  const s = migrateState(unpackState(packState(oldState)));
+  const expected = structuredClone(oldState.meals[0].items);
+  assert.equal(expected.at(-1).grams, 0);
+  expected.at(-1).grams = (0.1 * 0.01) / 3;
+  assert.deepEqual(s.meals[0].items, expected);
+  assert.deepEqual(s.combos[0].items, expected);
+  assert.deepEqual(migrateState(s), s);
+  const restored = asNewProfile(await exportFile(s), "restored", () => "new-batch").state;
+  const remote = validateBackup(await exportFile(s, profileSnapshot)).state;
+  const synced = mergeProfiles({ ...fresh(), profileId: s.profileId }, remote).state;
+  for (const copy of [restored, synced]) {
+    restoreRecord(copy, "meals", "deleted");
+    undoRecordCorrection(copy, "meals", "edited");
+    assert.equal(copy.meals.length, 3);
+    for (const m of copy.meals) assert.deepEqual(m.items, expected);
+    assert.equal(remainingServings(copy, copy.batches[0].id), 2.97);
+    assert.equal(validateBackup(await exportFile(copy)).state.meals.length, 3);
+  }
+});
+
+test("zeroes that cannot be traced to the same rounded serving stay invalid", async () => {
+  for (const change of [
+    (m) => (m.batchPortions = 1),
+    (m) => (m.items[0].grams += 0.001),
+    (m) => m.items.reverse(),
+    (m) => (m.items.at(-1).snapshot = byId.egg),
+    (m) => (m.items.at(-1).grams = -1),
+  ]) {
+    const s = legacyBatch();
+    change(s.meals[0]);
+    await assert.rejects(exportFile(s), /份量无效|快照与条目不符/);
+  }
+});
 
 test("a small AI recipe keeps the full portion and sodium through export", async () => {
   const s = fresh();

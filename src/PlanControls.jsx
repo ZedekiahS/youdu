@@ -114,7 +114,11 @@ export function TodayReminder({ state, go, update }) {
     reminderDue(state.settings),
   );
   return due ? (
-    <Section title="应用内提醒" sub="按你设置的时段显示">
+    <Section
+      title="应用内提醒"
+      sub="按你设置的时段显示"
+      className={state.settings.reminderStrength === "醒目提示" ? "reminder-strong" : ""}
+    >
       <p>看看今天的安排，补上还没记的。</p>
       <div className="workflow-actions">
         <Btn onClick={() => go("plan")}>查看今天安排</Btn>

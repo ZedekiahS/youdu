@@ -254,7 +254,7 @@ export function remainingServings(state, batchId, excludeMealId) {
 export function portionItems(batch, portion) {
   return batch.items.map((i) => ({
     ...structuredClone(i),
-    grams: Number(((i.grams * portion) / batch.servings).toFixed(3)),
+    grams: (i.grams * portion) / batch.servings,
   }));
 }
 

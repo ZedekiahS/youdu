@@ -340,7 +340,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
           </p>
         )}
       </Section>
-      {!plan?.training && (
+      {structured && !plan?.training && (
         <>
           <Note>这是示例训练，不是为你定制的运动建议。</Note>
           <Help title="示例训练如何安排">

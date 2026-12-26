@@ -928,6 +928,98 @@ test("a failed save is reported as failed and leaves storage unchanged", async (
   await context.close();
 });
 
+test("goal estimates describe the selected goal before saving", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const { page } = await open(context, "plan");
+  await page.getByRole("button", { name: "调整目标" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByText("按身高、体重估算一组起始值").click();
+  await form.getByLabel("性别").selectOption("男");
+  await form.getByLabel("出生年份").fill("1995");
+  await form.getByLabel("日常活动水平").selectOption("久坐");
+  for (const goal of ["维持", "减脂"]) {
+    await form.locator("select[name=goal]").selectOption(goal);
+    await form.getByRole("button", { name: "估算并填入上面" }).click();
+    assert.ok((await form.getByRole("status").innerText()).includes(goal));
+  }
+});
+
+test("free activities do not show example training instructions", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const { page } = await open(context, "workout");
+  await page.getByText("安排自己的训练").click();
+  await page.getByLabel("使用情境").selectOption("低记录负担");
+  await page.getByLabel("安排名称").fill("散步安排");
+  await page.getByRole("button", { name: "保存这次训练安排" }).click();
+  await page.getByRole("button", { name: "记录实际活动" }).waitFor();
+  assert.equal(await page.getByText(/这是示例训练|示例训练如何安排/).count(), 0);
+  await page.goto(base + "workout-plan/template");
+  await page.getByText("示例训练如何安排").waitFor();
+});
+
+test("a prominent reminder looks different on Today", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const { page } = await open(context, "plan");
+  await page.clock.setFixedTime(new Date(2026, 11, 2, 12, 30));
+  const styles = [];
+  for (const strength of ["轻提醒", "醒目提示"]) {
+    await page.getByText("设置提醒时间与频率").click();
+    await page.getByLabel("提醒时间", { exact: true }).fill("12:15");
+    await page.getByLabel("提醒强度").selectOption(strength);
+    await page.goto(base + "today");
+    const card = page.locator("section").filter({ hasText: "应用内提醒" });
+    styles.push(await card.evaluate((el) => getComputedStyle(el).backgroundColor));
+    await page.getByRole("button", { name: "查看今天安排" }).click();
+  }
+  assert.notEqual(styles[0], styles[1]);
+});
+
+test("a previous weekly report survives visiting its diary, browser back and reload", async () => {
+  const context = await browser.newContext();
+  try {
+    const { page, errors } = await open(context, "progress/week");
+    const week = page.locator(".report-week strong");
+    const current = await week.innerText();
+    await page.getByRole("button", { name: "上一周" }).click();
+    const previous = await week.filter({ hasNotText: current }).innerText();
+    await page.getByRole("button", { name: "查看这周的饮食日记" }).click();
+    const day = page.getByLabel("饮食日记日期");
+    const monday = await day.inputValue();
+    assert.ok(previous.startsWith(monday.slice(5)));
+    await page.goBack();
+    assert.equal(await week.innerText(), previous);
+    await page.reload();
+    assert.equal(await week.innerText(), previous);
+    await page.goForward();
+    assert.equal(await day.inputValue(), monday);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("returning from a nutrient trace restores the selected 14-day range", async () => {
+  const context = await browser.newContext();
+  try {
+    const { page, errors } = await open(context, "progress");
+    const fortnight = page.getByRole("button", { name: "近 14 天" });
+    await fortnight.click();
+    await page.locator(".record-days button").nth(13).waitFor();
+    await page.locator(".period-nutrients button").first().click();
+    await page.getByRole("button", { name: "返回复盘" }).click();
+    assert.equal(await fortnight.getAttribute("aria-pressed"), "true");
+    await page.reload();
+    assert.equal(await fortnight.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".record-days button").count(), 14);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("the weekly report includes diary lower bounds even when protein is unavailable", async () => {
   const context = await browser.newContext({ timezoneId: "UTC" });
   try {

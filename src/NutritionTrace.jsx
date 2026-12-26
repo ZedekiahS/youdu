@@ -83,13 +83,14 @@ export function NutrientTrace({ state, route, go }) {
   const key = route[1] in nutrientLabels ? route[1] : "kcal",
     unit = key === "kcal" ? "千卡" : key === "sodium" ? "毫克" : "克",
     from = route[2] || dateOffset(-6),
-    to = route[3] || TODAY;
+    to = route[3] || TODAY,
+    progress = from === dateOffset(-13, to) ? "progress/14" : "progress";
   const meals = state.meals.filter((m) => m.date >= from && m.date <= to),
     rows = contributions(meals, key, foodById),
     n = totals(meals.flatMap((m) => m.items));
   return (
     <>
-      <button className="back-link" onClick={() => go("progress")}>
+      <button className="back-link" onClick={() => go(progress)}>
         返回复盘
       </button>
       <h1>{nutrientLabels[key]}：从总量回到原始记录</h1>

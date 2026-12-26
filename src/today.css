@@ -8,6 +8,14 @@
 .today-view .note {
   margin: 0;
 }
+.today-view .reminder-strong {
+  background: var(--sage);
+  border-inline-start: 5px solid var(--green);
+}
+.reminder-strong .section-heading h2 {
+  font-size: 21px;
+  font-weight: 700;
+}
 .welcome {
   position: relative;
   isolation: isolate;

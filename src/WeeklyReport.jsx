@@ -1,13 +1,15 @@
-import React, { useState } from "react";
+import React from "react";
 import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import { weeklyReport, weekStart, addDays } from "./weekly-report.js";
+import { validDate } from "./validate-profile.js";
 import { formatNutrientAmount, nutrientLabels } from "./nutrition-core.js";
 import { foodById, TODAY } from "./model";
 import { Section, Stat, Note, fmt } from "./ui";
 import { ForkKnife, Barbell, Scales, Drop } from "@phosphor-icons/react";
 
-export function WeeklyReport({ state, go }) {
-  const [start, setStart] = useState(() => weekStart(TODAY));
+export function WeeklyReport({ state, go, date }) {
+  const start = weekStart(validDate(date) && date <= TODAY ? date : TODAY);
+  const changeWeek = (days) => go("progress/week/" + addDays(start, days), undefined, true);
   const { week: w, previous: prev, notes } = weeklyReport(state, start, TODAY, foodById);
   const current = start === weekStart(TODAY);
   const previousEnergy =
@@ -17,11 +19,7 @@ export function WeeklyReport({ state, go }) {
   return (
     <>
       <div className="week-controls report-week">
-        <button
-          className="icon-btn"
-          aria-label="上一周"
-          onClick={() => setStart(addDays(start, -7))}
-        >
+        <button className="icon-btn" aria-label="上一周" onClick={() => changeWeek(-7)}>
           <ArrowLeft size={18} />
         </button>
         <div aria-live="polite">
@@ -36,7 +34,7 @@ export function WeeklyReport({ state, go }) {
           className="icon-btn"
           aria-label="下一周"
           disabled={current}
-          onClick={() => setStart(addDays(start, 7))}
+          onClick={() => changeWeek(7)}
         >
           <ArrowRight size={18} />
         </button>
