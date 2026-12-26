@@ -106,6 +106,8 @@ test("personal screens keep recording and privacy controls without demo instruct
   await page.getByText("本机查询与对话记录").click();
   await page.getByRole("button", { name: "番茄炒蛋" }).click();
   await page.waitForURL(base + "assistant/recipe/tomato-eggs");
+  // The hash can change while the general chat still shows its identically labelled input.
+  await page.getByRole("button", { name: "正在讨论：番茄炒蛋", exact: true }).waitFor();
   assert.equal(await input.inputValue(), "这道菜的营养从哪来");
   await check();
   assert.deepEqual(errors, []);
