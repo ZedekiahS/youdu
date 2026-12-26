@@ -5,7 +5,7 @@ import { amountUnit } from "./nutrition-core.js";
 import { FoodLibrary } from "./FoodLibrary";
 import { Btn } from "./ui";
 
-export function RecipeIngredientPicker({ state, current, ingredients, onPick, onClose }) {
+export function RecipeIngredientPicker({ state, current, ingredients, onPick, onClose, open }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
   const [amount, setAmount] = useState(current?.grams ?? "");
@@ -96,7 +96,22 @@ export function RecipeIngredientPicker({ state, current, ingredients, onPick, on
           {current ? "确认替换" : "确认添加"}
         </Btn>
       ) : (
-        <FoodLibrary state={state} query={query} setQuery={setQuery} onSelect={select} />
+        <FoodLibrary
+          state={state}
+          query={query}
+          setQuery={setQuery}
+          onSelect={select}
+          onCreate={() =>
+            open("labelFood", {
+              name: query.trim(),
+              onSaved: (food) => {
+                if (amountUnit(food) !== unit) setAmount("");
+                setSelected(food);
+                setError("");
+              },
+            })
+          }
+        />
       )}
     </section>
   );

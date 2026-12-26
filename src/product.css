@@ -1807,6 +1807,24 @@ svg {
   max-width: 100%;
   height: auto;
 }
+.backup-capacity {
+  margin-block: 14px;
+  font-size: 14px;
+}
+.backup-capacity progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--green);
+}
+.indicator-entry {
+  scroll-margin-block-start: 96px;
+}
+.indicator-entry .text-link,
+.modal a[download] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .report-pdf {
   width: 100%;
   height: 450px;
@@ -2186,6 +2204,42 @@ svg {
 }
 .check-row + .btn {
   margin-top: 20px;
+}
+.shopping-recipe {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.shopping-recipe select {
+  max-width: 140px;
+}
+.shopping-recipe .text-link {
+  min-width: 44px;
+}
+.recipe-compare {
+  margin-block: 12px;
+  padding: 14px 16px;
+  background: var(--bg, #f4f8f5);
+  border-radius: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.recipe-compare .row-between {
+  margin-top: 6px;
+}
+.workout-review fieldset {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.workout-review input {
+  flex: none;
 }
 .toast {
   position: fixed;
@@ -3945,6 +3999,16 @@ a.text-link {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.source-row.prepared-row {
+  flex-wrap: nowrap;
+  overflow-wrap: anywhere;
+}
+.prepared-row > div {
+  min-width: 0;
+}
+.prepared-row > svg {
+  flex: none;
+}
 .plan-controls {
   font-size: 13px;
   max-width: 100%;
@@ -4211,6 +4275,9 @@ a.text-link {
   .nutrients {
     gap: 8px;
   }
+  .nutrients.detailed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 @media (max-width: 360px) {
   .main {
@@ -4231,6 +4298,9 @@ a.text-link {
   }
   .nutrients strong {
     font-size: 20px;
+  }
+  .nutrients.detailed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

@@ -16,11 +16,12 @@ let server, browser, base;
 before(async () => {
   server = await preview({ preview: { host: "127.0.0.1", port: 4179 }, logLevel: "silent" });
   base = server.resolvedUrls.local[0] + "?sandbox=1#/";
-  browser = await chromium.launch(
-    process.env.PLAYWRIGHT_CHROMIUM_PATH
-      ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
-      : {},
-  );
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH,
+    // The diary keyboard test types MMDDYYYY. On Windows the native date
+    // control takes its field order from Chromium, not the page locale.
+    args: ["--lang=en-US"],
+  });
 });
 after(async () => {
   await browser?.close();

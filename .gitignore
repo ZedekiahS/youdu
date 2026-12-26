@@ -9,6 +9,7 @@ qa/**/*.png
 qa/**/*.mp4
 qa/**/*.json
 *.backup.json
+*.youdu
 *.backup ([0-9]*).json
 youdu-raw-storage-*.json
 *.crdownload

@@ -5,24 +5,84 @@ import { amountUnit, perServing, nutrientReading } from "./nutrition-core.js";
 import { recipeAmounts, resetPreparationChecks } from "./preparation-state.js";
 import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
 import { GramInput } from "./GramInput";
-import { Btn, Section, Nutri } from "./ui";
+import { Btn, Section, Nutri, Note } from "./ui";
 
-export function RecipeEditor({ state, recipe, go, update, notify }) {
-  const [name, setName] = useState(recipe?.name || "");
-  const [servings, setServings] = useState(recipe?.servings || 1);
-  const [ingredients, setIngredients] = useState(() => (recipe ? recipeAmounts(recipe) : []));
-  const [method, setMethod] = useState(recipe?.steps.join("\n") || "");
+export function RecipeComparison({ before, after }) {
+  if (!before || !after) return null;
+  const rows = [
+    ["kcal", "热量"],
+    ["protein", "蛋白质"],
+    ["sodium", "钠"],
+  ].map(([key, label]) => ({
+    key,
+    label,
+    a: nutrientReading(before, key),
+    b: nutrientReading(after, key),
+  }));
+  if (rows.every(({ a, b }) => a.text === b.text)) return null;
+  return (
+    <div className="recipe-compare">
+      <strong>每份对比 · 修改前 → 现在</strong>
+      {rows.map(({ key, label, a, b }) => (
+        <div className="row-between" key={key}>
+          <span>{label}</span>
+          <span>
+            {a.amount == null && b.amount == null
+              ? "均未提供"
+              : a.amount == null
+                ? "缺失 → " + b.text + " " + b.unit
+                : b.amount == null
+                  ? a.text + " " + a.unit + " → 缺失"
+                  : a.text + " → " + b.text + " " + b.unit}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function RecipeEditor({ state, recipe, copy, go, update, notify, open }) {
+  const key = recipe ? recipe.id + (copy ? "/copy" : "/edit") : "new";
+  const base = recipe && (state.recipeDrafts?.[recipe.id] || recipe);
+  const original = recipe ? recipeAmounts(recipe, base) : [];
+  const version =
+    recipe &&
+    JSON.stringify([
+      recipe.name,
+      base.servings,
+      recipe.steps,
+      original.map((i) => [i.foodId, i.grams, i.snapshot?.revision]),
+    ]);
+  const stored = state.recipeEdits?.[key];
+  const stale = stored && recipe && !copy && (stored.version !== version || recipe.archived);
+  const draft = stored || {
+    name: copy ? recipe.name.slice(0, 55) + "（副本）" : recipe?.name || "",
+    servings: base?.servings || 1,
+    ingredients: snapshotItems(original),
+    method: recipe?.steps.join("\n") || "",
+    version,
+  };
+  const { name, servings, ingredients, method } = draft;
+  const change = (patch) =>
+    update((s) => {
+      s.recipeEdits ||= {};
+      s.recipeEdits[key] = { ...draft, ...patch };
+    });
+  const setIngredients = (value) =>
+    change({ ingredients: typeof value === "function" ? value(ingredients) : value });
   const [picking, setPicking] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const steps = method
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean);
   const whole = totals(ingredients);
   function save() {
-    const id = recipe?.id || "own-" + uid();
+    const edit = recipe && !copy && !stale;
+    const id = edit ? recipe.id : "own-" + uid();
     const saved = update((s) => {
       s.customRecipes[id] = {
-        ...recipe,
+        ...(edit ? recipe : {}),
         id,
         name: name.trim(),
         type: "自创菜谱",
@@ -31,9 +91,10 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
         ingredients: snapshotItems(ingredients),
       };
       resetPreparationChecks(s, id, recipeById);
+      if (s.recipeEdits) delete s.recipeEdits[key];
     });
     if (saved) {
-      notify(recipe ? "已更新菜谱，之前的制作和饮食记录保持不变" : "已保存到我的配方");
+      notify(edit ? "已更新菜谱，之前的制作和饮食记录保持不变" : "已保存到我的配方");
       go("recipe/" + id, undefined, true);
     }
   }
@@ -46,8 +107,35 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
         <ArrowLeft /> {recipe ? "返回菜谱" : "菜谱灵感"}
       </button>
       <div className="page-heading">
-        <h1>{recipe ? "编辑菜谱" : "新建菜谱"}</h1>
+        <h1>{copy ? "复制为新菜谱" : recipe ? "编辑菜谱" : "新建菜谱"}</h1>
       </div>
+      {stale && <Note tone="warning">原菜谱已更新。继续保存会生成新菜谱，避免覆盖修改。</Note>}
+      {stored && (
+        <div className="row-between">
+          <span className="muted">
+            {discarding ? "放弃这份未完成的草稿？" : "草稿已保存在本机"}
+          </span>
+          {discarding && (
+            <button className="text-link" onClick={() => setDiscarding(false)}>
+              继续编辑
+            </button>
+          )}
+          <button
+            className="text-link"
+            onClick={() => {
+              if (!discarding) return setDiscarding(true);
+              if (
+                update((s) => {
+                  delete s.recipeEdits[key];
+                })
+              )
+                go(recipe ? "recipe/" + recipe.id : "food/recipes", undefined, true);
+            }}
+          >
+            {discarding ? "确认放弃" : "放弃草稿"}
+          </button>
+        </div>
+      )}
       <div className="detail-columns recipe-editor">
         <Section title="整道菜的用料">
           <div className="form recipe-fields">
@@ -58,12 +146,15 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
                 maxLength={60}
                 required
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => change({ name: e.target.value })}
               />
             </label>
             <label>
               分成几份
-              <select value={servings} onChange={(e) => setServings(Number(e.target.value))}>
+              <select
+                value={servings}
+                onChange={(e) => change({ servings: Number(e.target.value) })}
+              >
                 {Array.from({ length: 12 }, (_, i) => (
                   <option key={i} value={i + 1}>
                     {i + 1} 份
@@ -117,6 +208,7 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
           {picking ? (
             <RecipeIngredientPicker
               state={state}
+              open={open}
               ingredients={ingredients}
               onClose={() => setPicking(false)}
               onPick={(food, grams) => {
@@ -136,7 +228,7 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
               rows={3}
               maxLength={3000}
               value={method}
-              onChange={(e) => setMethod(e.target.value)}
+              onChange={(e) => change({ method: e.target.value })}
               placeholder="例如：鸡蛋打散，倒入燕麦饮搅匀。"
             />
           </label>
@@ -150,6 +242,12 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
           {ingredients.length ? (
             <>
               <Nutri value={perServing(whole, servings)} detailed />
+              {recipe && (
+                <RecipeComparison
+                  before={perServing(totals(original), base.servings)}
+                  after={perServing(whole, servings)}
+                />
+              )}
               <p className="recipe-subtotal" aria-live="polite">
                 整道菜 {nutrientReading(whole, "kcal").text} 千卡 · {servings} 份
               </p>
@@ -162,7 +260,7 @@ export function RecipeEditor({ state, recipe, go, update, notify }) {
             disabled={picking || !name.trim() || !ingredients.length || steps.length > 30}
             onClick={save}
           >
-            {recipe ? "保存修改" : "保存菜谱"}
+            {stale ? "另存为新菜谱" : recipe && !copy ? "保存修改" : "保存菜谱"}
           </Btn>
         </Section>
       </div>

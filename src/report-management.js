@@ -3,6 +3,20 @@ export function profileFor(state, id) {
   if (!p) throw Error("档案已不存在");
   return p;
 }
+// Match exact names and units only. Inequalities stay as printed on the report.
+export function indicatorSeries(indicators) {
+  const groups = new Map();
+  for (const row of indicators) {
+    const name = row.name.trim(),
+      unit = row.unit.trim(),
+      key = JSON.stringify([name, unit]);
+    if (!groups.has(key)) groups.set(key, { name, unit, key, rows: [] });
+    groups.get(key).rows.push(row);
+  }
+  return [...groups.values()]
+    .filter(({ rows }) => new Set(rows.map((row) => row.reportId)).size >= 2)
+    .map((group) => ({ ...group, rows: group.rows.sort((a, b) => b.date.localeCompare(a.date)) }));
+}
 export function stageReportDeletion(state, ownerId, id) {
   const p = profileFor(state, ownerId),
     report = p.reports.find((r) => r.id === id);

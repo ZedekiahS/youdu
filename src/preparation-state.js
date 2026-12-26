@@ -25,13 +25,25 @@ export function shoppingItems(state, recipes) {
     const r = state.customRecipes?.[id] || recipes[id];
     if (!r) throw Error("清单中的菜谱不存在，请核对备份");
     const d = state.recipeDrafts?.[id] || r;
+    const scale = (state.shoppingServings?.[id] ?? d.servings) / d.servings;
     for (const i of recipeAmounts(r, d)) {
       grouped[i.foodId] ??= { foodId: i.foodId, grams: 0 };
       if (i.snapshot) grouped[i.foodId].snapshot = i.snapshot;
-      grouped[i.foodId].grams += i.grams;
+      grouped[i.foodId].grams += i.grams * scale;
     }
   }
   return Object.values(grouped).map((i) => ({ ...i, grams: Number(i.grams.toFixed(3)) }));
+}
+export function changeShoppingRecipe(state, recipes, id, servings) {
+  if (!state.shopping.includes(id)) throw Error("清单已改变，请重新核对");
+  state.shoppingServings ||= {};
+  if (servings === "remove") state.shopping = state.shopping.filter((key) => key !== id);
+  if (servings === "remove" || servings === "default") delete state.shoppingServings[id];
+  else {
+    if (!Number.isInteger(servings) || servings < 1 || servings > 12) throw Error("请核对份数");
+    state.shoppingServings[id] = servings;
+  }
+  reconcileShoppingChecks(state, recipes);
 }
 export function checkShopping(state, foodId, checked, recipes) {
   const item = shoppingItems(state, recipes).find((i) => i.foodId === foodId);

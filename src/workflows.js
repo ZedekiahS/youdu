@@ -170,6 +170,47 @@ export function restoreAdjustment(state, id) {
   return "已恢复原安排，已完成的训练记录保持不变。";
 }
 
+export function repeatWorkout(state, recordId, id, now = new Date()) {
+  const record = state.workouts.find((w) => w.id === recordId);
+  if (!record) throw Error("这条训练记录已不存在");
+  const minutes = record.targetMinutes ?? record.duration;
+  state.plans.push({
+    id,
+    ownerId: state.profileId,
+    type: "workout",
+    title: record.title,
+    date: localDate(now),
+    time: now.toTimeString().slice(0, 5),
+    minutes,
+    ...(record.prescription
+      ? { training: { minutes, moves: structuredClone(record.prescription) } }
+      : {}),
+  });
+}
+// Compare completed sets only. A prescribed but skipped set is not exercise.
+export function exerciseProgress(workouts) {
+  const latest = new Map(),
+    history = new Map();
+  for (const w of [...workouts].sort((a, b) => a.date.localeCompare(b.date))) {
+    const current = new Map();
+    for (const m of w.completedSets || []) {
+      if (!Number.isInteger(m.reps) || m.reps <= 0) continue;
+      const row = current.get(m.exerciseId) || { date: w.date, sets: 0, reps: 0 };
+      row.sets++;
+      row.reps += m.reps;
+      current.set(m.exerciseId, row);
+    }
+    const changes = [];
+    for (const [exerciseId, value] of current) {
+      const prev = latest.get(exerciseId);
+      if (prev) changes.push({ exerciseId, prev, diff: value.reps - prev.reps });
+      latest.set(exerciseId, value);
+    }
+    history.set(w.id, changes);
+  }
+  return { latest, history };
+}
+
 export function beginTraining(state, plan, id) {
   if (state.activeWorkout) return false;
   const training = plan ? planTraining(plan) : trainingFor(20);

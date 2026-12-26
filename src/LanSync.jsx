@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { buildBackupFile } from "./backup-file.js";
+import {
+  buildBackupFile,
+  buildVolumes,
+  backupEstimate,
+  MAX_BACKUP_BYTES,
+  readVolumes,
+} from "./backup-file.js";
+import { VOLUME_TYPE } from "./volume-format.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { acknowledgeUpload, mergeProfiles, markSynced } from "./sync-merge.js";
@@ -7,9 +14,11 @@ import { allocatedServings, gramsForServings } from "./workflows.js";
 import { batchReservations, portionTolerance } from "./batch-portions.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
-import { profileWriter, reportStore, STORE_KEY, uid } from "./model";
+import { profileWriter, recipeById, reportStore, STORE_KEY, uid } from "./model";
+import { reconcileShoppingChecks } from "./preparation-state.js";
 import { callComputer, readCode, saveCode } from "./lan-client";
 import { Btn, Section, Help, Note } from "./ui";
+import { RecordReview } from "./RecordRecovery";
 
 const BASE = "/__youdu-sync/";
 const deviceName = () =>
@@ -19,6 +28,12 @@ const deviceName = () =>
       ? "Android"
       : "电脑";
 const call = (path, code, options) => callComputer(BASE + path, code, options);
+const readCopy = async (response) =>
+  validateBackup(
+    response.headers.get("content-type")?.split(";")[0] === VOLUME_TYPE
+      ? await readVolumes([await response.blob()], { forSync: true })
+      : await response.json(),
+  );
 const newReports = (local, merged) =>
   merged.reports.filter((r) => !local.reports.some((x) => x.id === r.id));
 
@@ -26,6 +41,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
     [busy, setBusy] = useState(false),
+    [review, setReview] = useState(null),
     [error, setError] = useState(""),
     [remote, setRemote] = useState([]);
   async function check(value = code) {
@@ -61,15 +77,22 @@ export function LanSync({ state, setState, getState, notify, update }) {
     const profiles = [latest, ...Object.values(latest.otherProfiles || {})];
     const snapshot = (profile) => {
       const copy = profileSnapshot(profile);
+      delete copy.recipeEdits;
+      delete copy.syncEdits;
       delete copy.syncPendingUploads;
+      delete copy.syncReceivedAt;
       for (const b of copy.batches) Object.assign(b, batchReservations(b, profiles, { owner }));
       return copy;
     };
-    const blob = await buildBackupFile(p, (id) => reportStore("get", id), readBase64, {
-      snapshot,
-      extra: { device: deviceName() },
-    });
+    const options = { snapshot, extra: { device: deviceName() } };
+    const original = (id) => reportStore("get", id);
+    const { bytes, unknown } = backupEstimate(p, options);
+    const blob =
+      bytes > MAX_BACKUP_BYTES || unknown
+        ? (await buildVolumes(p, original, { ...options, setId: uid(), forSync: true }))[0]
+        : await buildBackupFile(p, original, readBase64, options);
     const water = { ...p.water },
+      edits = Object.fromEntries(Object.entries(p.syncEdits || {}).map(([k, v]) => [k, v.at])),
       corrections = Object.fromEntries(
         Object.keys(p.waterCorrected || {}).map((day) => [
           day,
@@ -82,10 +105,11 @@ export function LanSync({ state, setState, getState, notify, update }) {
     let attempt = pending.find(
       (item) =>
         JSON.stringify(item.water) === JSON.stringify(water) &&
+        JSON.stringify(item.edits || {}) === JSON.stringify(edits) &&
         JSON.stringify(item.corrections) === JSON.stringify(corrections),
     );
     if (!attempt) {
-      attempt = { id: uid(), version, water, corrections };
+      attempt = { id: uid(), version, water, corrections, edits };
       pending.push(attempt);
     }
     if (
@@ -99,7 +123,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
     await call("profiles/" + encodeURIComponent(owner), code, {
       method: "PUT",
       headers: {
-        "content-type": "application/json",
+        "content-type": blob.type,
         "x-youdu-base": version,
         "x-youdu-client": client,
         "x-youdu-upload": attempt.id,
@@ -108,16 +132,22 @@ export function LanSync({ state, setState, getState, notify, update }) {
     });
     return attempt.id;
   }
-  async function run(task) {
+  async function run(task, choices) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       const message = await profileWriter.withFiles(task);
+      setReview(null);
       notify(message);
       await check();
     } catch (e) {
-      setError(e.message);
+      const groups = e.workoutConflicts || e.recordConflicts;
+      if (groups) setReview({ owner: state.profileId, groups, choices });
+      else {
+        setReview(null);
+        setError(e.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -125,24 +155,24 @@ export function LanSync({ state, setState, getState, notify, update }) {
   // Pull this profile from the computer, merge, save, then send the merged copy
   // back. When another device stored its copy in between, start over from that
   // copy (the local merge is already saved, so nothing is counted twice).
-  const syncNow = () =>
+  const syncNow = (choices) =>
     run(async () => {
       const owner = getState().profileId;
       for (let attempt = 0; ; attempt++) {
         try {
-          return await syncOnce(owner);
+          return await syncOnce(owner, choices);
         } catch (e) {
           if (e.status !== 409 || attempt >= 3) throw e;
         }
       }
-    });
-  async function syncOnce(owner) {
+    }, choices);
+  async function syncOnce(owner, choices) {
     const latest = getState(),
       base = latest.profileId === owner ? latest : null;
     if (!base) throw Error("同步期间切换了档案；已同步的部分已保存，请切回该档案再同步一次");
     if (base.loadError) throw Error("本机档案读取失败，暂不能同步");
     if (base.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再同步");
-    let text = null,
+    let data = null,
       receipt = null,
       version = "none";
     const clientKey = STORE_KEY + "-sync-client";
@@ -150,17 +180,16 @@ export function LanSync({ state, setState, getState, notify, update }) {
     localStorage.setItem(clientKey, client);
     try {
       const response = await call("profiles/" + encodeURIComponent(owner), code, {
-        headers: { "x-youdu-client": client },
+        headers: { "x-youdu-client": client, "x-youdu-volume": "1" },
       });
       version = response.headers.get("x-youdu-version") || "none";
       receipt = response.headers.get("x-youdu-receipt");
-      text = await response.text();
+      data = await readCopy(response);
     } catch (e) {
       if (e.status !== 404) throw e;
     }
     let summary = "电脑上还没有这个档案，已发送本机记录";
-    if (text) {
-      const data = validateBackup(JSON.parse(text));
+    if (data) {
       const local = profileSnapshot(base);
       acknowledgeUpload(local, receipt);
       const { state: merged, counts } = mergeProfiles(
@@ -168,7 +197,10 @@ export function LanSync({ state, setState, getState, notify, update }) {
         data.state,
         undefined,
         Object.values(base.otherProfiles || {}),
+        choices,
+        { reviewWeights: true },
       );
+      reconcileShoppingChecks(merged, recipeById);
       // Shared batches: all profiles on this device plus other devices' family
       // portions must still fit in what was cooked.
       const together = { ...merged, otherProfiles: base.otherProfiles };
@@ -216,7 +248,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
       summary =
         (counts.added || counts.updated || counts.removed
           ? `已合并：新增 ${counts.added} 条，更新 ${counts.updated} 条，移除 ${counts.removed} 条`
-          : "两边记录一致") + (warning ? "；" + warning : "");
+          : "已合并，电脑已收到本机记录") + (warning ? "；" + warning : "");
     }
     // Only a confirmed upload moves the starting point for the next merge.
     const sent = await upload(owner, version, client);
@@ -231,8 +263,12 @@ export function LanSync({ state, setState, getState, notify, update }) {
   }
   const take = (entry) =>
     run(async () => {
-      const text = await (await call("profiles/" + encodeURIComponent(entry.id), code)).text();
-      const data = validateBackup(JSON.parse(text));
+      const data = await readCopy(
+        await call("profiles/" + encodeURIComponent(entry.id), code, {
+          headers: { "x-youdu-volume": "1" },
+        }),
+      );
+      if (data.state.profileId !== entry.id) throw Error("档案编号不符，未导入");
       const known = getState();
       if (known.profileId === entry.id || known.otherProfiles?.[entry.id])
         throw Error("本机已有这个档案，请切换到它再同步");
@@ -275,14 +311,34 @@ export function LanSync({ state, setState, getState, notify, update }) {
         <>
           <p>
             {state.lastSyncAt
-              ? `上次同步：${new Date(state.lastSyncAt).toLocaleString("zh-CN")}`
+              ? `上次同步成功：${new Date(state.lastSyncAt).toLocaleString("zh-CN")}`
               : "这个档案还没有同步过。"}
-            {mine && ` 电脑上的副本来自${mine.device || "另一台设备"}。`}
+            {mine && ` · 副本来自${mine.device || "另一台设备"}`}
           </p>
+          {(state.syncReceivedAt || state.syncPendingUploads?.length > 0) && (
+            <Note tone="warning">
+              {state.syncReceivedAt ? "已接收电脑副本，" : ""}本机记录待上传确认
+              {busy ? "…" : "，请再同步一次。"}
+            </Note>
+          )}
+          {review?.owner === state.profileId && (
+            <RecordReview
+              groups={review.groups}
+              state={state}
+              busy={busy}
+              onConfirm={(answers) => syncNow(new Map([...(review.choices || []), ...answers]))}
+              onCancel={() => {
+                setReview(null);
+                setError("");
+              }}
+            />
+          )}
           <div className="workflow-actions">
-            <Btn disabled={busy || status !== "ready" || state.demo} onClick={syncNow}>
-              {busy ? "正在同步…" : "同步这个档案"}
-            </Btn>
+            {review?.owner !== state.profileId && (
+              <Btn disabled={busy || status !== "ready" || state.demo} onClick={() => syncNow()}>
+                {busy ? "正在同步…" : "同步这个档案"}
+              </Btn>
+            )}
             {status === "offline" && (
               <Btn kind="secondary" disabled={busy} onClick={() => check()}>
                 重新连接
@@ -309,7 +365,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
           在手机上记完后，先在手机上点“同步这个档案”，再到电脑上点一次。电脑会保留每个档案的最新副本，重启后仍在。
         </p>
         <p>
-          同一条记录以最近的修改为准，两边新增的饮水会相加。移到“已删除”的记录会同步移入另一台设备的“已删除”，仍可恢复。
+          两边新增的饮水会相加。遇到重复训练、同日不同体重或两边都修改过的饮食、配方等，会请你核对后再合并。其他更改按修改时间合并。移到“已删除”的记录仍可恢复。
         </p>
         <p>报告原件也会同步，正在进行的训练不会同步。请另外定期导出备份。</p>
       </Help>

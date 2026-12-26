@@ -1,4 +1,4 @@
-import { shoppingItems, checkShopping } from "./preparation-state.js";
+import { shoppingItems, checkShopping, changeShoppingRecipe } from "./preparation-state.js";
 import { writeReportFiles } from "./report-write.js";
 import { profileFor } from "./report-management.js";
 import { DateInput } from "./DateInput";
@@ -31,13 +31,16 @@ import { cookedPortion, gramsForServings, remainingServings, portionItems } from
 import { PortionInput } from "./PortionInput";
 import { estimateTargets, ACTIVITY } from "./targets.js";
 import { LabelFoodForm } from "./LabelFood";
-import { amountUnit } from "./nutrition-core.js";
+import { MealPicker } from "./MealPicker";
+import { BackupCapacity, VolumeDownloads } from "./BackupControls";
+import { amountUnit, nutrientReading } from "./nutrition-core.js";
 import { Btn, Note, Nutri, Empty, fmt } from "./ui";
 const titles = {
   weight: "记录体重",
   meal: "确认饮食记录",
   water: "记录饮水",
   activity: "记录活动",
+  workoutDuration: "更正训练时长",
   plan: "添加计划",
   editPlan: "修改计划",
   report: "保存身体资料",
@@ -49,6 +52,9 @@ const titles = {
   goal: "调整阶段目标",
   shopping: "备餐购物清单",
   labelFood: "照标签录入食品",
+  reviewLabels: "核对食品标签",
+  matchMeal: "选择对应食品或菜谱",
+  backupVolumes: "分卷下载完整备份",
 };
 function GoalTargets({ state }) {
   const p = state.profile,
@@ -218,6 +224,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     ),
     [chosenType, setChosenType] = useState("habit"),
     [chosenWaterDate, setWaterDate] = useState(null),
+    [selectedReport, setSelectedReport] = useState(null),
     [url, setUrl] = useState("");
   const [items, setItems] = useState(() =>
     structuredClone(modal.items || modal.entry?.items || []),
@@ -226,8 +233,10 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   useEffect(() => {
     if (modal.type === "preview") {
       let obj;
+      let active = true;
       reportStore("get", modal.report.id)
         .then((blob) => {
+          if (!active) return;
           if (blob) {
             obj = URL.createObjectURL(blob);
             setUrl(obj);
@@ -235,6 +244,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         })
         .catch(() => setError("无法读取本机原件。"));
       return () => {
+        active = false;
         if (obj) URL.revokeObjectURL(obj);
       };
     }
@@ -349,6 +359,10 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           });
         }, "记录已更正，相关汇总已重算");
     }
+    if (modal.type === "workoutDuration")
+      save((s) => {
+        reviseRecord(s, "workouts", modal.entry.id, { duration: Number(f.duration) });
+      }, "实际时长已更正，周报已更新");
     if (modal.type === "activity")
       save((s) => {
         if (modal.planId) {
@@ -425,7 +439,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        setError("每份文件最多 15 MB");
+        setError("每份文件最多 15 MiB");
         return;
       }
       if (!["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(file.type)) {
@@ -530,11 +544,63 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         ))}
       </div>
     );
+  if (modal.type === "backupVolumes") return <VolumeDownloads modal={modal} close={close} />;
+  if (modal.type === "matchMeal")
+    return (
+      <MealPicker
+        state={state}
+        name={modal.name}
+        onPick={(option) => {
+          close();
+          modal.onPick(option);
+        }}
+      />
+    );
+  if (modal.type === "reviewLabels") {
+    const canUpdate = modal.changes.some((c) => c.replacement);
+    return (
+      <>
+        <p>只影响本次记录，以前的饮食保持不变。</p>
+        {modal.changes.map((c, i) => (
+          <p key={i}>
+            {c.name} · {c.reason}
+            {!c.replacement
+              ? "，仅可沿用旧值"
+              : c.replacement !== c.name
+                ? " → " + c.replacement
+                : ""}
+          </p>
+        ))}
+        <div className="workflow-actions">
+          {canUpdate && (
+            <Btn
+              onClick={() => {
+                close();
+                modal.onChoose(true);
+              }}
+            >
+              用最新标签 · {nutrientReading(modal.after, "kcal").text} 千卡
+            </Btn>
+          )}
+          <Btn
+            kind="secondary"
+            onClick={() => {
+              close();
+              modal.onChoose(false);
+            }}
+          >
+            沿用当时记录 · {nutrientReading(modal.before, "kcal").text} 千卡
+          </Btn>
+        </div>
+      </>
+    );
+  }
   if (modal.type === "labelFood")
     return (
       <LabelFoodForm
         entry={modal.entry}
         name={modal.name}
+        onSaved={modal.onSaved}
         update={update}
         notify={notify}
         close={close}
@@ -553,6 +619,11 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         ) : (
           <p>{error || "正在读取本机文件…"}</p>
         )}
+        {url && (
+          <a className="text-link" href={url} download={modal.report.name}>
+            下载原件 · {modal.report.name}
+          </a>
+        )}
         {modal.report.note && <p className="muted">{modal.report.note}</p>}
       </>
     );
@@ -562,7 +633,44 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       <>
         {grouped.length ? (
           <>
-            <p className="muted">按菜谱当前份量合并；调整配方后请重新核对。</p>
+            <p className="muted">调整本次采购份数或移出清单，不会修改配方和计划。</p>
+            {state.shopping.map((id) => {
+              const recipe = state.customRecipes?.[id] || recipeById[id];
+              const n = state.recipeDrafts?.[id]?.servings ?? recipe.servings;
+              return (
+                <div key={id} className="shopping-recipe">
+                  <strong>{recipe.name}</strong>
+                  <select
+                    aria-label={recipe.name + "采购份数"}
+                    value={state.shoppingServings?.[id] ?? "default"}
+                    onChange={(e) =>
+                      update((s) =>
+                        changeShoppingRecipe(
+                          s,
+                          recipeById,
+                          id,
+                          Number(e.target.value) || "default",
+                        ),
+                      )
+                    }
+                  >
+                    <option value="default">随配方 · {n} 份</option>
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1} 份
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="text-link"
+                    aria-label={"移出清单 " + recipe.name}
+                    onClick={() => update((s) => changeShoppingRecipe(s, recipeById, id, "remove"))}
+                  >
+                    移出
+                  </button>
+                </div>
+              );
+            })}
             {grouped.map((i) => (
               <label className="check-row" key={i.foodId}>
                 <input
@@ -584,6 +692,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                 if (
                   !update((s) => {
                     s.shopping = [];
+                    s.shoppingServings = {};
                     s.shoppingChecked = {};
                   })
                 )
@@ -629,11 +738,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               min="20"
               max="350"
               step="0.1"
-              defaultValue={modal.entry?.value || state.weights.at(-1)?.value || ""}
+              defaultValue={modal.entry?.value ?? ""}
               required
             />
           </label>
-          <Note>同一天再次记录会更正当天数值；其他日期保留。</Note>
+          <Note>
+            {!modal.entry &&
+              state.weights.length > 0 &&
+              `上次测量 ${state.weights.at(-1).date} · ${state.weights.at(-1).value} 千克。`}
+            同一天再次记录会更正当天数值，其他日期保留。
+          </Note>
         </>
       )}
       {modal.type === "water" && (
@@ -667,6 +781,10 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       )}
       {["meal", "editMeal"].includes(modal.type) && (
         <>
+          {batch && defaultDate < batch.date && (
+            <Note tone="warning">这道菜于 {batch.date} 制作，请选择制作当天或之后的日期。</Note>
+          )}
+          {defaultDate > TODAY && <Note tone="warning">未来的计划不能提前记为已吃。</Note>}
           <label>
             餐次
             <select
@@ -734,6 +852,24 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               {mealPreview}
             </>
           )}
+        </>
+      )}
+      {modal.type === "workoutDuration" && (
+        <>
+          <p>
+            {modal.entry.date} · {modal.entry.title} · {modal.entry.sets} 组
+          </p>
+          <label>
+            实际时长（分钟）
+            <input
+              name="duration"
+              type="number"
+              min="1"
+              max="1440"
+              defaultValue={modal.entry.duration}
+              required
+            />
+          </label>
         </>
       )}
       {modal.type === "activity" && (
@@ -845,6 +981,21 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             <input
               name="file"
               type="file"
+              onChange={(e) => {
+                const file = e.target.files[0];
+                setSelectedReport(
+                  file
+                    ? {
+                        id: entryId.current,
+                        name: file.name,
+                        size: file.size,
+                        type: file.type,
+                        date: TODAY,
+                        status: "未提取 · 待核对",
+                      }
+                    : null,
+                );
+              }}
               accept="image/png,image/jpeg,image/webp,application/pdf"
               required
             />
@@ -854,6 +1005,12 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             <textarea name="note" placeholder="资料用途、已有医生说明等" maxLength="1000" />
           </label>
           <Note>原件保存在此浏览器，备份和同步时会包含原件。报告指标需手动录入。</Note>
+          {selectedReport &&
+            (selectedReport.size > 15 * 1024 * 1024 ? (
+              <Note tone="warning">每份原件最多 15 MiB，请重新选择。</Note>
+            ) : (
+              <BackupCapacity state={state} added={selectedReport} />
+            ))}
         </>
       )}
       <>

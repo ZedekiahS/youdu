@@ -1,12 +1,14 @@
 // Seven-day averages smooth out daily water changes. They use measurements
 // only: days without one are not filled in, and a window with a single
 // measurement has no average.
-import { addDays } from "./weekly-report.js";
+import { addDays, measuredDays } from "./weekly-report.js";
 const WINDOW = 7,
   MIN_MEASUREMENTS = 2;
 export function averageAt(weights, date) {
   const from = addDays(date, 1 - WINDOW),
-    values = weights.filter((w) => w.date >= from && w.date <= date).map((w) => w.value);
+    values = measuredDays(weights.filter((w) => w.date >= from && w.date <= date)).map(
+      (w) => w.value,
+    );
   if (values.length < MIN_MEASUREMENTS) return null;
   // Drop binary noise (127.94999999999999), which would round the wrong way.
   return Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(6));

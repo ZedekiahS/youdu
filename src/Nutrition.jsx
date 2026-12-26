@@ -16,7 +16,7 @@ import { mealSlotNow } from "./day-clock.js";
 import { keepSearch, keptSearch } from "./kept-search.js";
 import { LABEL_SOURCE } from "./label-food.js";
 import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
-import { RecipeEditor } from "./RecipeEditor";
+import { RecipeEditor, RecipeComparison } from "./RecipeEditor";
 import { portionItems } from "./workflows";
 import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
 import { CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
@@ -157,8 +157,14 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             onClick={() => {
               setQuery("");
               go(
-                "food/" + id + (id === "diary" && diaryDate ? "/" + diaryDate : ""),
-                ["foods", "recipes"].includes(id) ? state.recordContext : undefined,
+                "food/" +
+                  id +
+                  (id === "diary" && diaryDate && diaryDate <= TODAY ? "/" + diaryDate : ""),
+                id === "diary"
+                  ? undefined
+                  : tab === "diary" && chosenDate && chosenDate !== TODAY
+                    ? { date: chosenDate, meal: mealSlotNow() }
+                    : state.recordContext,
               );
             }}
           >
@@ -166,14 +172,14 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           </button>
         ))}
       </div>
-      {["foods", "recipes"].includes(tab) && (
+      {tab !== "diary" && (
         <>
           <RecordContext state={state} />
           <PendingMatch state={state} update={update} />
         </>
       )}
       {tab === "prepared" ? (
-        <PreparedList state={state} go={go} />
+        <PreparedList state={state} go={go} update={update} notify={notify} />
       ) : tab !== "diary" ? (
         <>
           {tab === "recipes" ? (
@@ -225,6 +231,14 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                   </button>
                 ))}
               </div>
+              {!query &&
+                ["全部", "我的配方"].includes(category) &&
+                Object.entries(state.recipeEdits || {}).map(([path, d]) => (
+                  <button key={path} className="source-row" onClick={() => go("recipe/" + path)}>
+                    <strong>继续编辑 · {d.name || "未命名菜谱"}</strong>
+                    <span>本机草稿 →</span>
+                  </button>
+                ))}
               <div className="recipe-grid">
                 {rs.map((r, index) => {
                   const draft = state.recipeDrafts?.[r.id] || r;
@@ -378,6 +392,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                     action={
                       <button
                         className="text-link"
+                        aria-label={`添加${meal}记录`}
                         onClick={() => {
                           go("food/foods", { date, meal });
                         }}
@@ -409,6 +424,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                       <>
                         <p className="muted empty-line">还没有记录</p>
                         <CopyMealSlot
+                          open={open}
                           state={state}
                           date={date}
                           slot={meal}
@@ -487,8 +503,19 @@ export function RecipePage({ state, go, route, open, update, notify }) {
   const [tab, setTab] = useState("用料"),
     [picker, setPicker] = useState(null),
     [portion, setPortion] = useState("1");
-  if (route[1] === "new" || (own && route[2] === "edit"))
-    return <RecipeEditor state={state} recipe={own} go={go} update={update} notify={notify} />;
+  const [original] = useState(() => r && perServing(totals(r.ingredients), r.servings));
+  if (route[1] === "new" || (own && route[2] === "edit") || (r && route[2] === "copy"))
+    return (
+      <RecipeEditor
+        state={state}
+        recipe={r}
+        copy={route[2] === "copy"}
+        open={open}
+        go={go}
+        update={update}
+        notify={notify}
+      />
+    );
   if (!r)
     return (
       <Empty
@@ -564,6 +591,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
         <ArrowLeft />
         菜谱灵感
       </button>
+      <RecordContext state={state} />
       <div className="recipe-detail">
         <div className="recipe-visual">
           {r.image ? (
@@ -595,6 +623,9 @@ export function RecipePage({ state, go, route, open, update, notify }) {
           ) : (
             <p>{r.subtitle}</p>
           )}
+          <button className="text-link" onClick={() => go("recipe/" + r.id + "/copy")}>
+            复制为新菜谱
+          </button>
           <div className="card-meta">
             {r.time && (
               <>
@@ -830,6 +861,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                     {picker?.id === i.foodId && (
                       <RecipeIngredientPicker
                         state={state}
+                        open={open}
                         current={picker}
                         ingredients={scaled}
                         onClose={() => setPicker(null)}
@@ -842,6 +874,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               {picker?.id === null ? (
                 <RecipeIngredientPicker
                   state={state}
+                  open={open}
                   ingredients={scaled}
                   onClose={() => setPicker(null)}
                   onPick={(f, g) => chooseFood(f, g, null)}
@@ -855,6 +888,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               <p className="recipe-subtotal" aria-live="polite">
                 整道菜 {energy(n.kcal)} · 每份 {recipeEstimate(per)}
               </p>
+              <RecipeComparison before={original} after={per} />
               <Note>人数按比例调整原料；调味、火候与时间需要根据实际情况判断。</Note>
               {own ? (
                 <button

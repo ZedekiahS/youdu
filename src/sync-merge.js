@@ -8,8 +8,10 @@
 // records stay recoverable on both devices.
 import { validateProfileRecords } from "./validate-profile.js";
 import { batchReservations } from "./batch-portions.js";
+import { resolveWorkoutDuplicates, workoutDuplicates } from "./record-history.js";
 
 export const SYNC_LISTS = [
+  "batchAdjustments",
   "weights",
   "meals",
   "workouts",
@@ -33,29 +35,48 @@ export const SYNC_MAPS = [
   "recipeDrafts",
   "customRecipes",
   "shoppingChecked",
+  "shoppingServings",
   "ingredientChecks",
 ];
-export const SYNC_VALUES = [
-  "profile",
-  "settings",
-  "saved",
-  "shopping",
-  "sharedRecipes",
-  "recordingMode",
-];
+const recipeLists = ["saved", "shopping"];
+export const SYNC_VALUES = ["profile", "settings", "sharedRecipes", "recordingMode"];
 // Snapshots never change after a record is made, so comparing without them is
 // enough and much cheaper on long diaries.
 const sig = (v) =>
   JSON.stringify(v, (k, x) => (k === "snapshot" || k === "syncAt" ? undefined : x)) ?? "";
+// Separately correcting the same value creates two different history times,
+// which is not a decision the person can make from two identical readings.
+const reviewedValue = (v) =>
+  JSON.stringify(v, (k, x) => (["syncAt", "updatedAt", "corrections"].includes(k) ? undefined : x));
 const key = (kind, id) => kind + ":" + id;
+const reviewable = new Set([
+  "weights",
+  "measurements",
+  "meals",
+  "workouts",
+  "customFoods",
+  "indicators",
+  "pendingMeals",
+  "customRecipes",
+  "recipeDrafts",
+  "shoppingServings",
+]);
 
 function stampProfile(prev, next, now) {
   if (!prev || !next || prev === next) return;
   // A merge sets its own stamps; do not restamp what it took from the other device.
-  if (prev.lastSyncAt !== next.lastSyncAt) return;
+  if (prev.lastSyncAt !== next.lastSyncAt || prev.syncReceivedAt !== next.syncReceivedAt) return;
   const stamps = { ...(next.syncStamps || {}) },
     tombstones = [...(next.syncTombstones || [])];
   let changed = false;
+  // Retain the version seen before the first unsent edit, not a second copy
+  // of a potentially long diary. The two devices' clocks can differ.
+  function trackEdit(kind, id, from) {
+    if (!reviewable.has(kind) || !(prev.lastSyncAt || prev.syncPendingUploads?.length)) return;
+    const k = key(kind, id);
+    next.syncEdits ||= {};
+    next.syncEdits[k] = { from: prev.syncEdits?.[k]?.from ?? from, at: now };
+  }
   const bury = (kind, id) => {
     if (!tombstones.some((t) => t.kind === kind && t.id === id)) {
       tombstones.push({ kind, id, at: now });
@@ -69,7 +90,10 @@ function stampProfile(prev, next, now) {
       const old = before.get(r.id);
       before.delete(r.id);
       if (old === r) continue;
-      if (!old || sig(old) !== sig(r)) r.syncAt = now;
+      if (!old || sig(old) !== sig(r)) {
+        if (old) trackEdit(kind, r.id, stampOf(old));
+        r.syncAt = now;
+      }
     }
     for (const id of before.keys()) if (!softDeleted.has(key(kind, id))) bury(kind, id);
   }
@@ -84,9 +108,21 @@ function stampProfile(prev, next, now) {
     if (a === b) continue;
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
       if (sig(a[k]) !== sig(b[k])) {
+        if (k in b && (k in a || m === "recipeDrafts" || m === "shoppingServings"))
+          trackEdit(m, k, stamps[key(m, k)] || "");
         stamps[m + ":" + k] = now;
         changed = true;
       }
+  }
+  for (const kind of recipeLists) {
+    const before = new Set(prev[kind]),
+      after = new Set(next[kind]);
+    for (const id of new Set([...before, ...after])) {
+      if (before.has(id) === after.has(id)) continue;
+      // An absent item with a stamp records an explicit removal.
+      stamps[key(kind, id)] = now;
+      changed = true;
+    }
   }
   for (const v of SYNC_VALUES)
     if (prev[v] !== next[v] && sig(prev[v]) !== sig(next[v])) {
@@ -117,6 +153,11 @@ const dayRecords = (s, date) =>
   );
 const stampOf = (r) =>
   r?.syncAt || r?.updatedAt || r?.corrections?.at(-1)?.changedAt || r?.createdAt || "";
+const nextChangeTime = (now, ...prior) => {
+  const last = prior.sort().at(-1);
+  const ms = Date.parse(last);
+  return last >= now && Number.isFinite(ms) ? new Date(ms + 1).toISOString() : now;
+};
 const datedSort = (list) =>
   list.every((r) => typeof r.date === "string")
     ? list.sort((a, b) => a.date.localeCompare(b.date))
@@ -124,11 +165,48 @@ const datedSort = (list) =>
 
 // Returns the merged profile and counts; neither input is changed. Throws when
 // the result would not be a valid profile, so nothing is saved.
-export function mergeProfiles(local, remote, now = new Date().toISOString(), family = []) {
+export function mergeProfiles(
+  local,
+  remote,
+  now = new Date().toISOString(),
+  family = [],
+  choices = new Map(),
+  { reviewWeights = false } = {},
+) {
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
   const counts = { added: 0, updated: 0, removed: 0 };
+  const decisions = [];
+  // A choice only applies to the two versions the person actually reviewed.
+  function chooseEdit(kind, id, mine, other, mineAt, otherAt) {
+    const k = key(kind, id),
+      edit = out.syncEdits?.[k];
+    if (
+      !edit ||
+      edit.at !== mineAt ||
+      edit.from === otherAt ||
+      reviewedValue(mine) === reviewedValue(other)
+    )
+      return;
+    const choiceKey = JSON.stringify([kind, id, mineAt, otherAt]);
+    const choice = choices.get(choiceKey);
+    if (choice !== "local" && choice !== "remote") {
+      decisions.push({
+        key: choiceKey,
+        kind,
+        id,
+        options: [
+          { value: "local", record: mine },
+          { value: "remote", record: other },
+        ],
+      });
+      return;
+    }
+    const at = nextChangeTime(now, mineAt, otherAt);
+    out.syncEdits[k] = { from: otherAt, at };
+    return { mine: choice === "local", at };
+  }
   const tombs = new Map();
   for (const t of [...(out.syncTombstones || []), ...(theirs.syncTombstones || [])]) {
     const k = key(t.kind, t.id);
@@ -160,7 +238,16 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), fam
           at: theirDeleted.get(k).deletedAt || "",
         },
       ].filter(Boolean);
-      const best = options.reduce((a, b) => (b.at > a.at ? b : a));
+      let best = options.reduce((a, b) => (b.at > a.at ? b : a));
+      if (best.live && ours.has(id) && their.has(id)) {
+        const a = ours.get(id),
+          b = their.get(id);
+        const decision = chooseEdit(kind, id, a, b, stampOf(a), stampOf(b));
+        if (decision) {
+          best = { ...decision, live: decision.mine ? a : b };
+          best.live.syncAt = decision.at;
+        }
+      }
       if (best.live) {
         list.push(best.live);
         if (!ours.has(id)) counts.added++;
@@ -175,29 +262,111 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), fam
     out[kind] = datedSort(list.sort((a, b) => order.get(a.id) - order.get(b.id)));
   }
   out.deletedRecords = [...keptDeleted, ...mergedDeleted];
-  // Two devices can each record a weight for the same day; keep the newer one
-  // and move the other to recoverable deleted records.
+  const conflicts = workoutDuplicates(out);
+  if (conflicts.some((c) => !choices.has(c.key))) {
+    const e = Error("同一项训练安排有多条完成记录，请核对后再同步。两边资料都未改动。");
+    e.workoutConflicts = conflicts;
+    throw e;
+  }
+  for (const group of conflicts) {
+    const choice = choices.get(group.key);
+    resolveWorkoutDuplicates(out, group, choice, now);
+    if (choice !== "all") {
+      for (const w of group.records)
+        if ("keep:" + w.id !== choice) {
+          if (local.workouts.some((entry) => entry.id === w.id)) counts.removed++;
+          else counts.added--;
+        }
+    }
+  }
+  // Interactive sync asks before discarding different measurements. Identical
+  // readings keep the newest and leave the other recoverable.
   const byDate = new Map();
-  for (const w of [...out.weights].sort((a, b) => stampOf(b).localeCompare(stampOf(a))))
-    if (byDate.has(w.date)) {
-      out.weights = out.weights.filter((x) => x !== w);
-      out.deletedRecords.push({ kind: "weights", record: w, deletedAt: now });
-    } else byDate.set(w.date, w);
+  for (const w of out.weights) {
+    if (!byDate.has(w.date)) byDate.set(w.date, []);
+    byDate.get(w.date).push(w);
+  }
+  for (const [date, records] of byDate) {
+    if (records.length < 2) continue;
+    records.sort((a, b) => stampOf(b).localeCompare(stampOf(a)));
+    let keep = records[0];
+    if (reviewWeights && records.some((w) => w.value !== keep.value)) {
+      const k = JSON.stringify(["day", date, records.map((w) => [w.id, w.value, stampOf(w)])]);
+      const selected = records.find((w) => w.id === choices.get(k));
+      if (!selected)
+        decisions.push({
+          key: k,
+          kind: "weights",
+          id: date,
+          byDate: true,
+          options: records.map((w) => ({ value: w.id, record: w })),
+        });
+      else keep = selected;
+    }
+    for (const w of records)
+      if (w !== keep) {
+        out.weights = out.weights.filter((x) => x !== w);
+        out.deletedRecords.push({
+          kind: "weights",
+          record: w,
+          deletedAt: nextChangeTime(now, stampOf(w)),
+        });
+        if (local.weights.some((x) => x.id === w.id)) counts.removed++;
+        else counts.added--;
+      }
+  }
   const ourStamps = out.syncStamps || {},
     theirStamps = theirs.syncStamps || {};
   const newer = (k) => (theirStamps[k] || "") > (ourStamps[k] || "");
+  for (const kind of recipeLists) {
+    const mine = new Set(out[kind]),
+      other = new Set(theirs[kind]);
+    out[kind] = [];
+    for (const id of new Set([...mine, ...other])) {
+      const stamp = key(kind, id);
+      // An old profile has no evidence an absent recipe was ever removed.
+      // Union legacy lists. On equal, explicit change times a removal wins.
+      const keep =
+        !ourStamps[stamp] && !theirStamps[stamp]
+          ? mine.has(id) || other.has(id)
+          : ourStamps[stamp] === theirStamps[stamp]
+            ? mine.has(id) && other.has(id)
+            : newer(stamp)
+              ? other.has(id)
+              : mine.has(id);
+      if (keep) out[kind].push(id);
+      if (keep !== mine.has(id)) counts[keep ? "added" : "removed"]++;
+    }
+  }
   const fromThem = new Set();
   for (const m of SYNC_MAPS) {
     out[m] ||= {};
     const their = theirs[m] || {};
     for (const k of new Set([...Object.keys(out[m]), ...Object.keys(their)])) {
       const stamp = m + ":" + k;
+      const decision =
+        k in out[m] &&
+        k in their &&
+        chooseEdit(m, k, out[m][k], their[k], ourStamps[stamp] || "", theirStamps[stamp] || "");
+      if (decision) {
+        if (!decision.mine) {
+          out[m][k] = their[k];
+          fromThem.add(stamp);
+        }
+        ourStamps[stamp] = decision.at;
+        continue;
+      }
       if (newer(stamp) || (!(k in out[m]) && !ourStamps[stamp] && k in their)) {
         if (k in their) out[m][k] = their[k];
         else delete out[m][k];
         fromThem.add(stamp);
       }
     }
+  }
+  if (decisions.length) {
+    const error = Error("两端对同一项有不同记录，请选择要保留的内容。两边资料都未改动。");
+    error.recordConflicts = decisions;
+    throw error;
   }
   // Water is usually added in steps, so two devices adding 100 and 200 ml must
   // both count. Each side is compared with the amount in the computer's copy it
@@ -258,6 +427,10 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), fam
       if (dayRecords(seen, date) !== dayRecords(out, date)) out.completeness[date] = "review";
     }
   for (const v of SYNC_VALUES) if (newer(v) && v in theirs) out[v] = theirs[v];
+  for (const id of Object.keys(out.shoppingServings)) {
+    if (!out.shopping.includes(id)) delete out.shoppingServings[id];
+    else if (local.shoppingServings?.[id] !== out.shoppingServings[id]) counts.updated++;
+  }
   // Device-only settings stay as they are on this device.
   out.settings = { ...out.settings, cloudAI: false, sync: false };
   const stamps = { ...ourStamps };
@@ -269,7 +442,7 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), fam
   // What this device has now taken in from the computer's copy. It moves on to
   // the merged amounts only once the upload is confirmed (markSynced).
   out.syncBase = { water: { ...(theirs.water || {}) } };
-  out.lastSyncAt = now;
+  out.syncReceivedAt = now;
   validateProfileRecords(out);
   const reportIds = new Set(out.reports.map((r) => r.id));
   if (out.indicators.some((i) => !reportIds.has(i.reportId)))
@@ -281,6 +454,7 @@ export function mergeProfiles(local, remote, now = new Date().toISOString(), fam
 // now what both sides start from, and earlier total corrections are settled.
 export function markSynced(p, water = p.water, now = new Date().toISOString()) {
   p.lastSyncAt = now;
+  delete p.syncReceivedAt;
   p.syncBase = { water: { ...(water || {}) } };
   delete p.waterCorrected;
   return p;
@@ -295,6 +469,13 @@ export function acknowledgeUpload(profile, receipt) {
     ([day]) => sent.corrections[day] !== (profile.syncStamps?.["water:" + day] || ""),
   );
   markSynced(profile, sent.water);
+  for (const [k, at] of Object.entries(sent.edits || {})) {
+    const edit = profile.syncEdits?.[k];
+    if (!edit) continue;
+    if (edit.at === at) delete profile.syncEdits[k];
+    else edit.from = at;
+  }
+  if (profile.syncEdits && !Object.keys(profile.syncEdits).length) delete profile.syncEdits;
   if (outstanding.length) profile.waterCorrected = Object.fromEntries(outstanding);
   delete profile.syncPendingUploads;
 }

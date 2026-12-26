@@ -90,18 +90,26 @@ export function batchReservations(batch, profiles, { owner = null, incoming, exc
   }
   readCopy(batch);
   readCopy(incoming);
+  // Imported meals and non-intake uses have separate ID spaces.
+  const usageId = (kind, id) => (kind === "batchAdjustments" ? "adjustment/" + id : id);
   for (const p of profiles) {
-    for (const m of p.meals || [])
-      if (m.batchId === batch.id)
+    for (const kind of ["meals", "batchAdjustments"])
+      for (const m of p[kind] || [])
+        if (m.batchId === batch.id)
+          remember({
+            member: p.profileId,
+            id: usageId(kind, m.id),
+            portions: m.batchPortions,
+            at: m.syncAt || m.updatedAt || m.createdAt || "",
+          });
+    for (const d of p.deletedRecords || [])
+      if ((d.kind === "meals" || d.kind === "batchAdjustments") && d.record.batchId === batch.id)
         remember({
           member: p.profileId,
-          id: m.id,
-          portions: m.batchPortions,
-          at: m.syncAt || m.updatedAt || m.createdAt || "",
+          id: usageId(d.kind, d.record.id),
+          portions: 0,
+          at: d.deletedAt || "",
         });
-    for (const d of p.deletedRecords || [])
-      if (d.kind === "meals" && d.record.batchId === batch.id)
-        remember({ member: p.profileId, id: d.record.id, portions: 0, at: d.deletedAt || "" });
   }
   const totals = new Map(),
     syncPortions = [];

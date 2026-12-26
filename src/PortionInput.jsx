@@ -10,6 +10,7 @@ export function PortionInput({
   onUnit,
   label,
   ariaLabel,
+  weightLabel,
 }) {
   // Splitting a weighed batch partly by servings can leave a fraction of a gram.
   // Keep that last allocation exact even when its display value is rounded.
@@ -35,7 +36,7 @@ export function PortionInput({
         </label>
       )}
       <label>
-        {byWeight ? "实际吃了多少（熟重，克）" : label}
+        {byWeight ? weightLabel || "实际吃了多少（熟重，克）" : label}
         <input
           aria-label={ariaLabel}
           name="portion"

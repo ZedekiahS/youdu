@@ -2,6 +2,37 @@
 // earlier day. Copies keep the original food snapshots and go through addMeal,
 // so they invalidate completeness and can be corrected or deleted as usual.
 import { addMeal } from "./record-history.js";
+import { isLabelFoodId, findLabelFood } from "./label-food.js";
+
+// A corrected package label can replace an old snapshot for a NEW meal only.
+// The amount must still refer to the same unit. Never revive a deleted food.
+export function reviewLabels(state, items) {
+  const changes = [];
+  const latest = items.map((i) => {
+    if (!isLabelFoodId(i.foodId)) return i;
+    const food = findLabelFood(state, i.foodId);
+    if (food && food.revision === i.snapshot.revision) return i;
+    const compatible = food && food.basisUnit === i.snapshot.basisUnit;
+    changes.push({
+      name: i.snapshot.name,
+      replacement: compatible && food.name,
+      reason: !food ? "已从我的食品移除" : compatible ? "标签已更正" : "计量单位已改变",
+    });
+    return compatible ? { ...i, revision: food.revision, snapshot: food } : i;
+  });
+  return { changes, latest };
+}
+
+// A single label food can be renamed. Preserve any name the person wrote
+// for a mixed dish or combination.
+export function copiedMealTitle(meal, items) {
+  return !meal.recipeId &&
+    items.length === 1 &&
+    items[0].snapshot &&
+    meal.title === meal.items[0].snapshot?.name
+    ? items[0].snapshot.name
+    : meal.title;
+}
 
 const signature = (m) => m.title + "|" + m.items.map((i) => i.foodId + ":" + i.grams).join(",");
 // Distinct recent meals, newest first. Batch portions are left out: they draw
@@ -37,14 +68,18 @@ export function copySource(meals, date, slot, days = 7) {
     meals: meals.filter((m) => m.date === earlier && m.meal === slot && !m.batchId),
   };
 }
-export function copyMealSlot(state, { from, to, slot, makeId, now = new Date().toISOString() }) {
+export function copyMealSlot(
+  state,
+  { from, to, slot, makeId, useLatest = false, now = new Date().toISOString() },
+) {
   const source = state.meals.filter((m) => m.date === from && m.meal === slot && !m.batchId);
   if (!source.length) throw Error("那一天的这一餐已没有可复制的记录");
-  for (const m of source)
+  for (const m of source) {
+    const items = useLatest ? reviewLabels(state, m.items).latest : m.items;
     addMeal(state, {
       id: makeId(),
-      title: m.title,
-      items: structuredClone(m.items),
+      title: copiedMealTitle(m, items),
+      items: structuredClone(items),
       meal: slot,
       date: to,
       createdAt: now,
@@ -52,6 +87,7 @@ export function copyMealSlot(state, { from, to, slot, makeId, now = new Date().t
       ...(m.recipeId ? { recipeId: m.recipeId } : {}),
       copiedFrom: m.id,
     });
+  }
   return source.length;
 }
 export function dayBefore(date) {

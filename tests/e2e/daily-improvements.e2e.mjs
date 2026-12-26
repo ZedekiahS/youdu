@@ -1,0 +1,574 @@
+// Real browser interactions, a disposable QA store and a local relay only.
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { preview } from "vite";
+import { chromium } from "playwright";
+import {
+  migrateState,
+  packState,
+  unpackState,
+  backupSnapshot,
+  validateBackup,
+} from "../../src/storage-core.js";
+import { localDate } from "../../src/day-clock.js";
+import { addDays, weeklyReport, weekStart } from "../../src/weekly-report.js";
+import { labelFood } from "../../src/label-food.js";
+import { calculate } from "../../src/nutrition-core.js";
+import { remainingGrams } from "../../src/workflows.js";
+import foods from "../../src/foods.json" with { type: "json" };
+let browser, server, base, dir;
+const key = "youdu-disposable-prototype-v1-qa";
+const today = localDate(),
+  yesterday = addDays(today, -1);
+const btn = (where, name) => where.getByRole("button", { name, exact: typeof name === "string" });
+const click = (where, name) => btn(where, name).click();
+const read = async (p) => unpackState(await p.evaluate((k) => localStorage.getItem(k), key));
+const testProfile = (id) =>
+  migrateState({ version: 2, profileId: id, profile: { name: "周宁", height: 168 }, meals: [] });
+const egg = { foodId: "egg", grams: 200, snapshot: foods.find((f) => f.id === "egg") };
+const pot = (id, title, grams) => ({
+  id,
+  title,
+  recipeId: "tomato-eggs",
+  date: "2025-01-01",
+  servings: 2,
+  cookedGrams: grams,
+  items: [egg],
+});
+before(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "youdu-daily-"));
+  process.env.YOUDU_SYNC_CODE = "123456";
+  process.env.YOUDU_SYNC_DIR = dir;
+  server = await preview({ preview: { host: "127.0.0.1", port: 4192 }, logLevel: "silent" });
+  base = server.resolvedUrls.local[0] + "?sandbox=1#/";
+  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH });
+});
+after(async () => {
+  await browser?.close();
+  if (server) await new Promise((r) => server.httpServer.close(r));
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+async function visit(t, state, route, width = 375, setup) {
+  const p = await browser.newPage({ viewport: { width, height: 812 }, locale: "zh-CN" });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  t.after(async () => {
+    await p.close();
+    assert.deepEqual(errors, []);
+  });
+  await p.addInitScript(
+    ([k, s]) => {
+      if (!location.search.includes("sandbox=1")) return;
+      if (!localStorage.getItem(k)) localStorage.setItem(k, s);
+      localStorage.setItem("youdu-sync-code", "123456");
+    },
+    [key, packState(state)],
+  );
+  await setup?.(p);
+  await p.goto(base + route);
+  await p.locator("h1").first().waitFor();
+  return p;
+}
+const fits = async (p) =>
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+test("historical meal and pending item survive prepared dishes, plan date survives reload", async (t) => {
+  const day = "2025-01-02";
+  const s = testProfile("history");
+  s.batches.push(pot("a", "早餐蒸蛋", 300));
+  s.pendingMeals.push({
+    id: "pending",
+    date: day,
+    title: "待确认蒸蛋",
+    amountText: "一碗",
+    meal: "早餐",
+  });
+  s.plans.push({
+    id: "p",
+    title: "早餐",
+    type: "meal",
+    date: day,
+    time: "07:00",
+    ref: "tomato-eggs",
+  });
+  const p = await visit(t, s, "food/diary", 320);
+  const date = p.getByLabel("饮食日记日期");
+  await date.fill(day);
+  await click(p, "已做好的菜");
+  await p.getByText(/正在记录.*2025-01-02/).waitFor();
+  await click(p, "饮食日记");
+  assert.equal(await date.inputValue(), day);
+  await click(p, "添加早餐记录");
+  await click(p, "已做好的菜");
+  await p.reload();
+  await click(p, /早餐蒸蛋/);
+  await click(p, "记录这次吃了多少");
+  const dialog = p.getByRole("dialog");
+  assert.equal(await dialog.locator("[name=date]").inputValue(), day);
+  assert.equal(await dialog.locator("[name=meal]").inputValue(), "早餐");
+  await click(dialog, "取消");
+  assert.equal(remainingGrams(await read(p), "a"), 300);
+  await p.goto(base + "food/diary/" + day);
+  await click(p, /核对待确认蒸蛋/);
+  await click(p, "已做好的菜");
+  await click(p, /早餐蒸蛋/);
+  await click(p, "记录这次吃了多少");
+  await dialog.locator("[name=portion]").fill("100");
+  await dialog.getByRole("checkbox").check();
+  await click(dialog, "确认保存");
+  await p.waitForURL(base + "food/diary/" + day);
+  const logged = await read(p);
+  assert.equal(logged.pendingMeals.length, 0);
+  assert.deepEqual(
+    logged.meals.map((m) => [m.date, m.meal]),
+    [[day, "早餐"]],
+  );
+  await p.goto(base + "plan/2025-01-01");
+  await click(p, /2025-01-02 周/);
+  await p.waitForURL(base + "plan/" + day);
+  await p.reload();
+  await click(p, "查看饮食");
+  await click(p, "记录我吃的");
+  assert.equal(await dialog.locator("[name=date]").inputValue(), day);
+  assert.equal(await dialog.locator("[name=meal]").inputValue(), "早餐");
+  await fits(p);
+});
+test("meal plans keep their date on back navigation and cannot become a future intake", async (t) => {
+  const s = testProfile("plans"),
+    future = addDays(today, 1);
+  s.plans.push(
+    { id: "old", date: yesterday, time: "09:00", title: "早餐", type: "meal" },
+    { id: "next", date: future, time: "12:00", title: "午餐", type: "meal", ref: "tomato-eggs" },
+  );
+  const p = await visit(t, s, "plan/" + yesterday, 390);
+  await click(p, "查看饮食");
+  assert.equal(await p.getByLabel("饮食日记日期").inputValue(), yesterday);
+  await p.goBack();
+  await p.waitForURL(base + "plan/" + yesterday);
+  await p.goto(base + "plan/" + future);
+  await p.getByText("午餐", { exact: true }).waitFor();
+  await click(p, "查看饮食");
+  await click(p, "记录我吃的");
+  const d = p.getByRole("dialog");
+  await d.getByText("未来的计划不能提前记为已吃。").waitFor();
+  assert.equal(await d.locator("[name=date]").inputValue(), future);
+  assert.equal(await d.locator("[name=date]").evaluate((x) => x.validity.rangeOverflow), true);
+  await click(d, "取消");
+  assert.equal((await read(p)).meals.length, 0);
+});
+test("multi-dish portions, a gift and an undo never log a gift as intake", async (t) => {
+  const s = testProfile("pots");
+  s.batches.push(pot("one", "番茄蒸蛋", 300), pot("two", "葱花蒸蛋"));
+  const p = await visit(t, s, "food/diary/" + yesterday);
+  await click(p, "添加午餐记录");
+  await click(p, "已做好的菜");
+  await click(p, "一起记多道菜");
+  const form = p.getByRole("form", { name: "一起记录多道菜" });
+  await form.getByRole("checkbox", { name: /番茄蒸蛋/ }).check();
+  await form.getByRole("checkbox", { name: /葱花蒸蛋/ }).check();
+  await form.getByLabel("番茄蒸蛋摄入克数").fill("100");
+  await form.getByLabel("葱花蒸蛋摄入份数").fill("0.5");
+  await fits(p);
+  await click(form, "确认记录 2 道菜");
+  await p.waitForURL(base + "food/diary/" + yesterday);
+  assert.deepEqual(
+    (await read(p)).meals.map((m) => m.meal),
+    ["午餐", "午餐"],
+  );
+  await click(p, "已做好的菜");
+  await click(p, /番茄蒸蛋.*制作/);
+  await click(p, "记录送出或丢弃");
+  await click(p, "全部剩余");
+  await click(p, "确认扣除");
+  await p.getByText("0 克尚可记录").waitFor();
+  await click(p, "先留着，以后再记");
+  await p.getByText(/已分完的菜/).click();
+  await click(p, /番茄蒸蛋.*制作/);
+  await click(p, "撤销扣除");
+  await p.getByText("200 克尚可记录").waitFor();
+  const saved = await read(p);
+  assert.equal(saved.meals.length, 2);
+  assert.equal(saved.batchAdjustments.length, 0);
+  validateBackup({ format: "youdu-backup", version: 2, state: backupSnapshot(saved), files: [] });
+});
+test("return to a recipe draft, enter a missing label in ml, copy and compare without changing the original", async (t) => {
+  const seed = testProfile("draft");
+  const other = testProfile("other-draft");
+  other.profile.name = "李明";
+  seed.otherProfiles[other.profileId] = other;
+  const p = await visit(t, seed, "recipe/new", 320);
+  await p.getByLabel("菜谱名称").fill("紫薯燕麦碗");
+  await p.getByLabel(/做法（可选/).fill("混合并搅匀");
+  await p.goto(base + "settings");
+  await click(p, "切换到李明");
+  await p.waitForURL(base + "today");
+  await p.goto(base + "recipe/new");
+  assert.equal(await p.getByLabel("菜谱名称").inputValue(), "");
+  await p.getByLabel("菜谱名称").fill("另一份草稿");
+  await click(p, "放弃草稿");
+  await click(p, "确认放弃");
+  await p.waitForURL(base + "food/recipes");
+  assert.deepEqual((await read(p)).recipeEdits, {});
+  await p.goto(base + "settings");
+  await click(p, "切换到周宁");
+  await p.waitForURL(base + "today");
+  await p.goto(base + "food/recipes");
+  await click(p, /继续编辑 · 紫薯燕麦碗/);
+  await p.reload();
+  assert.equal(await p.getByLabel(/做法（可选/).inputValue(), "混合并搅匀");
+  await click(p, "添加食材");
+  await p.getByRole("searchbox").fill("青禾无糖燕麦饮");
+  await btn(p, "照标签录入").last().click();
+  const dlg = p.getByRole("dialog");
+  assert.equal(await dlg.locator("[name=title]").inputValue(), "青禾无糖燕麦饮");
+  await dlg.locator("[name=basis]").selectOption("100ml");
+  await dlg.locator("[name=energyUnit]").selectOption("kcal");
+  await dlg.locator("[name=kcal]").fill("40");
+  await click(dlg, "存入我的食品");
+  await p.getByLabel("这锅用多少毫升").fill("250");
+  await click(p, "确认添加");
+  await p.reload();
+  assert.equal(await p.getByLabel("青禾无糖燕麦饮用量").inputValue(), "250");
+  await click(p, "保存菜谱");
+  await click(p, "复制为新菜谱");
+  await p.getByLabel("菜谱名称").fill("燕麦饮小份");
+  await p.getByLabel("青禾无糖燕麦饮用量").fill("125");
+  await p.getByText("100 → 50 千卡").waitFor();
+  await fits(p);
+  await click(p, "保存菜谱");
+  await p.getByRole("heading", { name: "燕麦饮小份" }).waitFor();
+  const final = await read(p);
+  assert.deepEqual(
+    Object.values(final.customRecipes).map((r) => r.ingredients[0].grams),
+    [250, 125],
+  );
+  assert.deepEqual(final.recipeEdits, {});
+  await click(p, "加入今日计划与备餐清单");
+  await click(p, "菜谱灵感");
+  await click(p, /备餐清单/);
+  await dlg.getByLabel("燕麦饮小份采购份数").selectOption("3");
+  await dlg.getByText("375 毫升").waitFor();
+  await click(dlg, "移出清单 燕麦饮小份");
+  assert.equal((await read(p)).plans.length, 1);
+  assert.equal((await read(p)).shopping.length, 0);
+});
+test("recent meals and copying breakfast ask which label to use for a new diary entry", async (t) => {
+  const s = testProfile("versions");
+  const drink = {
+    id: "custom-1",
+    date: yesterday,
+    title: "燕麦饮",
+    basis: "100ml",
+    label: { kcal: 60, energyUnit: "kcal" },
+    revision: "v1",
+  };
+  s.meals.push({
+    id: "m",
+    date: yesterday,
+    title: "燕麦饮",
+    meal: "早餐",
+    items: [{ foodId: drink.id, grams: 250, snapshot: labelFood(drink) }],
+  });
+  s.customFoods.push({ ...drink, label: { kcal: 40, energyUnit: "kcal" }, revision: "v2" });
+  const p = await visit(t, s, "food/diary");
+  await click(p, /燕麦饮 · 150 千卡/);
+  await click(p, "沿用当时记录 · 150 千卡");
+  await p.getByRole("dialog", { name: "确认饮食记录" }).waitFor();
+  await click(p, "取消");
+  await click(p, /复制 昨天 的早餐/);
+  await click(p, "用最新标签 · 100 千卡");
+  const result = await read(p);
+  assert.deepEqual(
+    result.meals.map((m) => calculate(m.items).kcal),
+    [150, 100],
+  );
+});
+test("new weigh-ins start empty and repeating a session keeps only moves, not completion", async (t) => {
+  const s = testProfile("workouts");
+  s.weights = [{ id: "last", date: yesterday, value: 63.1 }];
+  s.workouts = [
+    {
+      id: "prior",
+      date: yesterday,
+      title: "舒展",
+      duration: 10,
+      targetMinutes: 20,
+      sets: 1,
+      completedSets: [{ key: "chair-0", exerciseId: "chair", set: 1, reps: 5 }],
+      prescription: [{ exerciseId: "chair", sets: 2, reps: 5 }],
+    },
+  ];
+  const p = await visit(t, s, "body");
+  await click(p, "记录体重");
+  const dlg = p.getByRole("dialog");
+  assert.equal(await dlg.locator("[name=value]").inputValue(), "");
+  await dlg.getByText(/上次测量.*63.1/).waitFor();
+  await click(dlg, "取消");
+  await p.goto(base + "workout");
+  await click(p, "训练历史");
+  await click(p, "更正时长");
+  await dlg.locator("[name=duration]").fill("12");
+  await click(dlg, "确认保存");
+  await p.getByText(/实际 12 分钟/).waitFor();
+  await click(p, "再练一次");
+  await click(p, "开始这次训练");
+  await p.getByText(/上次.*1 组共 5 次/).waitFor();
+  const active = (await read(p)).activeWorkout;
+  assert.deepEqual(active.checked, []);
+  assert.equal(active.prescription[0].sets, 2);
+  assert.equal((await read(p)).workouts.length, 1);
+});
+test("replace a model mismatch locally and add omitted items, without a second model request", async (t) => {
+  const s = testProfile("ai");
+  s.customFoods.push({
+    id: "custom-oat",
+    title: "青禾无糖燕麦饮",
+    basis: "100ml",
+    date: yesterday,
+    label: { kcal: 40, energyUnit: "kcal" },
+    revision: "v1",
+  });
+  s.customRecipes = {
+    "own-bowl": {
+      id: "own-bowl",
+      type: "自创菜谱",
+      name: "私房蒸蛋",
+      ingredients: [egg],
+      servings: 2,
+      steps: [],
+    },
+  };
+  s.batches = [pot("pot", "早上蒸蛋", 300)];
+  let sends = 0;
+  const p = await visit(t, s, "assistant", 320, (page) =>
+    page.context().route("**/__youdu-ai/**", async (route) => {
+      const req = route.request();
+      if (req.method() === "GET")
+        return route.fulfill({
+          json: { ready: true, id: "openai", name: "OpenAI", photo: "支持照片" },
+        });
+      sends++;
+      assert.doesNotMatch(req.postData(), /私房蒸蛋|早上蒸蛋|青禾无糖燕麦饮/);
+      assert.ok(req.postDataJSON().photo);
+      await route.fulfill({
+        json: req.url().includes("match")
+          ? { picks: [] }
+          : { items: [{ name: "午餐未知菜", grams: 120 }] },
+      });
+    }),
+  );
+  await p.getByText("由 OpenAI 认出").waitFor();
+  await p.getByLabel("吃了什么、吃了多少").fill("午餐未知菜");
+  const png = await p.screenshot({ type: "png", clip: { x: 0, y: 0, width: 32, height: 32 } });
+  await p
+    .getByLabel("选照片")
+    .setInputFiles({ name: "food.png", mimeType: "image/png", buffer: png });
+  await p.getByRole("img", { name: "要识别的饭菜照片" }).waitFor();
+  assert.equal(sends, 0);
+  await click(p, "识别");
+  const form = p.getByRole("form", { name: "核对这一餐" });
+  const dlg = p.getByRole("dialog");
+  await click(form, "搜索替换");
+  const count = sends;
+  assert.equal(count, 1);
+  await click(dlg, "我的配方");
+  await click(dlg, /私房蒸蛋/);
+  assert.equal(await form.getByLabel("午餐未知菜的份量").inputValue(), "120");
+  await click(form, "补充食品或菜谱");
+  await click(dlg, "已做好的菜");
+  await click(dlg, /早上蒸蛋/);
+  await form.getByLabel("早上蒸蛋的份量").fill("90");
+  await click(form, "补充食品或菜谱");
+  await dlg.getByRole("searchbox").fill("鸡蛋");
+  await dlg.locator("button.food-row").first().click();
+  const last = form.locator("fieldset").last();
+  await last.locator('input[type="number"]').fill("50");
+  await click(form, "补充食品或菜谱");
+  await click(dlg, "我的食品");
+  await click(dlg, /青禾无糖燕麦饮/);
+  await form.getByLabel("青禾无糖燕麦饮的份量").fill("250");
+  await last.getByText(/约 100 千卡/).waitFor();
+  await last.getByText(/吃了多少（毫升）/).waitFor();
+  await fits(p);
+  assert.equal((await read(p)).meals.length, 0);
+  await click(form, "确认保存");
+  await p.waitForURL(/food\/diary/);
+  const saved = await read(p);
+  assert.equal(saved.meals.length, 2);
+  assert.deepEqual(
+    saved.meals[0].items.map((i) => i.grams),
+    [120, 50, 250],
+  );
+  assert.equal(saved.meals[0].items[2].snapshot.basisUnit, "ml");
+  assert.equal(remainingGrams(saved, "pot"), 210);
+  assert.equal(sends, count);
+});
+test("consecutive indicator entry stays on the selected report, including after preview", async (t) => {
+  const p = await visit(t, testProfile("indicators"), "body", 390);
+  await click(p, "报告资料");
+  const dlg = p.getByRole("dialog");
+  const png = await p.screenshot({ type: "png", clip: { x: 0, y: 0, width: 24, height: 24 } });
+  for (const [name, date] of [
+    ["A.png", "2025-02-03"],
+    ["B.png", "2025-01-02"],
+  ]) {
+    await click(p, "添加资料");
+    await dlg.locator("[name=date]").fill(date);
+    await dlg
+      .locator("input[type=file]")
+      .setInputFiles({ name, mimeType: "image/png", buffer: png });
+    await click(dlg, "确认保存");
+    await dlg.waitFor({ state: "hidden" });
+  }
+  await click(p, "录入指标 B.png");
+  const form = p.getByRole("form", { name: "录入报告指标" });
+  const submit = async (name, value) => {
+    for (const [k, v] of Object.entries({
+      name,
+      value,
+      unit: "U",
+      location: "1",
+      originalText: name + value,
+    }))
+      await form.locator("[name=" + k + "]").fill(v);
+    await form.getByRole("checkbox").check();
+    await click(form, "保存核对指标");
+    assert.equal(await form.getByRole("checkbox").isChecked(), false);
+  };
+  await submit("测试值", "42");
+  assert.equal(await form.locator("[name=date]").inputValue(), "2025-01-02");
+  await click(form, /对照原件/);
+  await dlg.getByRole("img", { name: "B.png" }).waitFor();
+  await click(dlg, "关闭对话框");
+  await submit("测试项", "20");
+  const manual = "2025-01-03";
+  await form.locator("[name=date]").fill(manual);
+  await submit("附加项", "10");
+  assert.equal(await form.locator("[name=date]").inputValue(), manual);
+  p.once("dialog", (d) => d.dismiss());
+  await form.locator("[name=reportId]").selectOption({ index: 0 });
+  assert.equal(await form.locator("[name=date]").inputValue(), manual);
+  assert.equal(await form.locator("[name=reportId]").inputValue(), (await read(p)).reports[1].id);
+  p.once("dialog", (d) => d.accept());
+  await form.locator("[name=reportId]").selectOption({ index: 0 });
+  assert.equal(await form.locator("[name=date]").inputValue(), "2025-02-03");
+  await submit("测试值", "45");
+  await p.getByText(/比上次 \+3 U/).waitFor();
+  const saved = await read(p);
+  assert.deepEqual(
+    saved.indicators.map((i) => i.reportId),
+    [saved.reports[1].id, saved.reports[1].id, saved.reports[1].id, saved.reports[0].id],
+  );
+  await fits(p);
+});
+test("two independent clients keep both groceries and ask before counting the same walk twice", async (t) => {
+  const s = testProfile("walk");
+  s.plans = [
+    { id: "walk", date: today, time: "08:00", type: "workout", title: "散步", minutes: 30 },
+  ];
+  const a = await visit(t, s, "workout-plan/walk");
+  const b = await visit(t, s, "workout-plan/walk", 1280);
+  for (const [page, recipe] of [
+    [a, "tomato-eggs"],
+    [b, "banana-milk"],
+  ]) {
+    await click(page, "记录实际活动");
+    await page.locator("[name=duration]").fill("30");
+    await click(page, "确认保存");
+    await page.goto(base + "recipe/" + recipe);
+    await click(page, "收藏菜谱");
+    await click(page, "加入今日计划与备餐清单");
+    await page.goto(base + "settings");
+    await click(page, "同步这个档案");
+    if (page === a)
+      await page
+        .getByRole("status")
+        .filter({ hasText: /已发送本机记录/ })
+        .waitFor();
+  }
+  const review = b.getByRole("form", { name: "核对重复训练" });
+  await review.getByRole("radio").first().check();
+  await click(review, "确认并继续同步");
+  await b
+    .getByRole("status")
+    .filter({ hasText: /已合并/ })
+    .waitFor();
+  await click(a, "同步这个档案");
+  await a
+    .getByRole("status")
+    .filter({ hasText: /已合并/ })
+    .waitFor();
+  for (const p of [a, b]) {
+    const data = await read(p);
+    assert.equal(data.workouts.length, 1);
+    assert.equal(weeklyReport(data, weekStart(today), today).week.minutes, 30);
+    assert.equal(data.deletedRecords.filter((d) => d.kind === "workouts").length, 1);
+    assert.deepEqual(data.shopping.sort(), ["banana-milk", "tomato-eggs"]);
+    assert.deepEqual(data.saved.sort(), ["banana-milk", "tomato-eggs"]);
+    assert.ok(data.lastSyncAt);
+    assert.ok(!data.syncReceivedAt);
+  }
+  const before = (await read(a)).lastSyncAt;
+  await a.route(/__youdu-sync\/profiles\/[^?]+/, (route) =>
+    route.request().method() === "PUT"
+      ? route.fulfill({ status: 507, json: { error: "本次没有发送成功" } })
+      : route.continue(),
+  );
+  await click(a, "同步这个档案");
+  await a.getByText("本次没有发送成功").waitFor();
+  await a.reload();
+  await a.getByText(/待上传确认/).waitFor();
+  assert.equal((await read(a)).lastSyncAt, before);
+});
+test("both devices edit the same weight: cancel leaves each intact, then the selected version converges", async (t) => {
+  const seed = testProfile("shared-weight");
+  seed.weights.push({ id: "initial", date: today, value: 68 });
+  const a = await visit(t, seed, "settings", 320),
+    b = await visit(t, seed, "settings", 390);
+  const done = (p) =>
+    p
+      .getByRole("status")
+      .filter({ hasText: /已发送本机记录|已合并/ })
+      .waitFor();
+  for (const p of [a, b]) {
+    await click(p, "同步这个档案");
+    await done(p);
+    await p.goto(base + "body");
+    await click(p, "记录体重");
+    await p
+      .getByRole("dialog")
+      .locator("[name=value]")
+      .fill(p === a ? "69" : "70");
+    await click(p, "确认保存");
+    await p.getByRole("dialog").waitFor({ state: "hidden" });
+    await p.goto(base + "settings");
+    assert.ok((await read(p)).syncEdits["weights:initial"]);
+  }
+  await click(a, "同步这个档案");
+  await done(a);
+  await click(b, "同步这个档案");
+  const review = b.getByRole("form", { name: "核对同步记录" });
+  await review.getByText(/同步副本.*69 千克/).waitFor();
+  await fits(b);
+  await click(review, "取消同步");
+  assert.equal((await read(b)).weights[0].value, 70);
+  assert.equal((await read(a)).weights[0].value, 69);
+  await click(b, "同步这个档案");
+  await review.getByRole("radio", { name: /本机.*70 千克/ }).check();
+  await click(review, "确认并继续同步");
+  await done(b);
+  await a.reload();
+  await click(a, "同步这个档案");
+  await done(a);
+  for (const p of [a, b]) {
+    const data = await read(p);
+    assert.deepEqual(
+      data.weights.map((w) => w.value),
+      [70],
+    );
+    assert.ok(!data.syncEdits);
+    validateBackup({ format: "youdu-backup", version: 2, state: backupSnapshot(data), files: [] });
+  }
+});

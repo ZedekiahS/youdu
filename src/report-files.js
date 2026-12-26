@@ -7,6 +7,7 @@ export const readBase64 = (blob) =>
     r.readAsDataURL(blob);
   });
 export function decodeOriginal(file) {
+  if (file.blob instanceof Blob) return { id: file.id, blob: file.blob };
   const raw = atob(file.base64),
     bytes = new Uint8Array(raw.length);
   for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);

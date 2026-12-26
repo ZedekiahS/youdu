@@ -2,7 +2,14 @@ import { PendingNotice } from "./PendingFood";
 import { UndoCorrection } from "./RecordRecovery";
 import React from "react";
 import { foodById, totals, TODAY, dateOffset, uid } from "./model";
-import { recentMeals, copySource, copyMealSlot, dayBefore } from "./quick-log.js";
+import {
+  recentMeals,
+  copySource,
+  copyMealSlot,
+  copiedMealTitle,
+  dayBefore,
+  reviewLabels,
+} from "./quick-log.js";
 import { gramsForServings } from "./workflows";
 import { amountUnit, contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
@@ -136,6 +143,16 @@ export function NutrientTrace({ state, route, go }) {
     </>
   );
 }
+function checkLabels(state, open, items, proceed) {
+  const { changes, latest } = reviewLabels(state, items);
+  if (!changes.length) return proceed(false, items);
+  open("reviewLabels", {
+    changes,
+    before: totals(items),
+    after: totals(latest),
+    onChoose: (useLatest) => proceed(useLatest, useLatest ? latest : items),
+  });
+}
 export function CommonMeals({ state, open, update, notify }) {
   return state.combos?.length ? (
     <Section title="常吃组合">
@@ -143,7 +160,11 @@ export function CommonMeals({ state, open, update, notify }) {
         <div className="row-between" key={c.id}>
           <button
             className="source-row"
-            onClick={() => open("meal", { name: c.title, items: c.items })}
+            onClick={() =>
+              checkLabels(state, open, c.items, (_, items) =>
+                open("meal", { name: c.title, items }),
+              )
+            }
           >
             <strong>{c.title}</strong>
             <span>核对份量后记录 →</span>
@@ -173,13 +194,15 @@ export function RecentMeals({ state, open, title = "最近吃过" }) {
           <button
             key={m.id}
             onClick={() =>
-              open("meal", {
-                name: m.title,
-                items: m.items,
-                recipeId: m.recipeId,
-                date: state.recordContext?.date,
-                meal: state.recordContext?.meal,
-              })
+              checkLabels(state, open, m.items, (_, items) =>
+                open("meal", {
+                  name: copiedMealTitle(m, items),
+                  items,
+                  recipeId: m.recipeId,
+                  date: state.recordContext?.date,
+                  meal: state.recordContext?.meal,
+                }),
+              )
             }
           >
             {m.title} · {fmt(totals(m.items).kcal)} 千卡
@@ -190,22 +213,29 @@ export function RecentMeals({ state, open, title = "最近吃过" }) {
   ) : null;
 }
 // "Copy Tuesday's lunch" for an empty meal slot.
-export function CopyMealSlot({ state, date, slot, update, notify }) {
+export function CopyMealSlot({ state, date, slot, update, notify, open }) {
   const source = copySource(state.meals, date, slot);
   if (!source) return null;
   const label = source.date === dayBefore(date) ? "昨天" : source.date.slice(5);
   return (
     <button
       className="text-link"
-      onClick={() => {
-        let n = 0;
-        if (
-          update((s) => {
-            n = copyMealSlot(s, { from: source.date, to: date, slot, makeId: uid });
-          })
+      onClick={() =>
+        checkLabels(
+          state,
+          open,
+          source.meals.flatMap((m) => m.items),
+          (useLatest) => {
+            let n = 0;
+            if (
+              update((s) => {
+                n = copyMealSlot(s, { from: source.date, to: date, slot, makeId: uid, useLatest });
+              })
+            )
+              notify(`已复制 ${n} 条${label}的${slot}，可点开更正份量或删除`);
+          },
         )
-          notify(`已复制 ${n} 条${label}的${slot}，可点开更正份量或删除`);
-      }}
+      }
     >
       复制 {label} 的{slot}（{source.meals.map((m) => m.title).join("、")}）
     </button>

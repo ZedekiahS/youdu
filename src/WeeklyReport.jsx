@@ -63,8 +63,8 @@ export function WeeklyReport({ state, go, date }) {
         <Stat
           label="体重变化"
           value={
-            w.weightFirst && w.weightLast && w.weightFirst !== w.weightLast
-              ? (w.weightLast.value >= w.weightFirst.value ? "+" : "") +
+            w.weightDays >= 2
+              ? (w.weightLast.value > w.weightFirst.value ? "+" : "") +
                 fmt(w.weightLast.value - w.weightFirst.value, 1)
               : null
           }
@@ -72,7 +72,7 @@ export function WeeklyReport({ state, go, date }) {
           empty={w.weightLast ? "仅一次测量" : "本周未测量"}
           sub={
             w.weightLast
-              ? `最近 ${fmt(w.weightLast.value, 1)} 千克（${w.weightLast.date.slice(5)}）`
+              ? `实测 ${w.weightDays} 天 · 最近 ${fmt(w.weightLast.value, 1)} 千克（${w.weightLast.date.slice(5)}）`
               : "测量两次以上才计算变化"
           }
           icon={Scales}

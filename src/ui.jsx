@@ -90,7 +90,7 @@ export function Nutri({ value, compact = false, detailed = false }) {
   const keys = ["kcal", "protein", "carbs", "fat"];
   if (detailed) keys.push("fiber", "sodium");
   return (
-    <div className={`nutrients ${compact ? "compact" : ""}`}>
+    <div className={`nutrients ${compact ? "compact" : ""} ${detailed ? "detailed" : ""}`}>
       {keys.map((k) => {
         const reading = nutrientReading(value, k);
         return (

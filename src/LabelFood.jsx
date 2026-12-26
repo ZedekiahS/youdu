@@ -22,7 +22,7 @@ function readForm(form) {
     },
   };
 }
-export function LabelFoodForm({ entry, name = "", update, notify, close, go }) {
+export function LabelFoodForm({ entry, name = "", update, notify, close, go, onSaved }) {
   const id = useRef(entry?.id || "custom-" + uid()).current,
     [draft, setDraft] = useState(entry || { basis: "100g", label: { energyUnit: "kJ" } }),
     [error, setError] = useState("");
@@ -58,7 +58,8 @@ export function LabelFoodForm({ entry, name = "", update, notify, close, go }) {
     if (!saved) return;
     notify(entry ? "已更正，以前的饮食记录不变" : "已存入我的食品，尚未计入摄入");
     close();
-    go("food-detail/" + id);
+    if (onSaved) onSaved(labelFood({ ...data, id }));
+    else go("food-detail/" + id);
   }
   const amount = (key, unit, props) => (
     <label key={key}>

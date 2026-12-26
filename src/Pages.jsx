@@ -1,5 +1,6 @@
 import { ReportDeletion, PendingReportDeletions } from "./ReportDeletion";
 import { planStatus, togglePlanDone } from "./plan-state.js";
+import { mealSlotNow } from "./day-clock.js";
 import { adjustmentLabel } from "./workflows.js";
 import { PendingNotice } from "./PendingFood";
 import catalogMeta from "./catalog-meta.json";
@@ -79,6 +80,7 @@ function WeightTrendSummary({ state }) {
 }
 export function BodyPage({ state, update, go, open, notify, route }) {
   const [tab, setTab] = useState(route[1] === "indicators" ? "测量与指标" : "身体概览");
+  const [reportId, setReportId] = useState(null);
   const last = state.weights.at(-1);
   function saveProfile(e) {
     e.preventDefault();
@@ -111,14 +113,23 @@ export function BodyPage({ state, update, go, open, notify, route }) {
             key={t}
             className={tab === t ? "active" : ""}
             aria-pressed={tab === t}
-            onClick={() => setTab(t)}
+            onClick={() => {
+              setTab(t);
+              setReportId(null);
+            }}
           >
             {t}
           </button>
         ))}
       </div>
       {tab === "测量与指标" ? (
-        <BodyRecords state={state} update={update} open={open} notify={notify} />
+        <BodyRecords
+          state={state}
+          update={update}
+          open={open}
+          notify={notify}
+          initialReportId={reportId}
+        />
       ) : tab === "身体概览" ? (
         <>
           <div className="stat-grid">
@@ -283,6 +294,16 @@ export function BodyPage({ state, update, go, open, notify, route }) {
                     查看原件
                     <ArrowUpRight size={18} />
                   </button>
+                  <button
+                    className="text-link"
+                    aria-label={"录入指标 " + r.name}
+                    onClick={() => {
+                      setReportId(r.id);
+                      setTab("测量与指标");
+                    }}
+                  >
+                    录入指标
+                  </button>
                   <ReportDeletion report={r} state={state} update={update} notify={notify} />
                 </div>
               ))
@@ -304,8 +325,8 @@ export function BodyPage({ state, update, go, open, notify, route }) {
   );
 }
 export function PlanPage({ state, update, go, open, notify, route }) {
-  const [chosenDate, setSelected] = useState(validDate(route[1]) ? route[1] : null);
-  const selected = chosenDate || TODAY;
+  const selected = validDate(route[1]) ? route[1] : TODAY;
+  const setSelected = (date) => go(date ? "plan/" + date : "plan", undefined, true);
   const days = weekDates(selected);
   const plans = state.plans
     .filter((p) => p.date === selected)
@@ -424,7 +445,7 @@ export function PlanPage({ state, update, go, open, notify, route }) {
                   </button>
                 )}
                 <PlanActions plan={p} state={state} open={open} update={update} notify={notify} />
-                {p.type !== "habit" && (
+                {(p.type === "workout" || (p.type === "meal" && (p.ref || p.date <= TODAY))) && (
                   <button
                     className="text-link"
                     onClick={() =>
@@ -432,8 +453,11 @@ export function PlanPage({ state, update, go, open, notify, route }) {
                         p.type === "meal"
                           ? p.ref
                             ? "recipe/" + p.ref
-                            : "food"
+                            : "food/diary/" + p.date
                           : "workout-plan/" + p.id,
+                        p.type === "meal" && p.ref
+                          ? { date: p.date, meal: mealSlotNow(new Date(p.date + "T" + p.time)) }
+                          : undefined,
                       )
                     }
                   >

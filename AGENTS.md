@@ -94,3 +94,7 @@ Keep everyday screens, page titles and the installed app free of test, trial, de
 ## Personal cooking and meal logging
 
 Users can create recipes from their own ingredient lists, log by the actual cooked weight of a particular batch, and match personal recipes when checking an AI meal. Liquid labels and liquid ingredients use millilitres. Keep volume distinct from weight, preserve the original nutrition evidence, and keep the recipe, the cooked batch and confirmed intake separate.
+
+## Everyday use, rounds 3 and 4
+
+Keep the selected date, meal and pending item when choosing prepared dishes. Gifts and discarded portions reduce shared availability without adding intake. Preserve historical food snapshots and let the person choose whether a new entry should use a corrected label. Meal review edits stay local. Repeating a workout starts with empty progress. Weekly weight comparisons require two measured days in each week. Keep report originals and dates together across consecutive entries. Ask before counting duplicate workouts or resolving conflicting readings. Distinguish local receipt from a confirmed upload, and support complete recovery of large backups including their originals.

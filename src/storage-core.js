@@ -3,6 +3,7 @@ import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch
 import { pauseSession } from "./follow-clock.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
+  "batchAdjustments",
   "weights",
   "meals",
   "workouts",
@@ -16,6 +17,7 @@ const lists = [
   "family",
 ];
 const owned = [
+  "batchAdjustments",
   "weights",
   "meals",
   "workouts",
@@ -30,7 +32,7 @@ const owned = [
 export function mealEntryRoute([page, tab] = []) {
   return (
     ["food-detail", "recipe", "cook", "batch"].includes(page) ||
-    (page === "food" && ["foods", "recipes"].includes(tab))
+    (page === "food" && ["foods", "recipes", "prepared"].includes(tab))
   );
 }
 export function migrateState(input, id = "legacy-local", route) {
@@ -82,6 +84,7 @@ export function migrateState(input, id = "legacy-local", route) {
     "customRecipes",
     "cookingDrafts",
     "shoppingChecked",
+    "shoppingServings",
     "ingredientChecks",
   ])
     s[k] ||= {};
@@ -116,7 +119,10 @@ export function profileSnapshot(s) {
 // A single-profile backup reserves other members' allocations without exporting their records.
 export function backupSnapshot(state) {
   const copy = profileSnapshot(state);
+  delete copy.recipeEdits;
+  delete copy.syncEdits;
   delete copy.syncPendingUploads;
+  delete copy.syncReceivedAt;
   for (const d of Object.values(copy.cookingDrafts || {})) pauseSession(d);
   const profiles = [state, ...Object.values(state.otherProfiles || {})];
   for (const b of copy.batches) {
@@ -151,6 +157,9 @@ export function validateBackup(input) {
   if (input?.format !== "youdu-backup" || input.version !== 2 || !input.state)
     throw Error("只接受有度 v2 备份；原档案保持不变");
   const s = migrateState(input.state);
+  // Unfinished recipe forms belong to the local editor only.
+  delete s.recipeEdits;
+  delete s.syncEdits;
   delete s.syncPendingUploads;
   if (typeof s.profile.name !== "string" || s.profile.name.length > 80) throw Error("档案名称无效");
   if (!Array.isArray(input.files) || input.files.length > 50000) throw Error("文件清单无效");
@@ -182,19 +191,26 @@ export function validateBackup(input) {
   const reports = new Map(s.reports.map((r) => [r.id, r]));
   for (const f of input.files) {
     const report = reports.get(f?.id);
-    if (
-      !report ||
-      !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(f.type) ||
-      typeof f.base64 !== "string" ||
-      !f.base64.length ||
-      f.base64.length > 22 * 1024 * 1024 ||
-      f.base64.length % 4 !== 0 ||
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(f.base64)
-    )
+    if (!report || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(f.type))
       throw Error("报告文件结构无效");
-    // Count decoded bytes without allocating another copy of a large report.
-    const padding = f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0;
-    const size = (f.base64.length / 4) * 3 - padding;
+    let size;
+    if (f.blob instanceof Blob) {
+      size = f.blob.size;
+      if (f.type !== f.blob.type || !size || 4 * Math.ceil(size / 3) > 22 * 1024 * 1024)
+        throw Error("报告文件结构无效");
+    } else {
+      if (
+        typeof f.base64 !== "string" ||
+        !f.base64.length ||
+        f.base64.length > 22 * 1024 * 1024 ||
+        f.base64.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(f.base64)
+      )
+        throw Error("报告文件结构无效");
+      // Count decoded bytes without allocating another copy of a large report.
+      const padding = f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0;
+      size = (f.base64.length / 4) * 3 - padding;
+    }
     // Older backups can omit these fields. Only fill them on the migrated copy.
     report.size ??= size;
     report.type ??= f.type;
@@ -213,6 +229,12 @@ export function asNewProfile(backup, newId, makeId) {
     s = data.state,
     reportIds = new Map(s.reports.map((r) => [r.id, makeId()]));
   delete s.reportDeletions;
+  delete s.lastSyncAt;
+  delete s.syncReceivedAt;
+  delete s.syncBase;
+  delete s.waterCorrected;
+  delete s.syncStamps;
+  delete s.syncTombstones;
   const batchIds = new Map(s.batches.map((b) => [b.id, makeId()]));
   for (const b of s.batches) {
     b.id = batchIds.get(b.id);
@@ -220,7 +242,10 @@ export function asNewProfile(backup, newId, makeId) {
   }
   for (const r of [
     ...s.meals,
-    ...s.deletedRecords.filter((d) => d.kind === "meals").map((d) => d.record),
+    ...s.batchAdjustments,
+    ...s.deletedRecords
+      .filter((d) => d.kind === "meals" || d.kind === "batchAdjustments")
+      .map((d) => d.record),
   ]) {
     if (r.batchId) r.batchId = batchIds.get(r.batchId) || r.batchId;
     for (const c of r.corrections || [])

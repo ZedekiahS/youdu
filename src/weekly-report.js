@@ -17,6 +17,8 @@ export function weekStart(date) {
   return localDate(d);
 }
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+// An older profile can contain more than one reading for the same day.
+export const measuredDays = (weights) => [...new Map(weights.map((w) => [w.date, w])).values()];
 
 function referenceRange(days, key) {
   const values = days.map((d) => d.targets[key]).filter(Boolean);
@@ -31,7 +33,9 @@ function summarize(state, start, today, lookup, changes) {
   const inWeek = (r) => r.date >= start && r.date <= days.at(-1);
   const meals = state.meals.filter(inWeek),
     workouts = state.workouts.filter(inWeek),
-    weights = state.weights.filter(inWeek).sort((a, b) => a.date.localeCompare(b.date)),
+    weights = measuredDays(state.weights.filter(inWeek)).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    ),
     plans = state.plans.filter((p) => p.type === "workout" && inWeek(p));
   const perDay = days.map((date) => {
     const entries = meals.filter((m) => m.date === date);
@@ -96,7 +100,8 @@ function summarize(state, start, today, lookup, changes) {
     plannedDone: plans.filter((x) => x.done).length,
     weightFirst: weights[0] || null,
     weightLast: weights.at(-1) || null,
-    weightAvg: avg(weights.map((w) => w.value)),
+    weightDays: weights.length,
+    weightAvg: weights.length >= 2 ? avg(weights.map((w) => w.value)) : null,
     waterAvg: avg(water),
     waterDays: water.length,
     moods: days.map((d) => state.moods?.[d]).filter(Boolean),
@@ -143,9 +148,23 @@ function notesFor(w, prev) {
     notes.push(
       `活动 ${w.workouts} 次、${w.minutes} 分钟，上周 ${prev.workouts} 次、${prev.minutes} 分钟。`,
     );
-  if (w.weightAvg != null && prev.weightAvg != null)
-    notes.push(
-      `本周体重平均 ${w.weightAvg.toFixed(1)} 千克，比上周平均${w.weightAvg >= prev.weightAvg ? "高" : "低"} ${Math.abs(w.weightAvg - prev.weightAvg).toFixed(1)} 千克；单周变化受测量条件影响较大。`,
-    );
+  if (w.weightDays || prev.weightDays) {
+    const days = `本周称重 ${w.weightDays} 天，上周 ${prev.weightDays} 天。`;
+    if (w.weightAvg == null || prev.weightAvg == null) {
+      notes.push(days + "两周各至少测量 2 天后再比较周平均体重。");
+    } else {
+      // Compare the two displayed values, so rounding cannot reverse what
+      // the reader sees at a tenth of a kilogram.
+      const tenths = (n) => Math.round(Number(n.toFixed(6)) * 10);
+      const current = tenths(w.weightAvg);
+      const diff = current - tenths(prev.weightAvg);
+      const amount = (Math.abs(diff) / 10).toFixed(1);
+      notes.push(
+        days +
+          `本周平均 ${(current / 10).toFixed(1)} 千克，` +
+          (diff === 0 ? "与上周持平。" : `比上周平均${diff > 0 ? "高" : "低"} ${amount} 千克。`),
+      );
+    }
+  }
   return notes;
 }

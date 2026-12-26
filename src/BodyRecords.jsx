@@ -2,13 +2,81 @@ import { DateInput } from "./DateInput";
 import { reviseRecord } from "./record-history.js";
 import { RemoveRecord, DeletedRecords, UndoCorrection } from "./RecordRecovery";
 import { WeightChart } from "./Pages";
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { indicatorSeries } from "./report-management.js";
 import { TODAY, uid } from "./model";
 import { Btn, Section, Empty } from "./ui";
-export function BodyRecords({ state, update, open, notify }) {
+function IndicatorHistory({ state, open }) {
+  const groups = indicatorSeries(state.indicators);
+  const [key, setKey] = useState("");
+  const current = groups.find((g) => g.key === key) || groups[0];
+  if (!current) return null;
+  return (
+    <Section title="跨报告变化" sub="仅对照同名、同单位的指标，按报告日期排列">
+      <label className="form">
+        查看指标
+        <select value={current.key} onChange={(e) => setKey(e.target.value)}>
+          {groups.map((g) => (
+            <option value={g.key} key={g.key}>
+              {g.name}（{g.unit}）
+            </option>
+          ))}
+        </select>
+      </label>
+      {current.rows.map((row, i) => {
+        const prev = current.rows[i + 1];
+        const report = state.reports.find((r) => r.id === row.reportId);
+        const diff =
+          prev && prev.date !== row.date && row.comparator === "=" && prev.comparator === "="
+            ? Number((row.value - prev.value).toPrecision(10))
+            : null;
+        return (
+          <button key={row.id} className="source-row" onClick={() => open("preview", { report })}>
+            <div>
+              <strong>
+                {row.date} · {row.comparator} {row.value} {row.unit}
+              </strong>
+              <p>
+                {report.name}
+                {diff != null &&
+                  " · 比上次 " +
+                    (diff === 0 ? "持平" : (diff > 0 ? "+" : "") + diff + " " + row.unit)}
+              </p>
+            </div>
+            <span>原件 →</span>
+          </button>
+        );
+      })}
+    </Section>
+  );
+}
+export function BodyRecords({ state, update, open, notify, initialReportId }) {
   const [edit, setEdit] = useState(null),
     [trend, setTrend] = useState("腰围"),
-    [indicatorEdit, setIndicatorEdit] = useState(null);
+    [indicatorEdit, setIndicatorEdit] = useState(null),
+    [selected, setSelected] = useState(initialReportId || state.reports[0]?.id),
+    [customDate, setCustomDate] = useState(null),
+    [sequence, setSequence] = useState(0);
+  const report = state.reports.find((r) => r.id === selected);
+  const form = useRef(null);
+  const checked = useRef(null);
+  useEffect(() => {
+    if (sequence > 0) form.current?.elements.namedItem("name")?.focus();
+    else if (initialReportId || indicatorEdit) form.current?.scrollIntoView({ block: "start" });
+  }, [initialReportId, indicatorEdit, sequence]);
+  function chooseReport(id) {
+    const next = state.reports.find((r) => r.id === id);
+    if (
+      customDate &&
+      customDate !== report?.date &&
+      customDate !== next?.date &&
+      !window.confirm("已手动填写日期，切换原件并改用该报告的日期吗？")
+    )
+      return;
+    setSelected(id);
+    setCustomDate(null);
+    if (checked.current) checked.current.checked = false;
+  }
   function measure(e) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
@@ -42,10 +110,10 @@ export function BodyRecords({ state, update, open, notify }) {
         ownerId: s.profileId,
         reportId: f.reportId,
         date: f.date,
-        name: f.name,
+        name: f.name.trim(),
         value: Number(f.value),
         comparator: f.comparator,
-        unit: f.unit,
+        unit: f.unit.trim(),
         reference: f.reference,
         originalText: f.originalText,
         location: f.location,
@@ -60,8 +128,8 @@ export function BodyRecords({ state, update, open, notify }) {
     });
     if (ok) {
       setIndicatorEdit(null);
-      e.currentTarget.reset();
-      notify("指标已保存，可回查原件");
+      setSequence((n) => n + 1);
+      notify("指标已保存，可继续录入同一份报告");
     }
   }
 
@@ -143,10 +211,22 @@ export function BodyRecords({ state, update, open, notify }) {
       </Section>
       <Section title="报告指标人工核对" sub="请对照报告填写">
         {state.reports.length ? (
-          <form className="form" key={indicatorEdit?.id || "new-indicator"} onSubmit={indicator}>
+          <form
+            className="form indicator-entry"
+            aria-label="录入报告指标"
+            key={indicatorEdit?.id || "new-indicator" + sequence}
+            ref={form}
+            onSubmit={indicator}
+          >
             <label>
               对应原件
-              <select name="reportId" defaultValue={indicatorEdit?.reportId}>
+              <select
+                name="reportId"
+                required
+                value={report?.id || ""}
+                onChange={(e) => chooseReport(e.target.value)}
+              >
+                {!report && <option value="">请重新选择原件</option>}
                 {state.reports.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name} · {r.date}
@@ -154,14 +234,36 @@ export function BodyRecords({ state, update, open, notify }) {
                 ))}
               </select>
             </label>
+            {report && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => open("preview", { report })}
+              >
+                对照原件 · {report.name}
+              </button>
+            )}
             <div className="form-grid">
               <label>
                 报告日期
-                <DateInput name="date" max={TODAY} defaultValue={indicatorEdit?.date} required />
+                <input
+                  type="date"
+                  name="date"
+                  max={TODAY}
+                  value={customDate ?? report?.date ?? ""}
+                  onChange={(e) => setCustomDate(e.target.value)}
+                  required
+                />
               </label>
               <label>
                 指标名称
-                <input name="name" defaultValue={indicatorEdit?.name} required maxLength="60" />
+                <input
+                  name="name"
+                  defaultValue={indicatorEdit?.name}
+                  required
+                  pattern={String.raw`.*\S.*`}
+                  maxLength="60"
+                />
               </label>
               <label>
                 比较符号
@@ -185,7 +287,13 @@ export function BodyRecords({ state, update, open, notify }) {
               </label>
               <label>
                 单位
-                <input name="unit" defaultValue={indicatorEdit?.unit} maxLength="30" required />
+                <input
+                  name="unit"
+                  defaultValue={indicatorEdit?.unit}
+                  pattern={String.raw`.*\S.*`}
+                  maxLength="30"
+                  required
+                />
               </label>
               <label>
                 报告所列参考范围
@@ -217,7 +325,7 @@ export function BodyRecords({ state, update, open, notify }) {
               />
             </label>
             <label className="check-row">
-              <input type="checkbox" required />
+              <input ref={checked} type="checkbox" required />
               我已对照原件核对
             </label>
             <Btn>{indicatorEdit ? "保存指标更正" : "保存核对指标"}</Btn>
@@ -231,6 +339,7 @@ export function BodyRecords({ state, update, open, notify }) {
           <Empty title="请先在报告资料中保存一份原件" />
         )}
       </Section>
+      <IndicatorHistory state={state} open={open} />
       <Section title="已核对指标">
         {(state.indicators || []).map((i) => (
           <div className="training-history" key={i.id}>
@@ -254,7 +363,14 @@ export function BodyRecords({ state, update, open, notify }) {
               核对原件
             </button>
             <div className="workflow-actions">
-              <button className="text-link" onClick={() => setIndicatorEdit(i)}>
+              <button
+                className="text-link"
+                onClick={() => {
+                  setSelected(i.reportId);
+                  setCustomDate(i.date);
+                  setIndicatorEdit(i);
+                }}
+              >
                 更正指标
               </button>
               <UndoCorrection kind="indicators" record={i} update={update} notify={notify} />

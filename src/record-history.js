@@ -1,7 +1,10 @@
 import { remainingServings } from "./workflows.js";
 import { portionTolerance } from "./batch-portions.js";
+import { localDate } from "./day-clock.js";
+import { validDate } from "./validate-profile.js";
 
 export const recordKinds = {
+  batchAdjustments: "送出或丢弃",
   indicators: "报告指标",
   pendingMeals: "待核对饮食",
   meals: "饮食",
@@ -55,7 +58,7 @@ function checkPlacement(state, kind, record, excludeId, profile = state) {
     !state.reports.some((r) => r.id === record.reportId)
   )
     throw Error("对应报告已删除，无法恢复指标");
-  if (kind === "meals" && record.batchId) {
+  if ((kind === "meals" || kind === "batchAdjustments") && record.batchId) {
     const batch =
       profile.batches.find((b) => b.id === record.batchId) ||
       state.batches.find((b) => b.id === record.batchId);
@@ -75,6 +78,29 @@ function checkPlacement(state, kind, record, excludeId, profile = state) {
   if (kind === "workouts" && record.planId && hasOtherExecution(state, record.planId, excludeId))
     throw Error("关联安排已有另一次训练，请先核对，不会覆盖进度");
 }
+export function adjustBatch(state, { id, batchId, date, kind, batchPortions }) {
+  if (!["送出", "丢弃"].includes(kind) || !validDate(date) || date > localDate())
+    throw Error("请核对日期和用途");
+  if (state.batchAdjustments.some((m) => m.id === id)) return false;
+  const b = state.batches.find((b) => b.id === batchId);
+  if (
+    !b ||
+    (!b.cookedGrams && Math.abs(batchPortions * 100 - Math.round(batchPortions * 100)) > 1e-7)
+  )
+    throw Error("请核对制作记录与份数");
+  const r = {
+    id,
+    batchId,
+    date,
+    kind,
+    batchPortions,
+    ownerId: state.profileId,
+    createdAt: new Date().toISOString(),
+  };
+  checkPlacement(state, "batchAdjustments", r);
+  state.batchAdjustments.push(r);
+  return true;
+}
 function updatePlan(state, record) {
   const plan = state.plans.find((p) => p.id === record.planId);
   if (!plan) return;
@@ -83,6 +109,44 @@ function updatePlan(state, record) {
     (w) => !w.prescription || w.sets === w.prescription.reduce((n, m) => n + m.sets, 0),
   );
   plan.progress = plan.done ? "complete" : records.length ? "partial" : "pending";
+}
+// Each device can finish a plan once while offline. A decision is valid only
+// for the same versions of the records the person reviewed.
+export function workoutDuplicates(state) {
+  const byPlan = new Map();
+  for (const w of state.workouts) {
+    if (!w.planId) continue;
+    if (!byPlan.has(w.planId)) byPlan.set(w.planId, []);
+    byPlan.get(w.planId).push(w);
+  }
+  return [...byPlan.entries()]
+    .filter(([, rows]) => rows.length > 1)
+    .map(([planId, records]) => ({
+      planId,
+      records,
+      key: JSON.stringify([
+        planId,
+        records.map((w) => [w.id, w.syncAt, w.updatedAt, w.duration, w.sets, w.date]),
+      ]),
+    }));
+}
+export function resolveWorkoutDuplicates(state, group, choice, now = new Date().toISOString()) {
+  const current = workoutDuplicates(state).find((c) => c.key === group.key);
+  const keep =
+    choice === "all"
+      ? current?.records[0]
+      : current?.records.find((w) => "keep:" + w.id === choice);
+  if (!keep) throw Error("训练记录有变化，请重新核对");
+  for (const w of current.records) {
+    if (w === keep) continue;
+    if (choice === "all") {
+      w.planId = null;
+      w.syncAt = now;
+    } else removeRecord(state, "workouts", w.id, now);
+  }
+  updatePlan(state, keep);
+  const plan = state.plans.find((p) => p.id === keep.planId);
+  if (plan) plan.syncAt = now;
 }
 export function removeRecord(state, kind, id, now = new Date().toISOString()) {
   if (!recordKinds[kind]) throw Error("不支持的记录类型");

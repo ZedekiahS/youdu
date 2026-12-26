@@ -8,6 +8,7 @@ import motionExercises from "./motion-exercises.json" with { type: "json" };
 const defaultFoodIds = new Set([...foods, ...recipeFoods].map((f) => f.id));
 const exerciseIds = new Set(["chair", "wall", "squat", ...motionExercises.map((e) => e.id)]);
 const recordLists = [
+  "batchAdjustments",
   "meals",
   "workouts",
   "weights",
@@ -141,6 +142,19 @@ function record(kind, r, state, history = false) {
       !r.amountText.trim())
   )
     fail("待核对摄入记录无效");
+  if (kind === "batchAdjustments") {
+    const b = state.batches.find((b) => b.id === r.batchId);
+    if (
+      !b ||
+      !validDate(r.date) ||
+      r.date < b.date ||
+      !["送出", "丢弃"].includes(r.kind) ||
+      !positive(r.batchPortions) ||
+      r.batchPortions > b.servings + portionTolerance(b) ||
+      (!b.cookedGrams && Math.abs(r.batchPortions * 100 - Math.round(r.batchPortions * 100)) > 1e-7)
+    )
+      fail("送出或丢弃的份量与制作记录不符");
+  }
   if (kind === "meals") {
     if (!validDate(r.date) || !["早餐", "午餐", "晚餐", "加餐"].includes(r.meal))
       fail("餐次或日期无效");
@@ -233,6 +247,7 @@ function displayFields(s) {
     if (p[k] != null && p[k] !== "" && !Number.isFinite(p[k])) fail("档案数值无效");
   for (const key of [
     "meals",
+    "batchAdjustments",
     "pendingMeals",
     "weights",
     "measurements",
@@ -374,6 +389,13 @@ export function validateProfileRecords(s) {
   }
   for (const grams of Object.values(s.shoppingChecked))
     if (!positive(grams)) fail("备餐勾选数量无效");
+  if (
+    s.shoppingServings != null &&
+    (typeof s.shoppingServings !== "object" ||
+      Array.isArray(s.shoppingServings) ||
+      Object.values(s.shoppingServings).some((n) => !Number.isInteger(n) || n < 1 || n > 12))
+  )
+    fail("备餐份数无效");
   for (const b of s.batches) {
     if (
       !validDate(b.date) ||
@@ -388,9 +410,16 @@ export function validateProfileRecords(s) {
       fail("制作日期或份量无效");
     items(b.items);
   }
-  for (const kind of recordLists) for (const r of s[kind]) record(kind, r, s);
+  for (const kind of recordLists) {
+    if (kind === "batchAdjustments" && s[kind] === undefined) continue;
+    if (!list(s[kind])) fail("档案列表无效");
+    for (const r of s[kind]) record(kind, r, s);
+  }
+  const usedByBatch = new Map();
+  for (const m of [...s.meals, ...(s.batchAdjustments || [])])
+    if (m.batchId) usedByBatch.set(m.batchId, (usedByBatch.get(m.batchId) || 0) + m.batchPortions);
   for (const b of s.batches) {
-    const used = s.meals.filter((m) => m.batchId === b.id).reduce((n, m) => n + m.batchPortions, 0);
+    const used = usedByBatch.get(b.id) || 0;
     const held = Object.values(b.syncHeld || {});
     if (
       b.syncPortions != null &&

@@ -36,6 +36,7 @@ function computerServices(server) {
 }
 
 const privateDownloads = [
+  /\.youdu$/i,
   /\.backup(?: \(\d+\))?\.json$/i,
   /(?:^|[\\/])youdu-raw-storage-[^\\/]*\.json$/i,
   /\.(?:crdownload|part)$/i,
@@ -108,6 +109,7 @@ export default defineConfig({
         "*.{crt,pem}",
         "**/.git/**",
         "*.backup.json",
+        "*.youdu",
         "*.backup \\([0-9]*\\).json",
         "youdu-raw-storage-*.json",
         "*.crdownload",

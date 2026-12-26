@@ -1,6 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
+import { DateInput, RecordContext } from "./DateInput";
+import { mealSlotNow } from "./day-clock.js";
+import { PortionInput } from "./PortionInput";
+import { addMeal, adjustBatch, removeRecord, restoreRecord } from "./record-history.js";
+import { batchMeal } from "./meal-sentence.js";
 import { ArrowLeft, ArrowRight, Plus } from "@phosphor-icons/react";
-import { foodById, totals } from "./model";
+import { foodById, totals, TODAY, uid, makeMeal } from "./model";
 import { remainingServings, batchEntries, gramsForServings } from "./workflows";
 import { amountUnit, perServing } from "./nutrition-core.js";
 import { Btn, Section, Help, Empty, Note, Nutri, fmt } from "./ui";
@@ -8,25 +13,169 @@ import { Btn, Section, Help, Empty, Note, Nutri, fmt } from "./ui";
 const portionText = (batch, count) =>
   batch.cookedGrams ? fmt(gramsForServings(batch, count), 3) + " 克" : count + " 份";
 
-export function PreparedList({ state, go }) {
+function BatchSelection({ rows, state, update, go, notify, cancel }) {
+  const [chosen, setChosen] = useState({});
+  const [date, setDate] = useState(state.recordContext?.date || TODAY);
+  const selected = rows.filter(({ b }) => Object.hasOwn(chosen, b.id));
+  const valid =
+    selected.length > 0 &&
+    selected.every(
+      ({ b, left }) =>
+        date >= b.date &&
+        date <= TODAY &&
+        Number(chosen[b.id]) > 0 &&
+        Number(chosen[b.id]) <= (gramsForServings(b, left) ?? left),
+    );
+  const entries = valid
+    ? selected.map(({ b }) => ({ b, portion: batchMeal(b, Number(chosen[b.id])) }))
+    : [];
+  function submit(e) {
+    e.preventDefault();
+    if (!valid) return;
+    const meal = new FormData(e.currentTarget).get("meal");
+    if (
+      update((s) => {
+        for (const { b, portion } of entries) {
+          if (!s.batches.some((x) => x.id === b.id)) throw Error("制作记录已变，请重新选择");
+          addMeal(s, {
+            ...portion,
+            ...makeMeal(b.title, portion.items, meal, date),
+            quantityMethod: b.cookedGrams ? "按本次制作熟重分配" : "按本次制作等分估计",
+          });
+        }
+      })
+    ) {
+      notify(`已将 ${entries.length} 道菜记入${meal}`);
+      go("food/diary/" + date);
+    }
+  }
   return (
-    <Section title="已做好的菜" sub="吃过后再记录份量">
-      {state.batches?.length ? (
-        state.batches
-          .slice()
-          .reverse()
-          .map((b) => (
-            <button className="source-row" key={b.id} onClick={() => go("batch/" + b.id)}>
-              <div>
-                <strong>{b.title}</strong>
-                <p>
-                  {b.date} 制作 · 共 {b.servings} 份 · 尚可记录{" "}
-                  {portionText(b, remainingServings(state, b.id))}
-                </p>
-              </div>
-              <ArrowRight size={19} />
-            </button>
-          ))
+    <form className="form" aria-label="一起记录多道菜" onSubmit={submit}>
+      <div className="form-grid">
+        <label>
+          日期
+          <DateInput
+            defaultValue={date}
+            onChange={(e) => setDate(e.target.value)}
+            max={TODAY}
+            required
+          />
+        </label>
+        <label>
+          餐次
+          <select name="meal" defaultValue={state.recordContext?.meal || mealSlotNow()}>
+            {["早餐", "午餐", "晚餐", "加餐"].map((slot) => (
+              <option key={slot}>{slot}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {rows.map(({ b, left }) => (
+        <div key={b.id}>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={Object.hasOwn(chosen, b.id)}
+              disabled={date < b.date && !Object.hasOwn(chosen, b.id)}
+              onChange={(e) => {
+                const next = { ...chosen };
+                if (e.target.checked) next[b.id] = b.cookedGrams ? "" : Math.min(1, left);
+                else delete next[b.id];
+                setChosen(next);
+              }}
+            />
+            <span>
+              {b.title} · {b.date} 制作 · 剩 {portionText(b, left)}
+              {date < b.date && "（晚于记录日期）"}
+            </span>
+          </label>
+          {Object.hasOwn(chosen, b.id) && (
+            <PortionInput
+              batch={b}
+              byWeight={!!b.cookedGrams}
+              value={chosen[b.id]}
+              onChange={(v) => setChosen({ ...chosen, [b.id]: v })}
+              available={gramsForServings(b, left) ?? left}
+              label="实际吃了几份"
+              ariaLabel={b.title + (b.cookedGrams ? "摄入克数" : "摄入份数")}
+            />
+          )}
+        </div>
+      ))}
+      {valid && <Nutri value={totals(entries.flatMap(({ portion }) => portion.items))} detailed />}
+      <div className="workflow-actions">
+        <Btn type="button" kind="secondary" onClick={cancel}>
+          取消
+        </Btn>
+        <Btn type="submit" disabled={!valid}>
+          确认记录 {selected.length} 道菜
+        </Btn>
+      </div>
+    </form>
+  );
+}
+
+export function PreparedList({ state, go, update, notify }) {
+  const [multiple, setMultiple] = useState(false);
+  const rows = state.batches
+    .slice()
+    .reverse()
+    .map((b) => ({ b, left: remainingServings(state, b.id) }));
+  const available = rows.filter(({ left }) => left > 0);
+  const archived = rows.filter(({ left }) => !left);
+  function renderRow({ b, left }) {
+    const kcal = totals(b.items).kcal;
+    return (
+      <button className="source-row prepared-row" key={b.id} onClick={() => go("batch/" + b.id)}>
+        <div>
+          <strong>{b.title}</strong>
+          <p>
+            {b.date} 制作 · 共 {b.servings} 份 ·{" "}
+            {left ? "尚可记录 " + portionText(b, left) : "已分完"}
+            {left > 0 && kcal != null && ` · 约 ${fmt((kcal * left) / b.servings)} 千卡`}
+          </p>
+        </div>
+        <ArrowRight size={19} />
+      </button>
+    );
+  }
+  return (
+    <Section
+      title="已做好的菜"
+      sub="按记录计算剩余份量和热量，吃过后再记入饮食"
+      action={
+        available.length > 1 &&
+        !state.recordContext?.pendingId &&
+        !multiple && (
+          <Btn kind="secondary" onClick={() => setMultiple(true)}>
+            一起记多道菜
+          </Btn>
+        )
+      }
+    >
+      {multiple ? (
+        <BatchSelection
+          rows={available}
+          state={state}
+          update={update}
+          go={go}
+          notify={notify}
+          cancel={() => setMultiple(false)}
+        />
+      ) : rows.length ? (
+        <>
+          {available.length ? (
+            available.map(renderRow)
+          ) : (
+            <p className="muted">这几次做的菜都已分完。</p>
+          )}
+          {archived.length > 0 && (
+            <details>
+              <summary>已分完的菜（{archived.length}）</summary>
+              {archived.map(renderRow)}
+            </details>
+          )}
+        </>
       ) : (
         <Empty
           title="还没有制作记录"
@@ -37,7 +186,133 @@ export function PreparedList({ state, go }) {
     </Section>
   );
 }
-export function BatchPage({ state, route, go, open }) {
+function BatchUse({ state, batch, remaining, update, notify }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [byWeight, setByWeight] = useState(!!batch.cookedGrams);
+  const records = state.batchAdjustments.filter((m) => m.batchId === batch.id);
+  const removed = state.deletedRecords.filter(
+    (d) => d.kind === "batchAdjustments" && d.record.batchId === batch.id,
+  );
+  const available = byWeight ? gramsForServings(batch, remaining) : remaining;
+  function submit(e) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    if (
+      update((s) =>
+        adjustBatch(s, {
+          id: uid(),
+          batchId: batch.id,
+          date: f.get("date"),
+          kind: f.get("kind"),
+          batchPortions: byWeight
+            ? (Number(value) * batch.servings) / batch.cookedGrams
+            : Number(value),
+        }),
+      )
+    ) {
+      setEditing(false);
+      setValue("");
+      notify("已扣除剩余份量，未计入饮食");
+    }
+  }
+  return (
+    <>
+      {remaining > 0 && !editing && (
+        <button className="text-link" onClick={() => setEditing(true)}>
+          记录送出或丢弃
+        </button>
+      )}
+      {editing && (
+        <form className="form" aria-label="记录送出或丢弃" onSubmit={submit}>
+          <p>只扣除这次制作的剩余份量，不计入任何人的摄入。已为家人记录的份量无需重复扣除。</p>
+          <div className="form-grid">
+            <label>
+              日期
+              <DateInput
+                name="date"
+                defaultValue={state.recordContext?.date}
+                required
+                min={batch.date}
+                max={TODAY}
+              />
+            </label>
+            <label>
+              用途
+              <select name="kind">
+                <option>送出</option>
+                <option>丢弃</option>
+              </select>
+            </label>
+          </div>
+          <PortionInput
+            batch={batch}
+            value={value}
+            byWeight={byWeight}
+            onUnit={setByWeight}
+            available={available}
+            onChange={setValue}
+            label="扣除份数"
+            weightLabel="扣除熟重（克）"
+          />
+          <div className="workflow-actions">
+            <Btn
+              type="button"
+              kind="secondary"
+              onClick={() => {
+                setEditing(false);
+                setValue("");
+              }}
+            >
+              取消
+            </Btn>
+            <Btn type="submit" disabled={!(Number(value) > 0 && Number(value) <= available)}>
+              确认扣除
+            </Btn>
+          </div>
+        </form>
+      )}
+      {records.map((r) => (
+        <div className="row-between" key={r.id}>
+          <span>
+            {r.date} · {r.kind} {portionText(batch, r.batchPortions)}
+          </span>
+          <button
+            className="text-link"
+            onClick={() => {
+              if (update((s) => removeRecord(s, "batchAdjustments", r.id)))
+                notify("已撤销，份量已恢复");
+            }}
+          >
+            撤销扣除
+          </button>
+        </div>
+      ))}
+      {removed.length > 0 && (
+        <details>
+          <summary>已撤销的扣除（{removed.length}）</summary>
+          {removed.map(({ record: r }) => (
+            <div className="row-between" key={r.id}>
+              <span>
+                {r.date} · {r.kind} {portionText(batch, r.batchPortions)}
+              </span>
+              <button
+                className="text-link"
+                onClick={() => {
+                  if (update((s) => restoreRecord(s, "batchAdjustments", r.id)))
+                    notify("已恢复扣除记录");
+                }}
+              >
+                恢复扣除
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  );
+}
+export function BatchPage({ state, route, go, open, update, notify }) {
   const batch = state.batches?.find((b) => b.id === route[1]);
   if (!batch)
     return (
@@ -48,6 +323,7 @@ export function BatchPage({ state, route, go, open }) {
     );
   const remaining = remainingServings(state, batch.id),
     entries = batchEntries(state, batch.id);
+  const energy = totals(batch.items).kcal;
   const per = perServing(
     totals(batch.items),
     batch.cookedGrams ? batch.cookedGrams / 100 : batch.servings,
@@ -58,6 +334,7 @@ export function BatchPage({ state, route, go, open }) {
         <ArrowLeft />
         已做好的菜
       </button>
+      <RecordContext state={state} />
       <div className="page-heading">
         <div>
           <h1>{batch.title}</h1>
@@ -73,6 +350,9 @@ export function BatchPage({ state, route, go, open }) {
             {batch.cookedGrams ? fmt(gramsForServings(batch, remaining), 3) : remaining}
             <small> {batch.cookedGrams ? "克" : "份"}尚可记录</small>
           </p>
+          {remaining > 0 && energy != null && (
+            <p className="muted">剩余约 {fmt((energy * remaining) / batch.servings)} 千卡</p>
+          )}
           <Nutri value={per} detailed />
           <p className="muted">
             {batch.cookedGrams
@@ -108,7 +388,14 @@ export function BatchPage({ state, route, go, open }) {
               先留着，以后再记
             </Btn>
           </div>
-          <p className="muted">未记录份量不代表剩余库存。</p>
+          <BatchUse
+            state={state}
+            batch={batch}
+            remaining={remaining}
+            update={update}
+            notify={notify}
+          />
+          <p className="muted">以上按已有记录计算，请对照实际剩余量。</p>
           {batch.reservedPortions > 0 && (
             <Note>
               备份时其他成员已记录 {portionText(batch, batch.reservedPortions)}

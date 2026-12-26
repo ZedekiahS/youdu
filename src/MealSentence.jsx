@@ -64,7 +64,7 @@ const ask = async (path, code, body) => {
     throw Object.assign(Error("请更新并重新启动电脑上的有度"), { status: 404 });
   });
 };
-export function MealSentence({ day, state, update, notify, go }) {
+export function MealSentence({ day, state, update, notify, go, open }) {
   const target = /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= TODAY ? day : TODAY;
   const menu = useMemo(() => personalMenu(state, recipeById), [state]);
   const [code, setCode] = useState(readCode),
@@ -228,11 +228,35 @@ export function MealSentence({ day, state, update, notify, go }) {
       estimated: false,
     });
   }
-  async function change(index, choice) {
-    const { id } = result,
-      row = result.rows[index];
+  function search(index) {
+    open("matchMeal", {
+      name: result.rows[index]?.name,
+      onPick: (option) => change(index, option.id, option),
+    });
+  }
+  async function change(index, choice, option) {
+    const { id } = result;
+    const prior = result.rows[index] || {
+      name: option.name,
+      amountText: "本人补充",
+      terms: [option.name],
+      options: [],
+    };
+    const row = {
+      ...prior,
+      matchedName: option?.name || prior.options.find((o) => o.id === choice)?.name,
+      options:
+        option && !prior.options.some((o) => o.id === choice)
+          ? [...prior.options, option]
+          : prior.options,
+    };
     setError("");
-    setRow(index, { ...row, choice, food: null, loading: true });
+    setResult((r) => {
+      if (r?.id !== id) return r;
+      const rows = [...r.rows];
+      rows[index] = { ...row, choice, food: null, loading: true };
+      return { ...r, rows };
+    });
     let next;
     try {
       next = { ...(await choose(row, choice)), loading: false };
@@ -242,7 +266,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     }
     // A slower answer for an earlier choice must not replace the current one.
     setResult((r) =>
-      r?.id === id && r.rows[index].choice === choice
+      r?.id === id && r.rows[index]?.choice === choice
         ? { ...r, rows: r.rows.map((x, i) => (i === index ? next : x)) }
         : r,
     );
@@ -295,7 +319,7 @@ export function MealSentence({ day, state, update, notify, go }) {
         const added = addMeal(s, {
           ...makeMeal(
             ordinary
-              .map((r) => menu.get(r.choice)?.name || r.name)
+              .map((r) => menu.get(r.choice)?.name || r.matchedName || r.name)
               .join("、")
               .slice(0, 100),
             ordinary.flatMap(itemsOf),
@@ -521,6 +545,14 @@ export function MealSentence({ day, state, update, notify, go }) {
                     <option value={SKIP}>不记这一项</option>
                   </select>
                 </label>
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={row.loading}
+                  onClick={() => search(index)}
+                >
+                  搜索替换
+                </button>
                 {row.loading && <p role="status">正在读取食品资料…</p>}
                 {expired(row) && <p role="alert">所选食品或配方已变更，请重新选择或重新识别。</p>}
                 {claim && !expired(row) && (
@@ -572,6 +604,9 @@ export function MealSentence({ day, state, update, notify, go }) {
               </fieldset>
             );
           })}
+          <Btn type="button" kind="secondary" onClick={() => search(rows.length)}>
+            补充食品或菜谱
+          </Btn>
           <label>
             份量依据
             <select name="quantityMethod" defaultValue="估计">

@@ -10,6 +10,7 @@ test("dev watch exclusions cover backup downloads and preserve source files", ()
   const included = createFilter(null, config.server.watch?.ignored);
   for (const file of [
     "youdu-2026-12-01.backup.json",
+    "downloads/youdu-2026-12-26-1-of-2.youdu",
     "downloads/youdu-2026-12-01.backup (1).json",
     "downloads/Unconfirmed 42.crdownload",
     "downloads/youdu-2026-12-01.backup.json.part",
@@ -29,6 +30,7 @@ test("private downloads stay outside Vite file access and the built public asset
   const resolved = await resolveConfig(options, "serve");
   const privateFiles = [
     "sample.backup.json",
+    "youdu-2026-12-26-2-of-2.youdu",
     "sample.backup (12).json",
     "Unconfirmed 1.crdownload",
     "sample.backup.json.part",

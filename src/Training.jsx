@@ -1,6 +1,7 @@
 import { planStatus } from "./plan-state.js";
 import { sessionElapsed, pauseSession, resumeSession, restSeconds } from "./follow-clock.js";
-import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
+import { RemoveRecord, DeletedRecords, RecordReview, UndoCorrection } from "./RecordRecovery";
+import { workoutDuplicates, resolveWorkoutDuplicates } from "./record-history.js";
 import { WorkoutBuilder } from "./WorkoutBuilder";
 import { FollowAlong } from "./FollowAlong";
 import React, { useState, useEffect } from "react";
@@ -28,11 +29,30 @@ import {
   trainingSummary,
   isStructuredPlan,
   beginTraining,
+  repeatWorkout,
+  exerciseProgress,
   sessionPrescription,
   finishTraining,
   toggleTrainingSet,
   adjustmentLabel,
 } from "./workflows";
+
+function RepeatButton({ record, update, go, notify }) {
+  return (
+    <button
+      className="text-link"
+      onClick={() => {
+        const id = uid();
+        if (update((s) => repeatWorkout(s, record.id, id))) {
+          notify("已加入今天的安排，开始后再记录实际完成情况");
+          go("workout-plan/" + id);
+        }
+      }}
+    >
+      再练一次
+    </button>
+  );
+}
 
 function TrainingMoves({ moves, planId, go }) {
   return moves.map((move, index) => {
@@ -65,6 +85,7 @@ export function WorkoutPage({ state, go, open, update, notify }) {
     .filter((p) => p.date === TODAY && p.type === "workout")
     .sort((a, b) => a.time.localeCompare(b.time));
   const current = state.activeWorkout;
+  const progress = React.useMemo(() => exerciseProgress(state.workouts), [state.workouts]);
   return (
     <div className="training-view">
       <div className="page-heading">
@@ -211,6 +232,19 @@ export function WorkoutPage({ state, go, open, update, notify }) {
       ) : (
         <>
           <Section title="实际完成的活动">
+            <RecordReview
+              groups={workoutDuplicates(state)}
+              state={state}
+              onConfirm={(choices) => {
+                if (
+                  update((s) => {
+                    for (const group of workoutDuplicates(s))
+                      resolveWorkoutDuplicates(s, group, choices.get(group.key));
+                  })
+                )
+                  notify("训练记录已核对，周报已更新");
+              }}
+            />
             {state.workouts.length ? (
               state.workouts
                 .slice()
@@ -219,7 +253,8 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                   <div className="training-history" key={w.id}>
                     <strong>{w.title}</strong>
                     <p>
-                      {w.date} · 实际 {w.duration} 分钟 · {w.sets} 组
+                      {w.date} · 实际 {w.duration} 分钟
+                      {(w.sets > 0 || w.prescription) && " · " + w.sets + " 组"}
                     </p>
                     {w.completedSets?.length ? (
                       <p>
@@ -231,7 +266,22 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                       w.moves && <p>{w.moves.map((id) => exerciseById[id].name).join("、")}</p>
                     )}
                     {!!w.targetMinutes && <small>开始时安排：{w.targetMinutes} 分钟</small>}
+                    {progress.history.get(w.id).map(({ exerciseId, prev, diff }) => (
+                      <p className="muted" key={exerciseId}>
+                        {exerciseById[exerciseId]?.name} · 上次 {prev.sets} 组共 {prev.reps}{" "}
+                        次，本次
+                        {diff ? (diff > 0 ? "多 " : "少 ") + Math.abs(diff) + " 次" : "总次数持平"}
+                      </p>
+                    ))}
                     <div className="workflow-actions record-actions">
+                      <RepeatButton record={w} update={update} go={go} notify={notify} />
+                      <button
+                        className="text-link"
+                        onClick={() => open("workoutDuration", { entry: w })}
+                      >
+                        更正时长
+                      </button>
+                      <UndoCorrection kind="workouts" record={w} update={update} notify={notify} />
                       {state.plans.some((p) => p.id === w.planId) && (
                         <button
                           className="text-link"
@@ -264,7 +314,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
     );
   const structured = template || isStructuredPlan(plan),
     training = template ? trainingFor(20) : structured ? planTraining(plan) : null;
-  const records = state.workouts.filter((w) => w.planId === plan?.id);
+  const records = plan ? state.workouts.filter((w) => w.planId === plan.id) : [];
   const start = () => {
     if (state.activeWorkout) {
       notify("先继续或结束当前训练，未覆盖它的进度");
@@ -334,7 +384,8 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
         </div>
         {records.length > 0 && (
           <p className="muted">
-            这项安排已有 {records.length} 次执行记录。需要再练一次时，请新建安排。
+            这项安排已有 {records.length} 次执行记录。
+            <RepeatButton record={records.at(-1)} update={update} go={go} notify={notify} />
           </p>
         )}
       </Section>
@@ -374,6 +425,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
 
 export function SessionPage({ state, go, update, notify }) {
   const session = state.activeWorkout;
+  const previous = React.useMemo(() => exerciseProgress(state.workouts).latest, [state.workouts]);
   const [preview, setPreview] = useState(null);
   const [, setNow] = useState(Date.now),
     now = Date.now();
@@ -505,6 +557,12 @@ export function SessionPage({ state, go, update, notify }) {
               </div>
             }
           >
+            {previous.has(m.exerciseId) && (
+              <p className="muted">
+                上次 {previous.get(m.exerciseId).date} · {previous.get(m.exerciseId).sets} 组共{" "}
+                {previous.get(m.exerciseId).reps} 次
+              </p>
+            )}
             {Array.from({ length: m.sets }, (_, i) => (
               <div className="set-row" key={i}>
                 <span>第 {i + 1} 组</span>

@@ -1,4 +1,11 @@
-import { buildBackupFile, checkBackupSize } from "./backup-file.js";
+import {
+  buildBackupFile,
+  backupEstimate,
+  buildVolumes,
+  readBackupFiles,
+  MAX_BACKUP_BYTES,
+} from "./backup-file.js";
+import { BackupCapacity, downloadFile } from "./BackupControls";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { LanSync } from "./LanSync";
 import { ProfileList } from "./ProfileList";
@@ -15,7 +22,7 @@ import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
 import { Btn, Section, Disclosure, Help, Note, Empty, Nutri } from "./ui";
 import { nav } from "./nav.js";
 import { mealSlotNow } from "./day-clock.js";
-export function SettingsPage({ state, setState, getState, go, notify, update }) {
+export function SettingsPage({ state, setState, getState, go, notify, update, open }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
@@ -59,20 +66,32 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     setBusy(true);
     setError("");
     try {
-      const blob = await profileWriter.withFiles(() =>
-          buildBackupFile(profile, (id) => reportStore("get", id), readBase64),
-        ),
-        url = URL.createObjectURL(blob),
-        a = document.createElement("a");
-      a.href = url;
-      a.download = "youdu-" + TODAY + ".backup.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      update((s) => {
-        const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
-        if (p) p.lastBackupAt = new Date().toISOString();
-      });
-      notify(`已导出“${profile.profile.name}”，含本地报告原件`);
+      const exportedAt = new Date().toISOString();
+      const markExported = () =>
+        update((s) => {
+          const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
+          if (p) p.lastBackupAt = exportedAt;
+        });
+      const original = (id) => reportStore("get", id);
+      const { bytes, unknown } = backupEstimate(profile);
+      if (bytes > MAX_BACKUP_BYTES || unknown) {
+        const setId = uid();
+        const parts = await profileWriter.withFiles(() =>
+          buildVolumes(profile, original, { setId }),
+        );
+        open("backupVolumes", {
+          name: profile.profile.name,
+          parts,
+          prefix: "youdu-" + TODAY + "-" + setId.slice(0, 8),
+          confirm: markExported,
+        });
+      } else {
+        const blob = await profileWriter.withFiles(() =>
+          buildBackupFile(profile, original, readBase64),
+        );
+        downloadFile(blob, "youdu-" + TODAY + ".backup.json");
+        if (markExported()) notify(`已导出“${profile.profile.name}”，含本地报告原件`);
+      }
     } catch (e) {
       setError(e.message);
       notify("备份没有导出：" + e.message);
@@ -81,15 +100,14 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
     }
   }
   async function restore(ev) {
-    const file = ev.target.files[0];
-    if (!file || restoring.current) return;
+    const selected = [...ev.target.files];
+    if (!selected.length || restoring.current) return;
     restoring.current = true;
     setBusy(true);
     setError("");
     try {
       const warning = await profileWriter.withFiles(async () => {
-        checkBackupSize(file.size);
-        const data = asNewProfile(JSON.parse(await file.text()), uid(), uid);
+        const data = asNewProfile(await readBackupFiles(selected), uid(), uid);
         const files = data.files.map(decodeOriginal);
         return writeReportFiles({
           files,
@@ -209,6 +227,8 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
                 : "这个档案还没有导出过备份。"}
             </p>
             <p className="muted">长期未访问时，浏览器可能清除本地资料。建议每两周导出一次。</p>
+            <BackupCapacity state={state} />
+            <p className="muted">可导入一份 JSON，或一次选中同一组的全部 .youdu 分卷。</p>
             <div className="workflow-actions">
               <Btn disabled={busy} onClick={() => backup()}>
                 <DownloadSimple size={18} />
@@ -220,7 +240,8 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
                 <input
                   aria-label="导入有度备份"
                   type="file"
-                  accept="application/json,.json"
+                  accept="application/json,.json,.youdu,application/x-youdu-volume"
+                  multiple
                   disabled={busy}
                   onChange={restore}
                 />

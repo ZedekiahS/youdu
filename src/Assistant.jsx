@@ -26,7 +26,7 @@ import {
   expiredAdjustmentMessage,
 } from "./workflows";
 
-export function AssistantPage({ state, go, update, getState, route, notify, accessNote }) {
+export function AssistantPage({ state, go, update, getState, route, notify, accessNote, open }) {
   // "assistant/meal/日期" comes from the diary and only sets the day to record.
   const key = (route[1] !== "meal" && route.slice(1).join("/")) || "general";
   const context =
@@ -601,7 +601,14 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
       </div>
       {key === "general" ? (
         <>
-          <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
+          <MealSentence
+            day={route[2]}
+            state={state}
+            update={update}
+            notify={notify}
+            go={go}
+            open={open}
+          />
           {(state.demo ||
             state.settings.ai ||
             messages.length > 0 ||

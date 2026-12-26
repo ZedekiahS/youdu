@@ -17,7 +17,8 @@ export function DateInput({ defaultValue, onChange, ...props }) {
 export function RecordContext({ state }) {
   return state.recordContext ? (
     <p className="muted" role="status">
-      正在记录：{state.recordContext.date} · {state.recordContext.meal}
+      {state.recordContext.date > TODAY ? "未来计划，尚不能记入摄入" : "正在记录"}：
+      {state.recordContext.date} · {state.recordContext.meal}
     </p>
   ) : null;
 }

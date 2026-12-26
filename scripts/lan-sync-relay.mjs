@@ -5,6 +5,7 @@
 import { randomInt } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { VOLUME_TYPE, SYNC_LIMIT, readVolumeHeader, crc32 } from "../src/volume-format.js";
 
 const MAX_BYTES = 130 * 1024 * 1024,
   MAX_FAILURES = 20,
@@ -24,23 +25,40 @@ export function lanSyncRelay(
     try {
       for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
         const box = JSON.parse(readFileSync(path.join(dir, name), "utf8"));
-        if (box?.id && box.space && typeof box.body === "string")
+        if (
+          /^[\w-]{1,80}$/.test(box?.id || "") &&
+          ["qa", "main"].includes(box.space) &&
+          (typeof box.body === "string" || (box.binary && /^\d+-\d+$/.test(box.version)))
+        )
           boxes.set(box.space + ":" + box.id, box);
       }
     } catch {
       // No saved copies yet.
     }
   // Throws when the copy cannot be written, so the device is told it failed.
-  const keep = (box) => {
+  const binaryPath = (box) => path.join(dir, `${box.space}-${box.id}.${box.version}.bin`);
+  const keep = (box, current) => {
     if (!dir) return;
     const file = path.join(dir, `${box.space}-${box.id}.json`);
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(file + ".tmp", JSON.stringify(box));
+      // Publish the pointer only after every original has reached disk. A
+      // failed upload must leave the previous version and receipts usable.
+      if (box.binary) writeFileSync(binaryPath(box), box.body, { flag: "wx" });
+      writeFileSync(file + ".tmp", JSON.stringify(box.binary ? { ...box, body: undefined } : box));
       renameSync(file + ".tmp", file);
+      if (box.binary) delete box.body;
     } catch (e) {
       rmSync(file + ".tmp", { force: true });
+      if (box.binary && e.code !== "EEXIST") rmSync(binaryPath(box), { force: true });
       throw e;
+    }
+    if (current?.binary) {
+      try {
+        rmSync(binaryPath(current), { force: true });
+      } catch (e) {
+        console.warn("旧同步副本未能清理", e.code);
+      }
     }
   };
   let failures = 0;
@@ -97,26 +115,62 @@ export function lanSyncRelay(
       response.setHeader("x-youdu-version", box.version || box.sentAt);
       if (client && box.receipts?.[client])
         response.setHeader("x-youdu-receipt", box.receipts[client]);
+      if (box.binary) {
+        if (request.headers["x-youdu-volume"] !== "1")
+          return send(response, 426, { error: "含大文件的档案需要两端都使用新版有度" });
+        let bytes;
+        try {
+          bytes = dir ? readFileSync(binaryPath(box)) : box.body;
+          if (bytes.length !== box.bytes) throw Error("incomplete");
+        } catch {
+          return send(response, 503, { error: "电脑上的报告副本缺失或不完整，未覆盖本机资料" });
+        }
+        response.writeHead(200, {
+          "cache-control": "no-store",
+          "content-type": VOLUME_TYPE,
+          "content-length": bytes.length,
+        });
+        return response.end(bytes);
+      }
       return send(response, 200, box.body);
     }
     if (request.method === "PUT") {
+      const binary = request.headers["content-type"] === VOLUME_TYPE;
+      const limit = binary ? SYNC_LIMIT : MAX_BYTES;
       const chunks = [];
       let bytes = 0,
         aborted = false;
       request.on("data", (chunk) => {
         bytes += chunk.length;
-        if (bytes > MAX_BYTES && !aborted) {
+        if (bytes > limit && !aborted) {
           aborted = true;
-          send(response, 413, { error: "档案超过 130 MiB，无法同步" });
+          send(response, 413, {
+            error: `档案超过 ${limit / 1024 / 1024} MiB，无法同步，请导出完整备份`,
+          });
           request.destroy();
         } else if (!aborted) chunks.push(chunk);
       });
       request.on("end", () => {
         if (aborted) return;
-        const body = Buffer.concat(chunks).toString("utf8");
+        const body = binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString("utf8");
+        chunks.length = 0;
         let meta;
         try {
-          meta = JSON.parse(body);
+          if (binary) {
+            const { header: h, offset, seed } = readVolumeHeader(body);
+            if (
+              h.count !== 1 ||
+              h.size !== bytes - offset ||
+              h.stateSize > h.size ||
+              crc32(body.subarray(offset), seed) !== h.crc
+            )
+              throw Error("incomplete");
+            meta = {
+              format: "youdu-backup",
+              state: { profileId: h.profileId, profile: { name: h.name } },
+              device: h.device,
+            };
+          } else meta = JSON.parse(body);
         } catch {
           return send(response, 400, { error: "内容无法读取" });
         }
@@ -132,6 +186,7 @@ export function lanSyncRelay(
           receipts: { ...current?.receipts, ...(upload ? { [client]: upload } : {}) },
           id,
           space,
+          binary,
           body,
           bytes,
           name: String(meta.state.profile?.name || "").slice(0, 80),
@@ -139,7 +194,7 @@ export function lanSyncRelay(
           sentAt: new Date().toISOString(),
         };
         try {
-          keep(box);
+          keep(box, current);
         } catch (e) {
           return send(response, 507, {
             error: "电脑未能保存同步副本（" + e.code + "），本次没有发送成功，请检查磁盘后重试",

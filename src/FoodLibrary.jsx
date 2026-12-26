@@ -282,7 +282,7 @@ export function FoodLibrary({
 }
 function FoodRow({ food, onSelect, children, className }) {
   return onSelect ? (
-    <button type="button" className={className} onClick={() => onSelect(food.id)}>
+    <button type="button" className={className} onClick={() => onSelect(food.id, food)}>
       {children}
     </button>
   ) : (
