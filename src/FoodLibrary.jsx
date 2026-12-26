@@ -29,9 +29,10 @@ export function FoodLibrary({
     result = searchCatalog([...mine, ...publicFoods], query, category, energy, source),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
-  // A dish may only exist as one of the app's recipes.
+  // Wait for the food ranking before offering recipes. Otherwise a tap on
+  // the first result for 鸡蛋 can open a dish just as the food index arrives.
   const dishes =
-    query.trim() && category === "全部" && energy === "all" && source === "全部"
+    !loading && query.trim() && category === "全部" && energy === "all" && source === "全部"
       ? recipes.filter((r) => matchesWords(r.name, query))
       : [];
   // “鸡蛋” asks for the food itself; “番茄炒蛋” asks for the dish.
@@ -158,11 +159,12 @@ export function FoodLibrary({
         )}
         <div className="food-results-bar">
           <span role="status">
-            {(query.trim() || category !== "全部" || energy !== "all" || source !== "全部") && (
-              <>
-                找到 {fmt(result.length + dishes.length)} 项{result.length > 0 && " · "}
-              </>
-            )}
+            {!loading &&
+              (query.trim() || category !== "全部" || energy !== "all" || source !== "全部") && (
+                <>
+                  找到 {fmt(result.length + dishes.length)} 项{result.length > 0 && " · "}
+                </>
+              )}
             {result.length > 0 && `第 ${current} / ${pages} 页`}
           </span>
           {pages > 1 && (

@@ -371,6 +371,36 @@ test("a weight survives reload", async () => {
   await context.close();
 });
 
+test("a slow food index never puts a recipe ahead of the egg search result", async () => {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await context.route("**/data/sr-legacy/index.json", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const { page, errors } = await open(context, "food/foods");
+    const search = page.getByRole("searchbox", { name: "搜索食品" });
+    await search.fill("鸡蛋");
+    const loading = page.getByText("正在读取公共食品库…");
+    await loading.waitFor();
+    const first = page.locator(".food-row").first();
+    assert.equal(await page.locator('.food-row[href^="#/recipe/"]').count(), 0);
+    assert.doesNotMatch(await page.locator(".food-results-bar").innerText(), /找到 0 项/);
+    release();
+    await loading.waitFor({ state: "hidden" });
+    assert.equal(await first.locator("strong").innerText(), "鸡蛋");
+    assert.match(await first.getAttribute("href"), /^#\/food-detail\/egg\//);
+    await search.fill("土豆鸡蛋沙拉");
+    assert.equal(await first.getAttribute("href"), "#/recipe/potato-egg-salad");
+    assert.deepEqual(errors, []);
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
 test("search a food and record it in the diary", async () => {
   const context = await browser.newContext();
   const { page, errors } = await open(context, "food/foods");
