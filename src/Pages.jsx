@@ -1,6 +1,5 @@
 import { ReportDeletion, PendingReportDeletions } from "./ReportDeletion";
-import { planStatus, togglePlanDone } from "./plan-state.js";
-import { mealSlotNow } from "./day-clock.js";
+import { planMealContext, planStatus, togglePlanDone } from "./plan-state.js";
 import { adjustmentLabel } from "./workflows.js";
 import { PendingNotice } from "./PendingFood";
 import catalogMeta from "./catalog-meta.json";
@@ -455,9 +454,7 @@ export function PlanPage({ state, update, go, open, notify, route }) {
                             ? "recipe/" + p.ref
                             : "food/diary/" + p.date
                           : "workout-plan/" + p.id,
-                        p.type === "meal" && p.ref
-                          ? { date: p.date, meal: mealSlotNow(new Date(p.date + "T" + p.time)) }
-                          : undefined,
+                        planMealContext(p),
                       )
                     }
                   >

@@ -228,6 +228,30 @@
   gap: 6px;
 }
 
+.set-row .set-reps,
+.form .set-row .set-reps {
+  display: flex;
+  flex-direction: row;
+  gap: 5px;
+  align-items: center;
+}
+
+.set-row .set-reps input {
+  width: 76px;
+  padding: 6px 8px;
+  text-align: center;
+  font-size: 16px;
+}
+
+.workout-sets .set-row {
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.set-reps input:disabled {
+  opacity: 0.55;
+}
+
 .training-session .follow-clock {
   color: var(--green);
   line-height: 1.2;

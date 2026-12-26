@@ -19,6 +19,8 @@ export function weekStart(date) {
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 // An older profile can contain more than one reading for the same day.
 export const measuredDays = (weights) => [...new Map(weights.map((w) => [w.date, w])).values()];
+// Both the rolling trend and weekly report compare the displayed tenths of a kilogram.
+export const weightTenths = (n) => (n == null ? null : Math.round(Number(n.toFixed(6)) * 10));
 
 function referenceRange(days, key) {
   const values = days.map((d) => d.targets[key]).filter(Boolean);
@@ -153,11 +155,8 @@ function notesFor(w, prev) {
     if (w.weightAvg == null || prev.weightAvg == null) {
       notes.push(days + "两周各至少测量 2 天后再比较周平均体重。");
     } else {
-      // Compare the two displayed values, so rounding cannot reverse what
-      // the reader sees at a tenth of a kilogram.
-      const tenths = (n) => Math.round(Number(n.toFixed(6)) * 10);
-      const current = tenths(w.weightAvg);
-      const diff = current - tenths(prev.weightAvg);
+      const current = weightTenths(w.weightAvg);
+      const diff = current - weightTenths(prev.weightAvg);
       const amount = (Math.abs(diff) / 10).toFixed(1);
       notes.push(
         days +

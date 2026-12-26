@@ -320,6 +320,57 @@ test("new weigh-ins start empty and repeating a session keeps only moves, not co
   assert.equal(active.prescription[0].sets, 2);
   assert.equal((await read(p)).workouts.length, 1);
 });
+test("backfill actual sets, correct progress, then save individual reps after a reload", async (t) => {
+  const s = testProfile("logged-sets");
+  for (const date of [yesterday, today])
+    s.plans.push({
+      id: date,
+      type: "workout",
+      date,
+      time: "10:00",
+      title: "坐站",
+      training: { minutes: 10, moves: [{ exerciseId: "chair", sets: 3, reps: 10 }] },
+    });
+  const p = await visit(t, s, "workout-plan/" + yesterday, 320);
+  await click(p, "补记训练");
+  const dialog = p.getByRole("dialog");
+  const checks = dialog.getByRole("checkbox");
+  await dialog.locator("[name=duration]").fill("8");
+  await checks.nth(0).check();
+  await checks.nth(1).check();
+  await dialog.getByLabel(/第 2 组实际次数/).fill("8");
+  await fits(p);
+  await click(dialog, "确认保存");
+  await p.getByText(/部分完成/).waitFor();
+  let state = await read(p);
+  assert.equal(state.workouts[0].date, yesterday);
+  assert.deepEqual(
+    state.workouts[0].completedSets.map((m) => m.reps),
+    [10, 8],
+  );
+  await click(p, "更正组次");
+  await checks.nth(2).check();
+  await dialog.getByLabel(/第 2 组实际次数/).fill("10");
+  await click(dialog, "确认保存");
+  await dialog.waitFor({ state: "hidden" });
+  state = await read(p);
+  assert.equal(state.workouts.length, 1);
+  assert.equal(state.plans.find((plan) => plan.id === yesterday).done, true);
+  await p.goto(base + "workout-plan/" + today);
+  await click(p, "开始这次训练");
+  await btn(p, "完成这一组").first().click();
+  const actual = p.getByLabel(/第 1 组实际次数/);
+  await actual.fill("7");
+  await fits(p);
+  await p.reload();
+  assert.equal(await actual.inputValue(), "7");
+  await click(p, "结束并保存训练");
+  await click(p, "训练历史");
+  await p.getByText(/第1组 7次/).waitFor();
+  state = await read(p);
+  assert.equal(state.workouts.length, 2);
+  assert.equal(state.workouts.at(-1).prescription[0].reps, 10);
+});
 test("replace a model mismatch locally and add omitted items, without a second model request", async (t) => {
   const s = testProfile("ai");
   s.customFoods.push({

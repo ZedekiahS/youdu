@@ -82,6 +82,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
     const profiles = [latest, ...Object.values(latest.otherProfiles || {})];
     const snapshot = (profile) => {
       const copy = profileSnapshot(profile);
+      delete copy.activeWorkout;
       delete copy.recipeEdits;
       delete copy.syncEdits;
       delete copy.syncPendingUploads;
@@ -236,7 +237,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
               ...(now.reportDeletions || []),
               ...dropped.map((r) => ({ id: r.id, name: r.name })),
             ],
-            activeWorkout: now.activeWorkout,
+            activeWorkout: merged.activeWorkout ? now.activeWorkout : null,
             otherProfiles: now.otherProfiles,
           }));
         },
@@ -273,6 +274,8 @@ export function LanSync({ state, setState, getState, notify, update }) {
       if (known.profileId === entry.id || known.otherProfiles?.[entry.id])
         throw Error("本机已有这个档案，请切换到它再同步");
       const added = markSynced(data.state);
+      // Older previews also sent their paused timer. Never start it here.
+      delete added.activeWorkout;
       const warning = await writeReportFiles({
         files: data.files.map(decodeOriginal),
         operationId: uid(),

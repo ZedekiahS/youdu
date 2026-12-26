@@ -7,10 +7,27 @@ import {
   workoutRestoreConflict,
 } from "./record-history.js";
 import { Btn, Section, fmt } from "./ui";
-import { recipeById, foodById } from "./model";
+import { recipeById, foodById, exerciseById } from "./model";
+import { confirmRecovered, recoveredGroups } from "./recovered-records.js";
 import { amountUnit } from "./nutrition-core.js";
 import { recipeAmounts } from "./preparation-state.js";
 
+function setSummary(w) {
+  return w.completedSets?.length
+    ? " · " +
+        w.completedSets
+          .map(
+            (m) =>
+              (exerciseById[m.exerciseId]?.name || m.exerciseId) +
+              " 第" +
+              m.set +
+              "组 " +
+              m.reps +
+              "次",
+          )
+          .join("、")
+    : "";
+}
 function describeChange({ kind, id }, r) {
   if (kind === "shoppingServings") return r + " 份";
   if (kind === "weights") return r.date + " · " + r.value + " 千克";
@@ -27,7 +44,8 @@ function describeChange({ kind, id }, r) {
       " · " +
       r.duration +
       " 分钟" +
-      (r.sets || r.prescription ? " · " + r.sets + " 组" : "")
+      (r.sets || r.prescription ? " · " + r.sets + " 组" : "") +
+      setSummary(r)
     );
   if (kind === "pendingMeals")
     return [r.date, r.meal, r.title, r.amountText, r.note].filter(Boolean).join(" · ");
@@ -88,25 +106,49 @@ function EditedOptions({ group, state, index }) {
         <label key={value} className="check-row">
           <input type="radio" required name={"group" + index} value={value} />
           <span>
-            {(byDate ? state.weights.some((w) => w.id === record.id) : value === "local")
-              ? "本机"
-              : "同步副本"}{" "}
+            {group.recovered
+              ? record.id === id
+                ? "当前计入"
+                : "另一份记录"
+              : (byDate ? state.weights.some((w) => w.id === record.id) : value === "local")
+                ? "本机"
+                : "同步副本"}{" "}
             · {describeChange(group, record)}
           </span>
         </label>
       ))}
       {byDate && <p>未选中的读数会移到已删除记录，可恢复。</p>}
+      {group.recovered && (
+        <p>
+          这几条来自同一次{kind === "workouts" ? "训练" : "待核对饮食"}
+          。只计入选中的一条，其余保留在已删除记录里。
+        </p>
+      )}
     </fieldset>
   );
 }
 
+export function RecoveredReview({ kind, state, update, notify, compareId }) {
+  const groups = recoveredGroups(state, kind, compareId);
+  if (!groups.length) return null;
+  return (
+    <RecordReview
+      groups={groups}
+      state={state}
+      onConfirm={(choices) => {
+        if (update((s) => confirmRecovered(s, recoveredGroups(s, kind, compareId), choices)))
+          notify("已核对，统计只计入选中的记录");
+      }}
+    />
+  );
+}
 export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
   if (!groups?.length) return null;
   const edits = !!groups[0].options;
   return (
     <form
       className="form workout-review"
-      aria-label={edits ? "核对同步记录" : "核对重复训练"}
+      aria-label={edits ? (onCancel ? "核对同步记录" : "核对重复记录") : "核对重复训练"}
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
@@ -114,7 +156,11 @@ export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
       }}
     >
       {edits ? (
-        <p>请选择每一项要保留的版本。确认后会用选中的内容同步到两端。</p>
+        <p>
+          {onCancel
+            ? "请选择每一项要保留的版本。确认后会用选中的内容同步到两端。"
+            : "同一次记录只计入一条，请核对要保留的版本。"}
+        </p>
       ) : (
         <p>同一安排有多条完成记录。多记的会移到已删除记录，可恢复。确实练了多次可全部保留。</p>
       )}
@@ -133,6 +179,7 @@ export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
                   <span>
                     只留第 {index + 1} 条 · {w.date} · {w.duration} 分钟
                     {(w.sets > 0 || w.prescription) && " · " + w.sets + " 组"}
+                    {setSummary(w)}
                     {state.workouts.some((x) => x.id === w.id) ? "（本机已有）" : "（同步副本）"}
                   </span>
                 </label>
@@ -145,7 +192,7 @@ export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
           ))}
       <div className="workflow-actions">
         <Btn type="submit" disabled={busy}>
-          {onCancel ? "确认并继续同步" : "确认训练记录"}
+          {onCancel ? "确认并继续同步" : edits ? "确认保留记录" : "确认训练记录"}
         </Btn>
         {onCancel && (
           <Btn kind="secondary" type="button" onClick={onCancel} disabled={busy}>
@@ -198,6 +245,26 @@ export function DeletedRecords({ kind, state, update, notify }) {
           .slice()
           .reverse()
           .map((entry) => {
+            if (entry.duplicateOf && state[kind].some((r) => r.id === entry.duplicateOf))
+              return (
+                <div className="training-history" key={entry.record.id}>
+                  <p>{describeChange(entry, entry.record)}（未计入）</p>
+                  {entry.needsReview ? (
+                    <p>请在本页上方核对这条记录。</p>
+                  ) : (
+                    <details>
+                      <summary>重新选择版本</summary>
+                      <RecoveredReview
+                        kind={kind}
+                        state={state}
+                        update={update}
+                        notify={notify}
+                        compareId={entry.duplicateOf}
+                      />
+                    </details>
+                  )}
+                </div>
+              );
             const { record } = entry,
               conflict = workoutRestoreConflict(state, entry);
             return (

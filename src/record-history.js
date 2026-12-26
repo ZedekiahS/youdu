@@ -1,4 +1,4 @@
-import { remainingServings } from "./workflows.js";
+import { remainingServings, updateWorkoutPlan } from "./workflows.js";
 import { portionTolerance } from "./batch-portions.js";
 import { localDate } from "./day-clock.js";
 import { validDate } from "./validate-profile.js";
@@ -102,13 +102,11 @@ export function adjustBatch(state, { id, batchId, date, kind, batchPortions }) {
   return true;
 }
 function updatePlan(state, record) {
-  const plan = state.plans.find((p) => p.id === record.planId);
-  if (!plan) return;
-  const records = state.workouts.filter((w) => w.planId === plan.id);
-  plan.done = records.some(
-    (w) => !w.prescription || w.sets === w.prescription.reduce((n, m) => n + m.sets, 0),
-  );
-  plan.progress = plan.done ? "complete" : records.length ? "partial" : "pending";
+  if (record.planId)
+    updateWorkoutPlan(
+      state,
+      state.plans.find((p) => p.id === record.planId),
+    );
 }
 // Each device can finish a plan once while offline. A decision is valid only
 // for the same versions of the records the person reviewed.
@@ -175,6 +173,17 @@ export function restoreRecord(state, kind, id, { detachPlan = false } = {}) {
   const entry = state.deletedRecords[index],
     record = structuredClone(entry.record);
   if (state[kind].some((r) => r.id === id)) throw Error("这条记录已存在，不重复恢复");
+  if (
+    (entry.duplicateOf && state[kind].some((r) => r.id === entry.duplicateOf)) ||
+    (kind === "workouts" &&
+      state.workouts.some(
+        (w) => (w.recoveredSession || w.id) === (record.recoveredSession || record.id),
+      )) ||
+    (kind === "meals" &&
+      record.pendingOriginal?.id &&
+      state.meals.some((m) => m.pendingOriginal?.id === record.pendingOriginal.id))
+  )
+    throw Error("同一次记录已经计入，请先核对或删除当前版本，不重复恢复");
   if (detachPlan && kind === "workouts") record.planId = null;
   else {
     const conflict = workoutRestoreConflict(state, entry);
@@ -198,6 +207,7 @@ export function reviseRecord(state, kind, id, patch, now = new Date().toISOStrin
   ];
   if (kind === "meals") invalidateMeals(state, record.date, next.date);
   Object.assign(record, next, { corrections, updatedAt: now });
+  if (kind === "workouts") updatePlan(state, record);
   state[kind].sort((a, b) => a.date.localeCompare(b.date));
 }
 export function undoRecordCorrection(state, kind, id) {
@@ -211,5 +221,6 @@ export function undoRecordCorrection(state, kind, id) {
     ...structuredClone(last.before),
     corrections: record.corrections.slice(0, -1),
   };
+  if (kind === "workouts") updatePlan(state, state[kind][index]);
   state[kind].sort((a, b) => a.date.localeCompare(b.date));
 }

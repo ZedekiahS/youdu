@@ -233,21 +233,84 @@ export function sessionPrescription(session) {
     session.prescription || session.moves.map((exerciseId) => ({ exerciseId, sets: 2, reps: 5 }))
   );
 }
-export function finishTraining(state, date) {
+// Short sets count toward the actual workload but do not meet the full target.
+export function workoutComplete(record) {
+  if (!record.prescription) return true;
+  const moves = record.prescription;
+  if (record.sets !== moves.reduce((n, move) => n + move.sets, 0)) return false;
+  return (
+    !record.completedSets ||
+    record.completedSets.every(
+      (set) => set.reps >= moves.find((move) => move.exerciseId === set.exerciseId)?.reps,
+    )
+  );
+}
+export function updateWorkoutPlan(state, plan) {
+  if (!plan) return;
+  const records = state.workouts.filter((w) => w.planId === plan.id);
+  plan.done = records.some(workoutComplete);
+  plan.progress = plan.done ? "complete" : records.length ? "partial" : "pending";
+}
+export function trainingResult(prescription, checked, actualReps = {}) {
+  const completedSets = [];
+  for (const move of prescription) {
+    for (let i = 0; i < move.sets; i++) {
+      const key = move.exerciseId + "-" + i;
+      if (!checked.includes(key)) continue;
+      const reps = actualReps[key] ?? move.reps;
+      if (!Number.isInteger(reps) || reps < 1 || reps > 100)
+        throw Error("每组实际次数请填 1 至 100 的整数");
+      completedSets.push({ exerciseId: move.exerciseId, set: i + 1, reps, key });
+    }
+  }
+  if (!completedSets.length) throw Error("请先记录至少一组");
+  return {
+    completedSets,
+    sets: completedSets.length,
+    moves: [...new Set(completedSets.map((m) => m.exerciseId))],
+  };
+}
+function addTraining(state, record) {
+  if (
+    state.workouts.some((w) => w.id === record.id) ||
+    state.deletedRecords?.some((d) => d.kind === "workouts" && d.record.id === record.id)
+  )
+    throw Error("本次训练已有记录，请先核对训练历史或已删除记录");
+  state.workouts.push(record);
+  const plan = state.plans.find((p) => p.id === record.planId);
+  if (plan && (plan.revision || 0) === record.planRevision) updateWorkoutPlan(state, plan);
+}
+export function logPlannedTraining(state, planId, id, duration, actualReps) {
+  const plan = state.plans.find((p) => p.id === planId);
+  if (
+    !plan ||
+    !isStructuredPlan(plan) ||
+    plan.date > localDate() ||
+    plan.done ||
+    plan.skipped ||
+    state.activeWorkout?.planId === planId ||
+    state.workouts.some((w) => w.planId === planId)
+  )
+    throw Error("安排已变更或已有训练，请先核对");
+  const training = planTraining(plan);
+  addTraining(state, {
+    id,
+    planId,
+    planRevision: plan.revision || 0,
+    title: plan.title,
+    date: plan.date,
+    duration,
+    targetMinutes: training.minutes,
+    prescription: training.moves,
+    ...trainingResult(training.moves, Object.keys(actualReps), actualReps),
+    source: "补记训练",
+  });
+}
+export function finishTraining(state) {
   const s = state.activeWorkout;
   if (!s?.checked.length) return false;
   const prescription = sessionPrescription(s);
-  const completedSets = prescription
-    .flatMap((m) =>
-      Array.from({ length: m.sets }, (_, i) => ({
-        exerciseId: m.exerciseId,
-        set: i + 1,
-        reps: m.reps,
-        key: m.exerciseId + "-" + i,
-      })),
-    )
-    .filter((m) => s.checked.includes(m.key));
-  state.workouts.push({
+  addTraining(state, {
     id: s.id,
     planId: s.planId || null,
     planRevision: s.planRevision || 0,
@@ -256,19 +319,9 @@ export function finishTraining(state, date) {
     duration: Math.max(1, Math.round(sessionElapsed(s) / 60000)),
     targetMinutes: s.targetMinutes ?? 20,
     prescription: structuredClone(prescription),
-    completedSets,
-    sets: completedSets.length,
-    moves: [...new Set(completedSets.map((m) => m.exerciseId))],
+    ...trainingResult(prescription, s.checked, s.actualReps),
     source: "逐组记录",
   });
-  const plan = state.plans.find((p) => p.id === s.planId);
-  if (plan && (plan.revision || 0) === (s.planRevision || 0)) {
-    plan.progress =
-      completedSets.length === prescription.reduce((n, m) => n + m.sets, 0)
-        ? "complete"
-        : "partial";
-    plan.done = plan.progress === "complete";
-  }
   state.activeWorkout = null;
   return true;
 }
@@ -331,6 +384,7 @@ export function portionItems(batch, portion) {
 export function toggleTrainingSet(session, key, now = Date.now()) {
   if (session.checked.includes(key)) {
     session.checked = session.checked.filter((k) => k !== key);
+    delete session.actualReps?.[key];
     if (session.manualRest?.key === key) delete session.manualRest;
   } else {
     session.checked.push(key);

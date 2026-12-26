@@ -4,7 +4,8 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { preview } from "vite";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
+import foods from "../../src/foods.json" with { type: "json" };
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -242,6 +243,106 @@ test("a lost reply for a corrected total does not swallow later drinks from eith
     await page.reload();
     await page.getByText("750 毫升已记录").waitFor();
   }
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});
+
+test("an old duplicated session and breakfast can be reviewed, backed up and synced to a new device", async (t) => {
+  const a = await device(),
+    b = await device({ viewport: { width: 390, height: 844 } });
+  t.after(() => Promise.all([a.context.close(), b.context.close()]));
+  const date = "2025-01-02",
+    title = "家中坐站",
+    prescription = [{ exerciseId: "chair", sets: 2, reps: 10 }];
+  const workouts = [2, 1].map((sets) => ({
+    id: "session",
+    date,
+    title,
+    sets,
+    duration: sets,
+    prescription,
+    completedSets: Array.from({ length: sets }, (_, i) => ({
+      exerciseId: "chair",
+      set: i + 1,
+      reps: 10,
+      key: "chair-" + i,
+    })),
+  }));
+  const meals = ["a", "b"].map((id) => ({
+    id,
+    date,
+    meal: "早餐",
+    title: "鸡蛋",
+    pendingOriginal: { id: "original", date, title: "鸡蛋", meal: "早餐", amountText: "100 克" },
+    items: [{ foodId: "egg", grams: 100, snapshot: foods.find((f) => f.id === "egg") }],
+  }));
+  const state = {
+    version: 2,
+    profileId: "legacy",
+    profile: { name: "旧训练和早餐" },
+    workouts,
+    meals,
+    activeWorkout: {
+      id: "session",
+      date,
+      startedAt: 1000,
+      pausedAt: 2000,
+      prescription,
+      checked: ["chair-0"],
+    },
+  };
+  await a.page.getByLabel("导入有度备份").setInputFiles({
+    name: "old.backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ format: "youdu-backup", version: 2, state, files: [] })),
+  });
+  await a.page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await a.page.goto(base + "workout");
+  await a.page.getByRole("button", { name: "训练历史" }).click();
+  const review = a.page.getByRole("form", { name: "核对重复记录" });
+  await review.getByRole("radio", { name: /2 组/ }).check();
+  await review.getByRole("button", { name: "确认保留记录" }).click();
+  await review.waitFor({ state: "hidden" });
+  await a.page.goto(base + "settings");
+  await connect(a.page);
+  await sync(a.page);
+  await connect(b.page);
+  await b.page
+    .locator(".source-row")
+    .filter({ hasText: "旧训练和早餐" })
+    .getByRole("button", { name: "加到本机" })
+    .click();
+  await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
+  await sync(b.page);
+  await sync(a.page);
+  const download = b.page.waitForEvent("download");
+  await b.page.getByRole("button", { name: "导出备份（含报告原件）" }).click();
+  const file = await (await download).path();
+  const copy = JSON.parse(await readFile(file, "utf8")).state;
+  assert.deepEqual(
+    copy.workouts.map((w) => w.sets),
+    [2],
+  );
+  assert.equal(copy.meals.length, 1);
+  assert.equal(copy.deletedRecords.length, 2);
+  assert.ok(!copy.activeWorkout);
+  await b.page.getByLabel("导入有度备份").setInputFiles(file);
+  await b.page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await b.page.reload();
+  await b.page.goto(base + "food/diary/" + date);
+  await b.page.locator(".diary-entry").getByText(/143/).waitFor();
+  assert.equal(await b.page.locator(".diary-entry").count(), 1);
+  await b.page.goto(base + "workout");
+  await b.page.getByRole("button", { name: "训练历史" }).click();
+  await b.page.locator(".training-history").first().getByText(/2 组/).waitFor();
+  await b.page.getByText("查看并恢复", { exact: true }).click();
+  await b.page.getByText("重新选择版本", { exact: true }).click();
+  const again = b.page.getByRole("form", { name: "核对重复记录" });
+  await again.getByRole("radio", { name: /1 组/ }).check();
+  await again.getByRole("button", { name: "确认保留记录" }).click();
+  await b.page.reload();
+  await b.page.getByRole("button", { name: "训练历史" }).click();
+  await b.page.locator(".training-history").first().getByText(/1 组/).waitFor();
+  assert.equal(await b.page.locator(".training-history:visible").count(), 1);
   assert.deepEqual([...a.errors, ...b.errors], []);
 });
 

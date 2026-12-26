@@ -11,7 +11,13 @@ import {
   reviewLabels,
 } from "./quick-log.js";
 import { gramsForServings } from "./workflows";
-import { amountUnit, contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
+import {
+  amountUnit,
+  contributions,
+  nutrientLabels,
+  nutrientReading,
+  revisionOf,
+} from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 const displayAmount = (grams) => (grams > 0 && grams < 0.001 ? "< 0.001" : fmt(grams, 3));
 export function MealPage({ state, route, go, open, update, notify }) {
@@ -96,13 +102,12 @@ export function MealPage({ state, route, go, open, update, notify }) {
 }
 export function NutrientTrace({ state, route, go }) {
   const key = route[1] in nutrientLabels ? route[1] : "kcal",
-    unit = key === "kcal" ? "千卡" : key === "sodium" ? "毫克" : "克",
     from = route[2] || dateOffset(-6),
     to = route[3] || TODAY,
     progress = from === dateOffset(-13, to) ? "progress/14" : "progress";
   const meals = state.meals.filter((m) => m.date >= from && m.date <= to),
     rows = contributions(meals, key, foodById),
-    n = totals(meals.flatMap((m) => m.items));
+    { amount, text, unit } = nutrientReading(totals(meals.flatMap((m) => m.items)), key);
   return (
     <>
       <button className="back-link" onClick={() => go(progress)}>
@@ -114,7 +119,11 @@ export function NutrientTrace({ state, route, go }) {
       </p>
       <PendingNotice state={state} from={from} to={to} />
       <Section
-        title={rows.length ? `已记录合计：${fmt(n[key], 1)} ${unit}` : "暂无已核对的营养数据"}
+        title={
+          rows.length
+            ? `已记录合计：${text}${amount == null ? "" : " " + unit}`
+            : "暂无已核对的营养数据"
+        }
         sub="缺失字段不按零补齐；此处不是全天摄入或目标建议"
       >
         {!rows.length && (

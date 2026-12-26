@@ -1,3 +1,9 @@
+import { mealSlotNow } from "./day-clock.js";
+
+export function planMealContext(plan) {
+  if (plan.type === "meal" && plan.ref)
+    return { date: plan.date, meal: mealSlotNow(new Date(plan.date + "T" + plan.time)) };
+}
 export function planStatus(p) {
   if (p.skipped) return "已跳过";
   if (p.type === "meal") return `${p.done ? "安排已完成" : "待执行"} · 摄入请在日记核对`;

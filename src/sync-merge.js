@@ -9,6 +9,15 @@
 import { validateProfileRecords } from "./validate-profile.js";
 import { batchReservations } from "./batch-portions.js";
 import { resolveWorkoutDuplicates, workoutDuplicates } from "./record-history.js";
+import {
+  confirmRecovered,
+  nextChangeTime,
+  recoverDuplicates,
+  recoveredGroups,
+  separateFinishes,
+  stampOf,
+} from "./recovered-records.js";
+import { workoutComplete } from "./workflows.js";
 
 export const SYNC_LISTS = [
   "batchAdjustments",
@@ -170,16 +179,8 @@ const dayRecords = (s, date) =>
       (s[k] || []).filter((r) => r.date === date).sort((a, b) => a.id.localeCompare(b.id)),
     ),
   );
-const stampOf = (r) =>
-  r?.syncAt || r?.updatedAt || r?.corrections?.at(-1)?.changedAt || r?.createdAt || "";
 const deletedByKey = (s) =>
   new Map((s.deletedRecords || []).map((d) => [key(d.kind, d.record?.id), d]));
-const nextChangeTime = (now, ...prior) => {
-  const last = prior.sort().at(-1);
-  if (!last || last < now) return now;
-  const ms = Date.parse(last);
-  return Number.isFinite(ms) ? new Date(ms + 1).toISOString() : now;
-};
 const datedSort = (list) =>
   list.every((r) => typeof r.date === "string")
     ? list.sort((a, b) => a.date.localeCompare(b.date))
@@ -198,6 +199,8 @@ export function mergeProfiles(
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
+  recoverDuplicates(out);
+  recoverDuplicates(theirs);
   const counts = { added: 0, updated: 0, removed: 0 };
   const decisions = [];
   // A choice only applies to the two versions the person actually reviewed.
@@ -238,6 +241,11 @@ export function mergeProfiles(
   const ourDeleted = deletedByKey(out),
     theirDeleted = deletedByKey(theirs);
   const keptDeleted = (out.deletedRecords || []).filter((d) => !SYNC_LISTS.includes(d.kind));
+  const reviewedSessions = new Set(
+    [...ourDeleted.values(), ...theirDeleted.values()]
+      .filter((d) => d.kind === "workouts" && d.duplicateOf)
+      .map((d) => d.duplicateOf),
+  );
   const mergedDeleted = [];
   for (const kind of SYNC_LISTS) {
     const ours = new Map((out[kind] || []).map((r) => [r.id, r])),
@@ -263,6 +271,10 @@ export function mergeProfiles(
       if (best.live && ours.has(id) && their.has(id)) {
         const a = ours.get(id),
           b = their.get(id);
+        if (kind === "workouts" && !reviewedSessions.has(id) && separateFinishes(a, b)) {
+          list.push(a, b);
+          continue;
+        }
         const decision = chooseEdit(kind, id, a, b, stampOf(a), stampOf(b));
         if (decision) {
           best = { ...decision, live: decision.mine ? a : b };
@@ -271,11 +283,9 @@ export function mergeProfiles(
       }
       if (best.live) {
         list.push(best.live);
-        if (!ours.has(id)) counts.added++;
-        else if (!best.mine && sig(best.live) !== sig(ours.get(id))) counts.updated++;
+        if (ours.has(id) && !best.mine && sig(best.live) !== sig(ours.get(id))) counts.updated++;
       } else {
         if (best.gone) mergedDeleted.push(best.gone);
-        if (ours.has(id)) counts.removed++;
       }
     }
     // Local order first, then new records; dated lists stay in date order.
@@ -283,6 +293,18 @@ export function mergeProfiles(
     out[kind] = datedSort(list.sort((a, b) => order.get(a.id) - order.get(b.id)));
   }
   out.deletedRecords = [...keptDeleted, ...mergedDeleted];
+  // Match answers to a pending intake before calculating shared batch usage.
+  // A stale paused timer may also have been completed by the other device.
+  recoverDuplicates(out);
+  const recovered = [...recoveredGroups(out, "workouts"), ...recoveredGroups(out, "meals")];
+  if (recovered.length) {
+    if (recovered.some((group) => !choices.has(group.key))) {
+      const error = Error("同一次记录有不同内容，请核对后再同步。");
+      error.recordConflicts = recovered;
+      throw error;
+    }
+    confirmRecovered(out, recovered, choices, now);
+  }
   const conflicts = workoutDuplicates(out);
   if (conflicts.some((c) => !choices.has(c.key))) {
     const e = Error("同一项训练安排有多条完成记录，请核对后再同步。两边资料都未改动。");
@@ -292,13 +314,6 @@ export function mergeProfiles(
   for (const group of conflicts) {
     const choice = choices.get(group.key);
     resolveWorkoutDuplicates(out, group, choice, now);
-    if (choice !== "all") {
-      for (const w of group.records)
-        if ("keep:" + w.id !== choice) {
-          if (local.workouts.some((entry) => entry.id === w.id)) counts.removed++;
-          else counts.added--;
-        }
-    }
   }
   // Interactive sync asks before discarding different measurements. Identical
   // readings keep the newest and leave the other recoverable.
@@ -332,9 +347,13 @@ export function mergeProfiles(
           record: w,
           deletedAt: nextChangeTime(now, stampOf(w)),
         });
-        if (local.weights.some((x) => x.id === w.id)) counts.removed++;
-        else counts.added--;
       }
+  }
+  // Count only records that survive duplicate resolution and review.
+  for (const kind of SYNC_LISTS) {
+    const existing = new Set((local[kind] || []).map((r) => r.id));
+    for (const row of out[kind]) if (!existing.delete(row.id)) counts.added++;
+    counts.removed += existing.size;
   }
   const ourStamps = out.syncStamps || {},
     theirStamps = theirs.syncStamps || {};
@@ -388,6 +407,15 @@ export function mergeProfiles(
     const error = Error("两端对同一项有不同记录，请选择要保留的内容。两边资料都未改动。");
     error.recordConflicts = decisions;
     throw error;
+  }
+  const byPlan = new Map(
+    out.workouts.filter((w) => w.planId && w.prescription).map((w) => [w.planId, w]),
+  );
+  for (const plan of out.plans) {
+    const w = byPlan.get(plan.id);
+    if (!w || (plan.revision || 0) !== (w.planRevision || 0)) continue;
+    plan.done = workoutComplete(w);
+    plan.progress = plan.done ? "complete" : "partial";
   }
   // Water is usually added in steps, so two devices adding 100 and 200 ml must
   // both count. Each side is compared with the amount in the computer's copy it

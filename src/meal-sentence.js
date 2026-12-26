@@ -6,9 +6,13 @@ import { recipeAmounts } from "./preparation-state.js";
 import { cookedPortion, portionItems, remainingGrams, remainingServings } from "./workflows.js";
 
 const SLOTS = ["早餐", "午餐", "晚餐", "加餐"],
-  RECIPE = "recipe:",
-  positive = (n) => Number.isFinite(n) && n > 0 && n <= 10000;
+  RECIPE = "recipe:";
 export const isRecipe = (id) => id.startsWith(RECIPE);
+
+function readAmount(n, estimated) {
+  if (!Number.isFinite(n) || n <= 0 || n > 10000) return null;
+  return estimated === false ? n : Math.round(n);
+}
 
 // Structured output fixes the shape; the values are still checked here.
 // `fallback` is the day being recorded when the sentence names none.
@@ -26,8 +30,8 @@ export function readMeal(reply, today, fallback = today, slot = "午餐") {
           String(i.amountText || "")
             .trim()
             .slice(0, 100) || "未说明",
-        grams: positive(i.grams) ? Math.round(i.grams) : null,
-        ml: positive(i.ml) ? Math.round(i.ml) : null,
+        grams: readAmount(i.grams, i.estimated),
+        ml: readAmount(i.ml, i.estimated),
         estimated: i.estimated !== false,
         terms: [
           ...new Set(

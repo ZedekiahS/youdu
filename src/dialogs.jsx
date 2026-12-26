@@ -27,10 +27,19 @@ import {
   profileWriter,
   STORE_KEY,
 } from "./model";
-import { cookedPortion, gramsForServings, remainingServings, portionItems } from "./workflows";
+import {
+  cookedPortion,
+  gramsForServings,
+  remainingServings,
+  portionItems,
+  logPlannedTraining,
+  planTraining,
+  trainingResult,
+} from "./workflows";
 import { PortionInput } from "./PortionInput";
 import { estimateTargets, ACTIVITY } from "./targets.js";
 import { LabelFoodForm } from "./LabelFood";
+import { WorkoutSets } from "./WorkoutSets";
 import { MealPicker } from "./MealPicker";
 import { BackupCapacity, VolumeDownloads } from "./BackupControls";
 import { amountUnit, nutrientReading } from "./nutrition-core.js";
@@ -41,6 +50,8 @@ const titles = {
   water: "记录饮水",
   activity: "记录活动",
   workoutDuration: "更正训练时长",
+  editWorkout: "更正训练记录",
+  logWorkout: "补记训练",
   plan: "添加计划",
   editPlan: "修改计划",
   report: "保存身体资料",
@@ -363,6 +374,26 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       save((s) => {
         reviseRecord(s, "workouts", modal.entry.id, { duration: Number(f.duration) });
       }, "实际时长已更正，周报已更新");
+    if (modal.type === "logWorkout" || modal.type === "editWorkout") {
+      const actual = Object.fromEntries(
+        Object.keys(f)
+          .filter((k) => k.startsWith("reps-"))
+          .map((k) => [k.slice(5), Number(f[k])]),
+      );
+      if (!Object.keys(actual).length) return setError("请先勾选至少一组");
+      save(
+        (s) => {
+          const duration = Number(f.duration);
+          if (modal.plan) logPlannedTraining(s, modal.plan.id, entryId.current, duration, actual);
+          else
+            reviseRecord(s, "workouts", modal.entry.id, {
+              ...trainingResult(modal.entry.prescription, Object.keys(actual), actual),
+              duration,
+            });
+        },
+        modal.plan ? "训练已补记，计划进度已更新" : "训练已更正，相关汇总已重算",
+      );
+    }
     if (modal.type === "activity")
       save((s) => {
         if (modal.planId) {
@@ -854,10 +885,13 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           )}
         </>
       )}
-      {modal.type === "workoutDuration" && (
+      {["workoutDuration", "logWorkout", "editWorkout"].includes(modal.type) && (
         <>
           <p>
-            {modal.entry.date} · {modal.entry.title} · {modal.entry.sets} 组
+            {(modal.plan || modal.entry).date} · {(modal.plan || modal.entry).title}
+            {modal.type === "workoutDuration" &&
+              modal.entry.sets > 0 &&
+              " · " + modal.entry.sets + " 组"}
           </p>
           <label>
             实际时长（分钟）
@@ -866,10 +900,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               type="number"
               min="1"
               max="1440"
-              defaultValue={modal.entry.duration}
+              defaultValue={modal.entry?.duration}
               required
             />
           </label>
+          {modal.type !== "workoutDuration" && (
+            <WorkoutSets
+              prescription={modal.plan ? planTraining(modal.plan).moves : modal.entry.prescription}
+              completedSets={modal.entry?.completedSets}
+            />
+          )}
         </>
       )}
       {modal.type === "activity" && (

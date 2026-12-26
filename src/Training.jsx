@@ -1,6 +1,13 @@
 import { planStatus } from "./plan-state.js";
 import { sessionElapsed, pauseSession, resumeSession, restSeconds } from "./follow-clock.js";
-import { RemoveRecord, DeletedRecords, RecordReview, UndoCorrection } from "./RecordRecovery";
+import {
+  RemoveRecord,
+  DeletedRecords,
+  RecordReview,
+  RecoveredReview,
+  UndoCorrection,
+} from "./RecordRecovery";
+import { SetReps } from "./WorkoutSets";
 import { workoutDuplicates, resolveWorkoutDuplicates } from "./record-history.js";
 import { WorkoutBuilder } from "./WorkoutBuilder";
 import { FollowAlong } from "./FollowAlong";
@@ -232,6 +239,7 @@ export function WorkoutPage({ state, go, open, update, notify }) {
       ) : (
         <>
           <Section title="实际完成的活动">
+            <RecoveredReview kind="workouts" state={state} update={update} notify={notify} />
             <RecordReview
               groups={workoutDuplicates(state)}
               state={state}
@@ -275,6 +283,14 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                     ))}
                     <div className="workflow-actions record-actions">
                       <RepeatButton record={w} update={update} go={go} notify={notify} />
+                      {w.prescription && (
+                        <button
+                          className="text-link"
+                          onClick={() => open("editWorkout", { entry: w })}
+                        >
+                          更正组次
+                        </button>
+                      )}
                       <button
                         className="text-link"
                         onClick={() => open("workoutDuration", { entry: w })}
@@ -376,6 +392,22 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
               记录实际活动
             </Btn>
           )}
+          {plan &&
+            structured &&
+            plan.date <= TODAY &&
+            !plan.done &&
+            !plan.skipped &&
+            !records.length &&
+            state.activeWorkout?.planId !== plan.id && (
+              <Btn kind="secondary" onClick={() => open("logWorkout", { plan })}>
+                补记训练
+              </Btn>
+            )}
+          {records.length === 1 && records[0].prescription && (
+            <Btn kind="secondary" onClick={() => open("editWorkout", { entry: records[0] })}>
+              更正组次
+            </Btn>
+          )}
           {plan && state.demo && (
             <Btn kind="secondary" onClick={() => go("assistant/plan/" + plan.id)}>
               讨论这次训练
@@ -451,7 +483,7 @@ export function SessionPage({ state, go, update, notify }) {
     }
     if (
       !update((s) => {
-        finishTraining(s, TODAY);
+        finishTraining(s);
       })
     )
       return;
@@ -545,7 +577,7 @@ export function SessionPage({ state, go, update, notify }) {
           <Section
             key={m.exerciseId}
             title={exerciseById[m.exerciseId].name}
-            sub={exerciseById[m.exerciseId].equipment}
+            sub={exerciseById[m.exerciseId].equipment + " · 计划每组 " + m.reps + " 次"}
             action={
               <div className="workflow-actions">
                 <button className="text-link" onClick={() => setPreview(m.exerciseId)}>
@@ -563,28 +595,45 @@ export function SessionPage({ state, go, update, notify }) {
                 {previous.get(m.exerciseId).reps} 次
               </p>
             )}
-            {Array.from({ length: m.sets }, (_, i) => (
-              <div className="set-row" key={i}>
-                <span>第 {i + 1} 组</span>
-                <strong>{m.reps} 次</strong>
-                <button
-                  className={`set-check ${session.checked.includes(m.exerciseId + "-" + i) ? "done" : ""}`}
-                  aria-pressed={session.checked.includes(m.exerciseId + "-" + i)}
-                  onClick={() => {
-                    const time = Date.now();
-                    if (
-                      update((s) =>
-                        toggleTrainingSet(s.activeWorkout, m.exerciseId + "-" + i, time),
-                      )
-                    )
-                      setNow(time);
-                  }}
-                >
-                  {session.checked.includes(m.exerciseId + "-" + i) ? "已完成" : "完成这一组"}
-                  <Check size={18} />
-                </button>
-              </div>
-            ))}
+            {Array.from({ length: m.sets }, (_, i) => {
+              const key = m.exerciseId + "-" + i,
+                checked = session.checked.includes(key);
+              return (
+                <div className="set-row" key={key}>
+                  <span>第 {i + 1} 组</span>
+                  {checked ? (
+                    <SetReps
+                      move={m}
+                      index={i}
+                      value={session.actualReps?.[key]}
+                      form="session-sets"
+                      onChange={(e) => {
+                        if (!e.target.validity.valid) return;
+                        const reps = e.target.valueAsNumber;
+                        update((s) => {
+                          s.activeWorkout.actualReps ||= {};
+                          s.activeWorkout.actualReps[key] = reps;
+                        });
+                      }}
+                    />
+                  ) : (
+                    <strong>{m.reps} 次</strong>
+                  )}
+                  <button
+                    className={`set-check ${checked ? "done" : ""}`}
+                    aria-pressed={checked}
+                    onClick={() => {
+                      const time = Date.now();
+                      if (update((s) => toggleTrainingSet(s.activeWorkout, key, time)))
+                        setNow(time);
+                    }}
+                  >
+                    {checked ? "已完成" : "完成这一组"}
+                    <Check size={18} />
+                  </button>
+                </div>
+              );
+            })}
             {!session.checked.some((k) => k.startsWith(m.exerciseId + "-")) && (
               <label className="swap-move">
                 <ArrowsClockwise size={17} />
@@ -621,16 +670,21 @@ export function SessionPage({ state, go, update, notify }) {
           </Section>
         ))}
       {!session.follow && (
-        <div className="session-bottom">
+        <form id="session-sets" className="session-bottom" onSubmit={(e) => e.preventDefault()}>
           <span>
             <Clock size={18} />
             {rest ? `休息计时 ${rest} 秒` : "按自己的节奏休息"}
           </span>
-          <Btn onClick={finish}>
+          <Btn
+            type="button"
+            onClick={(e) => {
+              if (e.currentTarget.form.reportValidity()) finish();
+            }}
+          >
             结束并保存训练
             <Check size={19} />
           </Btn>
-        </div>
+        </form>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { weightAverages, weightTrend } from "../src/weight-trend.js";
+import { weeklyReport } from "../src/weekly-report.js";
 const w = (date, value) => ({ date, value });
 const weights = [
   w("2026-11-28", 73.2),
@@ -40,4 +41,21 @@ test("the distance to the goal matches the average and goal shown on screen", ()
   assert.deepEqual([above.average, above.toGoal], [71.6, -1.6]);
   assert.equal(pair(69.9, 70.1, 70).toGoal, 0);
   assert.equal(pair(127.9, 128, 128).average, 128);
+});
+
+test("trend and weekly report compare the same displayed averages and goal distances", () => {
+  const dates = ["2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20"];
+  for (const [values, change, note] of [
+    [[69.8, 69.9, 69.9, 69.9], 0, /与上周持平/],
+    [[70, 70, 70, 70.1], 0.1, /比上周平均高 0\.1 千克/],
+  ]) {
+    const readings = dates.map((date, i) => w(date, values[i]));
+    const state = { weights: readings, profile: {}, meals: [], workouts: [], plans: [] };
+    const report = weeklyReport(state, "2026-12-14", "2026-12-20");
+    assert.match(report.notes.at(-1), note);
+    const trend = weightTrend(readings, 65);
+    assert.equal(trend.change, change);
+    assert.equal(trend.closer, change === 0 ? 0 : -0.1);
+    assert.equal(weightTrend(readings, 75).closer, change);
+  }
 });

@@ -179,13 +179,25 @@ function record(kind, r, state, history = false) {
     labelFood(r);
   }
   if (kind === "workouts") {
+    if (
+      r.recoveredSession != null &&
+      (typeof r.recoveredSession !== "string" || !r.recoveredSession)
+    )
+      fail("原训练编号无效");
     if (!validDate(r.date) || !positive(r.duration) || !Number.isInteger(r.sets) || r.sets < 0)
       fail("活动时间或组数无效");
     if (r.moves && (!Array.isArray(r.moves) || r.moves.some((id) => !exerciseIds.has(id))))
       fail("活动包含无法识别的动作");
     if (r.prescription) {
       const keys = moves(r.prescription);
-      if (!Array.isArray(r.completedSets) || r.completedSets.some((m) => !keys.has(m.key)))
+      if (
+        !Array.isArray(r.completedSets) ||
+        r.completedSets.some(
+          (m) =>
+            !keys.has(m?.key) ||
+            (m.reps != null && (!Number.isInteger(m.reps) || m.reps < 1 || m.reps > 100)),
+        )
+      )
         fail("实际完成组与训练快照不符");
     }
   }
@@ -446,6 +458,13 @@ export function validateProfileRecords(s) {
   const deleted = new Set();
   for (const d of s.deletedRecords) {
     if (!d || !recordLists.includes(d.kind)) fail("已删除记录无效");
+    if (
+      d.duplicateOf != null &&
+      (!["meals", "workouts"].includes(d.kind) ||
+        typeof d.duplicateOf !== "string" ||
+        !d.duplicateOf)
+    )
+      fail("重复记录的关联编号无效");
     record(d.kind, d.record, s);
     const key = d.kind + ":" + d.record.id;
     if (deleted.has(key) || s[d.kind].some((r) => r.id === d.record.id))
@@ -471,6 +490,15 @@ export function validateProfileRecords(s) {
       active.checked.some((k) => !keys.has(k))
     )
       fail("已完成组与训练安排不符");
+    if (
+      active.actualReps != null &&
+      (typeof active.actualReps !== "object" ||
+        Array.isArray(active.actualReps) ||
+        Object.entries(active.actualReps).some(
+          ([key, n]) => !active.checked.includes(key) || !Number.isInteger(n) || n < 1 || n > 100,
+        ))
+    )
+      fail("实际次数与已完成组不符");
     const rest = active.manualRest;
     if (rest && (!active.checked.includes(rest.key) || !positive(rest.untilElapsed)))
       fail("休息计时与已完成组不符");

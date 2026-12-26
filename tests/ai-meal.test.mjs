@@ -268,6 +268,23 @@ test("a reading is checked before it reaches the form", () => {
   assert.equal(amountFor({ grams: 200, ml: null }, { basisUnit: "ml" }), "");
 });
 
+test("explicit weights and volumes keep their decimals, estimates still round", () => {
+  const { items } = readMeal(
+    {
+      items: [
+        { name: "食盐", grams: 1.5, estimated: false },
+        { name: "生抽", ml: 2.75, estimated: false },
+        { name: "牛奶", grams: 252.7, ml: 250.3, estimated: true },
+      ],
+    },
+    "2026-12-26",
+  );
+  assert.equal(amountFor(items[0], { basisUnit: "g" }), 1.5);
+  assert.equal(amountFor(items[1], { basisUnit: "ml" }), 2.75);
+  assert.equal(amountFor(items[1], { basisUnit: "g" }), "");
+  assert.deepEqual([items[2].grams, items[2].ml], [253, 250]);
+});
+
 test("candidates mix recipes and every search term, and only offered picks count", () => {
   const entries = Array.from({ length: 40 }, (_, i) => ({
     id: "f" + i,

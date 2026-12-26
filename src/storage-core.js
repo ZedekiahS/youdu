@@ -2,6 +2,7 @@ import { validateProfileRecords, validDate } from "./validate-profile.js";
 import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
 import { reportCrc32 } from "./report-files.js";
+import { recoverDuplicates } from "./recovered-records.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
   "batchAdjustments",
@@ -106,6 +107,7 @@ export function migrateState(input, id = "legacy-local", route) {
   s.settings.cloudAI = false;
   s.settings.sync = false;
   for (const k of owned) for (const r of s[k] || []) r.ownerId ||= s.profileId;
+  recoverDuplicates(s);
   return s;
 }
 export function profileSnapshot(s) {
@@ -120,6 +122,7 @@ export function profileSnapshot(s) {
 // A single-profile backup reserves other members' allocations without exporting their records.
 export function backupSnapshot(state) {
   const copy = profileSnapshot(state);
+  recoverDuplicates(copy);
   delete copy.recipeEdits;
   delete copy.syncEdits;
   delete copy.syncPendingUploads;

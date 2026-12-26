@@ -74,6 +74,53 @@ test("today fits narrow screens and carries its selected day into planning", asy
   }
 });
 
+test("Today opens recipe plans on the scheduled day and meal, including future plans", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    timezoneId: "UTC",
+  });
+  t.after(() => context.close());
+  const { page, errors } = await open(context);
+  await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
+  await page.evaluate(() => {
+    const key = "youdu-disposable-prototype-v1-qa";
+    const saved = JSON.parse(localStorage.getItem(key));
+    saved.state.plans = ["2026-12-01", "2026-12-03"].map((date) => ({
+      id: date,
+      date,
+      time: "09:00",
+      type: "meal",
+      title: "番茄炒蛋",
+      ref: "tomato-eggs",
+    }));
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  for (const date of ["2026-12-03", "2026-12-01"]) {
+    await page.getByRole("button", { name: date + "，有安排" }).click();
+    await page.locator(".agenda-entry", { hasText: "番茄炒蛋" }).click();
+    await page.getByRole("button", { name: "记录我吃的" }).click();
+    assert.equal(await dialog.locator("[name=date]").inputValue(), date);
+    assert.equal(await dialog.locator("[name=meal]").inputValue(), "早餐");
+    if (date === "2026-12-03") {
+      await dialog.getByText("未来的计划不能提前记为已吃。").waitFor();
+      assert.ok(await dialog.locator("[name=date]").evaluate((el) => el.validity.rangeOverflow));
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await page.goto(base + "today");
+    } else {
+      await dialog.getByRole("button", { name: "确认保存" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.goto(base + "food/diary/" + date);
+      await page
+        .locator(".diary-meals section", { hasText: "早餐" })
+        .locator(".diary-entry", { hasText: "番茄炒蛋" })
+        .waitFor();
+    }
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("water entry shows the saved total for the selected day, including corrections", async (t) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   t.after(() => context.close());
@@ -533,6 +580,65 @@ test("a personal recipe with a liquid label keeps its weighed family portions th
   await page.getByText("75 克尚可记录").waitFor();
   await click("查看原菜谱");
   assert.equal(await page.getByLabel("青禾燕麦饮用量").inputValue(), "150");
+  assert.deepEqual(errors, []);
+});
+
+test("Next reaches the last cooking step before saving a backdated weighed batch for two people", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    timezoneId: "UTC",
+  });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "settings");
+  await page.clock.setFixedTime(new Date("2026-12-02T23:59:00Z"));
+  await createFamily(page);
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto(base + "recipe/tomato-eggs");
+  await click("开始做菜");
+  await click("下一步");
+  await click("下一步");
+  const date = page.getByLabel("制作日期", { exact: true });
+  await page.locator("#cooked-weight, .batch-total").first().waitFor();
+  assert.equal(await page.locator("#cooked-weight").count(), 1);
+  assert.equal(await date.inputValue(), "2026-12-02");
+  await date.fill("2026-12-03");
+  assert.ok(await date.evaluate((el) => el.validity.rangeOverflow));
+  await click("完成制作，先保存");
+  const day = "2026-12-01";
+  await date.fill(day);
+  const weight = page.locator('[name="cookedGrams"]');
+  await weight.fill("500.01");
+  assert.ok(await page.getByRole("button", { name: "完成制作，先保存" }).isDisabled());
+  await weight.fill("500");
+  await click("上一步");
+  await click("下一步");
+  await page.clock.setFixedTime(new Date("2026-12-03T00:01:00Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.equal(await date.getAttribute("max"), "2026-12-03");
+  assert.equal(await date.inputValue(), day);
+  assert.equal(await weight.inputValue(), "500");
+  await click("完成制作，先保存");
+  await page.getByText("500 克尚可记录").waitFor();
+  await click("记录这次吃了多少");
+  const dialog = page.getByRole("dialog");
+  assert.equal(await dialog.locator("[name=date]").getAttribute("min"), day);
+  await dialog.locator("[name=date]").fill(day);
+  await dialog.locator("[name=meal]").selectOption("晚餐");
+  await dialog.locator("[name=portion]").fill("125");
+  await click("确认保存");
+  await page.getByText("375 克尚可记录").waitFor();
+  await click("为家人记录");
+  assert.equal(await page.locator("[name=date]").getAttribute("min"), day);
+  await page.locator("[name=date]").fill(day);
+  await page.locator("[name=meal]").selectOption("晚餐");
+  await page.locator("[name=portion]").fill("125");
+  await page.getByLabel("已经得到同意").check();
+  await click("保存这位成员的份量");
+  await page.getByText("250 克尚可记录").waitFor();
+  await page.reload();
+  await page.getByText("250 克尚可记录").waitFor();
+  for (const name of ["小清", "小禾"])
+    await page.getByText(name + " · " + day + " · 晚餐").waitFor();
   assert.deepEqual(errors, []);
 });
 
@@ -1345,6 +1451,15 @@ test("the weekly report includes diary lower bounds even when protein is unavail
     await page.getByText("钠日均 ≥ 1,400 毫克（2/2 天有数据）", { exact: true }).waitFor();
     await page.getByText("膳食纤维日均 ≥ 2.2 克（2/2 天有数据）", { exact: true }).waitFor();
     await page.getByText("至少 1 天的已记录钠超过你设的上限。").waitFor();
+    await page.goto(base + "progress");
+    for (const [name, reading] of [
+      ["钠", "≥ 2,800 毫克"],
+      ["膳食纤维", "≥ 4.5 克"],
+    ]) {
+      await page.locator(".period-nutrients button").filter({ hasText: name }).click();
+      await page.getByText("已记录合计：" + reading, { exact: true }).waitFor();
+      await page.getByRole("button", { name: "返回复盘" }).click();
+    }
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

@@ -98,3 +98,7 @@ Users can create recipes from their own ingredient lists, log by the actual cook
 ## Everyday use, rounds 3 and 4
 
 Keep the selected date, meal and pending item when choosing prepared dishes. Gifts and discarded portions reduce shared availability without adding intake. Preserve historical food snapshots and let the person choose whether a new entry should use a corrected label. Meal review edits stay local. Repeating a workout starts with empty progress. Weekly weight comparisons require two measured days in each week. Keep report originals and dates together across consecutive entries. Ask before counting duplicate workouts or resolving conflicting readings. Distinguish local receipt from a confirmed upload, and support complete recovery of large backups including their originals.
+
+## Everyday use, round 5
+
+Keep old duplicate workout results and answers to the same pending meal recoverable through backup, restore and sync. Count each source once and allow the person to choose between versions. Keep independent meals distinct. Paused workouts stay on the originating device and in backups. Preserve actual reps separately from planned reps, the meal and date of a scheduled recipe, and the actual cooking date. Preserve explicit decimal amounts, nutrient lower bounds and consistent weekly weight comparisons.

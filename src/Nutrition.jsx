@@ -18,7 +18,7 @@ import { LABEL_SOURCE } from "./label-food.js";
 import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
 import { RecipeEditor, RecipeComparison } from "./RecipeEditor";
 import { portionItems } from "./workflows";
-import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
+import { RemoveRecord, DeletedRecords, RecoveredReview } from "./RecordRecovery";
 import { CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
 import { TargetBars } from "./TargetBars";
 import React, { useState, useEffect } from "react";
@@ -41,7 +41,7 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from "./model";
 import { PreparedList } from "./Prepared";
-import { RecordContext } from "./DateInput";
+import { DateInput, RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 import {
   amountUnit,
@@ -380,6 +380,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             </div>
           </div>
           <PendingNotice state={state} from={date} />
+          <RecoveredReview kind="meals" state={state} update={update} notify={notify} />
           <div className="diary-layout">
             <div className="diary-meals">
               {["早餐", "午餐", "晚餐", "加餐"].map((meal) => {
@@ -1014,6 +1015,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
 }
 export function CookPage({ state, go, route, update, notify }) {
   const [newId] = useState(uid),
+    [cookedDate, setCookedDate] = useState(null),
     [cookedWeight, setCookedWeight] = useState(""),
     [now, setNow] = useState(Date.now);
   const r = state.customRecipes?.[route[1]] || recipeById[route[1]];
@@ -1055,7 +1057,7 @@ export function CookPage({ state, go, route, update, notify }) {
         items: snapshotItems(items),
         servings: d.servings,
         ...(cookedGrams ? { cookedGrams } : {}),
-        date: TODAY,
+        date: cookedDate ?? TODAY,
         createdAt: new Date().toISOString(),
       }),
     );
@@ -1137,6 +1139,16 @@ export function CookPage({ state, go, route, update, notify }) {
         {step === steps.length - 1 && (
           <form id="cooked-weight" className="form" onSubmit={finish}>
             <label>
+              制作日期
+              <DateInput
+                name="date"
+                defaultValue={cookedDate}
+                onChange={(e) => setCookedDate(e.target.value)}
+                max={TODAY}
+                required
+              />
+            </label>
+            <label>
               整锅实际熟重（克，可选）
               <input
                 name="cookedGrams"
@@ -1172,8 +1184,11 @@ export function CookPage({ state, go, route, update, notify }) {
         >
           上一步
         </Btn>
+        {/* Reusing the clicked button as a submitter can save the batch on that same click. */}
         {step < steps.length - 1 ? (
           <Btn
+            key="next"
+            type="button"
             onClick={() =>
               change((p) => {
                 p.step = step + 1;
@@ -1184,7 +1199,7 @@ export function CookPage({ state, go, route, update, notify }) {
             <ArrowRight size={18} />
           </Btn>
         ) : (
-          <Btn type="submit" form="cooked-weight" disabled={!validWeight}>
+          <Btn key="finish" type="submit" form="cooked-weight" disabled={!validWeight}>
             完成制作，先保存
             <Check size={18} />
           </Btn>

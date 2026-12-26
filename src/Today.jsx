@@ -19,7 +19,7 @@ import {
 import { TODAY, weekDates, recipeById, totals } from "./model";
 import { subscribeMinute } from "./day-clock";
 import { recipeAmounts } from "./preparation-state";
-import { planStatus } from "./plan-state";
+import { planMealContext, planStatus } from "./plan-state";
 import { backupDue } from "./backup-reminder";
 import { PendingNotice } from "./PendingFood";
 import { pendingInRange } from "./pending-food";
@@ -212,6 +212,7 @@ function Agenda({ state, go, open }) {
                   : p.type === "meal" && p.ref
                     ? "recipe/" + p.ref
                     : planRoute,
+                planMealContext(p),
               )
             }
           >
