@@ -52,7 +52,7 @@ const ask = async (path, code, body) => {
   });
   // An older preview server answers unknown paths with the page itself.
   return response.json().catch(() => {
-    throw Object.assign(Error("电脑上的有度还是旧版本，请更新并重启预览服务器"), { status: 404 });
+    throw Object.assign(Error("请更新并重新启动电脑上的有度"), { status: 404 });
   });
 };
 export function MealSentence({ day, state, update, notify, go }) {
@@ -297,12 +297,12 @@ export function MealSentence({ day, state, update, notify, go }) {
         </p>
       ) : status === "none" ? (
         <p className="muted">
-          用电脑运行 npm run preview:lan，再从它显示的地址打开有度，就可以在这里使用。
+          请在电脑上启动有度，手机连上同一个 Wi-Fi 后，通过电脑显示的地址打开。
         </p>
       ) : status === "code" ? (
         <form className="form" onSubmit={submitCode}>
           <label>
-            同步码（电脑运行预览服务器时显示的 6 位数字）
+            同步码（电脑上显示的 6 位数字）
             <input name="code" inputMode="numeric" pattern="\d{6}" defaultValue={code} required />
           </label>
           <Btn type="submit" kind="secondary">
@@ -311,10 +311,7 @@ export function MealSentence({ day, state, update, notify, go }) {
         </form>
       ) : status === "key" ? (
         <>
-          <p>
-            {service.problem}。把项目文件夹里的 .env.example 复制成
-            .env，按里面的说明填好后点下面的按钮。
-          </p>
+          <p>{service.problem}。请在电脑上设置后重试。</p>
           <Btn kind="secondary" onClick={() => check()}>
             我填好了
           </Btn>
@@ -368,7 +365,7 @@ export function MealSentence({ day, state, update, notify, go }) {
               ))}
             </div>
           ) : (
-            <p className="muted">重启电脑上的预览服务器后，这里可以拍照记餐。</p>
+            <p className="muted">当前只能用文字记餐。要拍照记餐，请重新启动电脑上的有度。</p>
           )}
           <label>
             {photo ? "补充说明（可不填）" : "吃了什么、吃了多少"}

@@ -272,28 +272,26 @@ const providers = {
 export function chooseProvider(env) {
   const wanted = env.YOUDU_AI_PROVIDER?.trim().toLowerCase();
   if (wanted && !Object.hasOwn(providers, wanted))
-    return { problem: "电脑上 .env 里的 YOUDU_AI_PROVIDER 只能填 openai、claude 或 deepseek" };
+    return { problem: "电脑上的 AI 服务名称只能填 OpenAI、Claude 或 DeepSeek" };
   const id = wanted || Object.keys(providers).find((p) => env[providers[p].keyName]?.trim()),
     key = id && env[providers[id].keyName]?.trim();
   if (key) return { id, key, ...providers[id] };
-  return {
-    problem: wanted
-      ? `电脑上 .env 里选了 ${providers[wanted].name}，但没有填 ${providers[wanted].keyName}`
-      : "电脑上还没有填 AI 服务的密钥",
-  };
+  if (!wanted) return { problem: "电脑上还没有填 AI 服务的密钥" };
+  const message = `电脑上还没有填 ${providers[wanted].name} 的密钥`;
+  return { problem: `${message}（${providers[wanted].keyName}）`, message };
 }
 
 function explain(error, { name, keyName }) {
   const { status, offline, type = "" } = error;
   if (offline) return `电脑连不上 ${name}，或等待超时，请检查电脑的网络后再试`;
   if (status === 401) return `${name} 不接受电脑上的密钥，请核对 .env 里的 ${keyName}`;
-  if (status === 403) return `${name} 拒绝了请求：密钥没有权限，或所在地区不受支持`;
+  if (status === 403) return `${name} 拒绝了请求，密钥没有权限或所在地区不受支持`;
   if (
     status === 402 ||
     /balance|quota|billing|(spend|usage)_limit/i.test(type) ||
     /credit balance/i.test(error.message)
   )
-    return `${name} 的 API 额度不足或已到消费上限，请到它的后台核对`;
+    return `${name} 额度不足或已到消费上限，请检查账户余额和用量`;
   if (status === 429) return `${name} 暂时限流，请稍后再试`;
   if (status) return `${name} 没有完成这次请求（${status}），请稍后再试`;
   return "没有得到可用的结果，请换个说法或换张照片再试";
@@ -321,7 +319,7 @@ export function aiRelay(server, { authorize, env, baseURL, limit = DAILY_LIMIT }
         response,
         200,
         provider.problem
-          ? { ready: false, problem: provider.problem }
+          ? { ready: false, problem: provider.message || provider.problem }
           : {
               ready: true,
               id: provider.id,
@@ -332,7 +330,8 @@ export function aiRelay(server, { authorize, env, baseURL, limit = DAILY_LIMIT }
       );
     const task = Object.hasOwn(tasks, path) ? tasks[path] : null;
     if (!task || request.method !== "POST") return send(response, 404, { error: "未知地址" });
-    if (provider.problem) return send(response, 503, { error: provider.problem });
+    if (provider.problem)
+      return send(response, 503, { error: provider.message || provider.problem });
     const chunks = [],
       maxBytes = task.maxBytes || MAX_BYTES;
     let bytes = 0;
@@ -379,7 +378,10 @@ export function aiRelay(server, { authorize, env, baseURL, limit = DAILY_LIMIT }
             ? "HTTP " + e.status
             : "响应不可用";
         console.error(`有度 AI 请求失败（${provider.name}）：${reason}`);
-        send(response, 502, { error: explain(e, provider) });
+        send(response, 502, {
+          error: explain(e, provider),
+          message: e.status === 401 ? `请在电脑上核对 ${provider.name} 的密钥后重试` : undefined,
+        });
       }
     });
   });

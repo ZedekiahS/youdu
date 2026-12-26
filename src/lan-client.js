@@ -26,14 +26,14 @@ export async function callComputer(path, code, options = {}) {
       headers: { "x-youdu-sync-code": code, ...(options.headers || {}) },
     });
   } catch {
-    throw Error("连不上电脑。请确认电脑正在运行预览服务器，且手机和电脑在同一 Wi-Fi");
+    throw Error("连不上电脑。请确认电脑已启动有度，手机和电脑已连接同一个 Wi-Fi");
   }
   if (response.ok) return response;
   const detail = await response.json().catch(() => null);
   const error = Error(
     response.status === 404 && !detail
-      ? "这个地址没有连接电脑的服务。请用电脑上 npm run preview:lan 提供的地址打开"
-      : detail?.error || "请求失败（" + response.status + "）",
+      ? "当前地址没有连接到电脑上的有度"
+      : detail?.message || detail?.error || "电脑未能处理这次请求，请稍后重试",
   );
   error.status = response.status;
   throw error;

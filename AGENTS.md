@@ -86,3 +86,7 @@ After a full trial the user asked to fix all 20 findings. Keep these decisions: 
 ## Meal photos requested 2026-12-25
 
 User approved logging a meal from a photo, on the same screen and with the same rules as the sentence: the model names foods and estimates weights, nutrient values come from the library, and the user checks before saving. Send the photo only when the user presses the button, to the service named on screen, after shrinking it and dropping its location data. Never store the photo. Say that weights estimated from a photo can be well off.
+
+## Personal interface
+
+Keep everyday screens, page titles and the installed app free of test, trial, demo and developer instructions. Keep example profiles clearly identified when actually in use. Preserve access to existing records, source details, privacy notices, backup and sync consequences, and limitations that affect a decision.

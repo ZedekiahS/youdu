@@ -13,7 +13,7 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, recipeById, foodById, totals, uid, STORE_KEY } from "./model";
 import { MealSentence } from "./MealSentence";
-import { Btn, Section, Disclosure, Help, Note, fmt } from "./ui";
+import { Btn, Section, Disclosure, Note, fmt } from "./ui";
 import {
   proposeAdjustment,
   applyAdjustment,
@@ -45,7 +45,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
   // It remembers which saved draft it was typed over: if the profile's draft
   // changed since (another tab saved a newer one), the saved draft wins.
   const sessionKey = `youdu-assistant-draft:${STORE_KEY}:${state.profileId}:${key}`;
-  const [draft, setDraft] = useState(() => {
+  const [restoredDraft] = useState(() => {
     try {
       const kept = JSON.parse(sessionStorage.getItem(sessionKey));
       if (kept && kept.over === (chat.draft || "")) return kept.text;
@@ -54,6 +54,8 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
     }
     return chat.draft || "";
   });
+  // Clearing a restored draft while editing must not hide the whole conversation.
+  const [draft, setDraft] = useState(restoredDraft);
   const typed = useRef(draft);
   typed.current = draft;
   useEffect(() => {
@@ -164,8 +166,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           kind = "links",
           foodRefs = [];
         if (!s.demo && trainingTopic) {
-          answer =
-            "个人档案目前可以查询资料和汇总记录，尚不能分析身体情况或自动调整训练。请到运动与训练中自行安排。";
+          answer = "本机查询不会调整训练。请到“运动与训练”中安排训练。";
         } else if (command) {
           proposeAdjustment(s, {
             id: changeId,
@@ -191,7 +192,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
             needsReview: f.needsReview,
           }));
           answer = "找到以下食品，请按实际生熟、品种和加工状态选择（最多显示 8 项）。";
-        } else if (/来源|食材|营养|这道|菜谱/.test(text)) {
+        } else if ((food || recipe || s.demo) && /来源|食材|营养|这道|菜谱/.test(text)) {
           answer = food
             ? `${food.name}采用 ${food.state} 条目，原始基准为${food.basis}，数据来自 ${food.source}。点击下方回到具体食品核对。`
             : `${recipe?.name || "番茄炒蛋"}按原料用量与 USDA 条目计算。你可以查看食材，并返回这段对话继续。`;
@@ -200,9 +201,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           const ms = s.meals.filter((m) => m.date === TODAY);
           answer = `今天有 ${ms.length} 条饮食记录，已记录约 ${fmt(totals(ms.flatMap((m) => m.items)).kcal)} 千卡；有 ${s.workouts.filter((w) => w.date === TODAY).length} 次活动。另有 ${pendingInRange(s, TODAY).length} 条摄入待核对，未计入上述营养。记录完整度未确认，不判断吃多或吃少。`;
           kind = "review";
-        } else
-          answer =
-            "未找到匹配结果。可以输入食品名称或“查询＋食品名称”；也可汇总今天的记录。这版尚不能回答开放问题。";
+        } else answer = "没有找到匹配的内容。可以输入食品名称，或选择“看看今天的记录”。";
         c.messages.push(
           { id: uid(), role: "user", text },
           {
@@ -243,8 +242,9 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
         "/chat/" +
         encodeURIComponent(key),
     );
+  const canQuery = !state.demo || state.settings.ai;
   const earlier = Object.entries(state.chats || {})
-    .filter(([k, c]) => c.messages.length && k !== key)
+    .filter(([k, c]) => (c.messages.length || c.draft) && k !== key)
     .slice(-4);
   const lookup = (
     <div className="assistant-layout">
@@ -255,22 +255,24 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           </span>
           <div>
             <strong>资料查询</strong>
-            <p>本地规则演示，不使用 AI 模型</p>
+            <p>{state.demo ? "本地规则演示，不使用 AI 模型" : "在本机查询，内容不会发送给 AI"}</p>
           </div>
-          <label className="ai-enable">
-            <span>启用演示</span>
-            <input
-              role="switch"
-              aria-label="开启 AI 流程演示"
-              type="checkbox"
-              checked={state.settings.ai}
-              onChange={(e) =>
-                update((s) => {
-                  s.settings.ai = e.target.checked;
-                })
-              }
-            />
-          </label>
+          {state.demo && (
+            <label className="ai-enable">
+              <span>启用演示</span>
+              <input
+                role="switch"
+                aria-label="开启 AI 流程演示"
+                type="checkbox"
+                checked={state.settings.ai}
+                onChange={(e) =>
+                  update((s) => {
+                    s.settings.ai = e.target.checked;
+                  })
+                }
+              />
+            </label>
+          )}
         </div>
         {(recipe || food) && (
           <button
@@ -300,9 +302,9 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
               </span>
               <h2>今天想了解什么？</h2>
               <p>
-                {state.settings.ai
-                  ? "选择一个场景，查询来源或核对记录。"
-                  : "开启本地助手后，可查询来源或核对记录。"}
+                {canQuery
+                  ? "输入食品名称，或查看今天的记录。"
+                  : "开启演示后，可查询来源或核对记录。"}
                 <br />
                 离开页面会保留对话。
               </p>
@@ -314,7 +316,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
             return (
               <div key={m.id} className={`chat-message ${m.role}`}>
                 <span className="message-label">
-                  {m.role === "user" ? "你" : "有度 · 演示回答"}
+                  {m.role === "user" ? "你" : state.demo ? "有度 · 演示回答" : "本机查询"}
                 </span>
                 <p>{m.text}</p>
                 {change && (
@@ -462,10 +464,10 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
         <div className="scenario-strip">
           {[
             "看看今天的记录",
-            "这道菜的营养从哪来",
+            ...(state.demo || recipe || food ? ["这道菜的营养从哪来"] : []),
             ...(state.demo ? ["今天只有10分钟训练", "今天想练30分钟", "今天不舒服，暂停调整"] : []),
           ].map((t) => (
-            <button disabled={!state.settings.ai || busy} key={t} onClick={() => ask(t)}>
+            <button disabled={!canQuery || busy} key={t} onClick={() => ask(t)}>
               {t}
             </button>
           ))}
@@ -474,16 +476,16 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           className="chat-compose"
           onSubmit={(e) => {
             e.preventDefault();
-            if (state.settings.ai)
+            if (canQuery)
               ask(draft).then((sent) => {
                 if (sent) setDraft((current) => (current === draft ? "" : current));
               });
           }}
         >
           <input
-            aria-label="给 AI 助手的消息"
-            disabled={!state.settings.ai}
-            placeholder={state.settings.ai ? "输入问题，或选择演示场景…" : "开启演示后可以提问"}
+            aria-label={state.demo ? "给 AI 助手的消息" : "本机查询内容"}
+            disabled={!canQuery}
+            placeholder={canQuery ? "输入食品名称或问题" : "开启演示后可以提问"}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => saveDraft.current()}
@@ -492,69 +494,58 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
           <button
             className="send-btn"
             aria-label="发送消息"
-            disabled={!state.settings.ai || busy || !draft.trim()}
+            disabled={!canQuery || busy || !draft.trim()}
           >
             <PaperPlaneTilt size={21} />
           </button>
         </form>
       </section>
       <div>
-        <Section title="助手能力">
-          {!state.demo && (
-            <>
-              <p>可查询资料、汇总记录；暂不能自动安排训练。</p>
-              <Help title="关于助手演示">
-                这里的对话按固定规则回答，不使用 AI
-                模型。个人档案不启用固定时长的示例调整规则，也不会在后台修改计划。
-              </Help>
-            </>
-          )}
-          {state.demo && (
-            <>
-              {state.settings.adjustmentHold && (
-                <div className="adjustment-card">
-                  <span className="workflow-status paused">调整已暂停</span>
-                  <p>{state.settings.adjustmentHold}</p>
-                  <Btn
-                    kind="secondary"
-                    onClick={() =>
-                      update((s) => {
-                        delete s.settings.adjustmentHold;
-                      })
-                    }
-                  >
-                    结束暂停演示
-                  </Btn>
-                </div>
-              )}
-              <label className="toggle-row">
-                <span>
-                  <strong>允许自动微调本次训练</strong>
-                  <small>仅今天、尚未开始的居家示例训练</small>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label="允许自动微调本次训练"
-                  disabled={!state.settings.ai || !state.demo}
-                  checked={state.settings.autoAdjust}
-                  onChange={(e) =>
+        {state.demo && (
+          <Section title="助手能力">
+            {state.settings.adjustmentHold && (
+              <div className="adjustment-card">
+                <span className="workflow-status paused">调整已暂停</span>
+                <p>{state.settings.adjustmentHold}</p>
+                <Btn
+                  kind="secondary"
+                  onClick={() =>
                     update((s) => {
-                      s.settings.autoAdjust = e.target.checked;
+                      delete s.settings.adjustmentHold;
                     })
                   }
-                />
-              </label>
-              <p className="readable">
-                允许范围：10–20 分钟。范围内自动更新动作与组数；30
-                分钟示例须确认。有身体限制、已开始或已有执行记录时暂停。
-              </p>
-              <Note>
-                这些是原型场景规则，不是根据身体情况生成的训练处方。长期目标和实际记录不随之修改。
-              </Note>
-            </>
-          )}
-        </Section>
+                >
+                  结束暂停演示
+                </Btn>
+              </div>
+            )}
+            <label className="toggle-row">
+              <span>
+                <strong>允许自动微调本次训练</strong>
+                <small>仅今天、尚未开始的居家示例训练</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="允许自动微调本次训练"
+                disabled={!state.settings.ai || !state.demo}
+                checked={state.settings.autoAdjust}
+                onChange={(e) =>
+                  update((s) => {
+                    s.settings.autoAdjust = e.target.checked;
+                  })
+                }
+              />
+            </label>
+            <p className="readable">
+              允许范围：10–20 分钟。范围内自动更新动作与组数；30
+              分钟示例须确认。有身体限制、已开始或已有执行记录时暂停。
+            </p>
+            <Note>
+              这些是原型场景规则，不是根据身体情况生成的训练处方。长期目标和实际记录不随之修改。
+            </Note>
+          </Section>
+        )}
         <Disclosure title="本次对话使用的资料">
           <p>
             {context?.type === "plan"
@@ -588,7 +579,7 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
                   {c.context?.type === "recipe"
                     ? recipeById[c.context.id]?.name
                     : c.context?.type === "food"
-                      ? foodById[c.context.id]?.name
+                      ? foodById[c.context.id]?.name || "食品查询"
                       : c.context?.type === "plan"
                         ? state.plans.find((p) => p.id === c.context.id)?.title || "训练对话"
                         : "日常对话"}
@@ -611,9 +602,18 @@ export function AssistantPage({ state, go, update, getState, route, notify, acce
       {key === "general" ? (
         <>
           <MealSentence day={route[2]} state={state} update={update} notify={notify} go={go} />
-          <Disclosure title="资料查询（旧）" sub="按固定规则回答，不使用 AI">
-            {lookup}
-          </Disclosure>
+          {(state.demo ||
+            state.settings.ai ||
+            messages.length > 0 ||
+            restoredDraft ||
+            earlier.length > 0) && (
+            <Disclosure
+              title={state.demo ? "资料查询（旧）" : "本机查询与对话记录"}
+              sub={state.demo ? "按固定规则回答，不使用 AI" : undefined}
+            >
+              {lookup}
+            </Disclosure>
+          )}
         </>
       ) : (
         lookup

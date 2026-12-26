@@ -360,7 +360,7 @@ export function App() {
             </span>
             <span>
               {state.profile.name}
-              <small>{state.demo ? "示例档案 · 切换" : "本机个人档案"}</small>
+              {state.demo && <small>示例档案 · 切换</small>}
             </span>
             <CaretRight size={15} />
           </button>
@@ -409,7 +409,7 @@ export function App() {
             <Empty title="页面不存在" action={<Btn onClick={() => go("today")}>回到今日</Btn>} />
           )}
           <footer className="page-footer">
-            <span>有度 · 私人试用版</span>
+            <span>有度</span>
             <button onClick={() => go("sources")}>
               数据与内容来源
               <ArrowRight size={13} />

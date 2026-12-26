@@ -122,9 +122,7 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
       <div className="page-heading">
         <div>
           <h1>我的与隐私</h1>
-          <p>
-            {state.profile.name} · {state.demo ? "示例档案" : "本机个人档案"}
-          </p>
+          {state.demo && <p>{state.profile.name} · 示例档案</p>}
         </div>
         <Btn onClick={() => go("body")}>身体资料与记录</Btn>
       </div>
@@ -175,20 +173,18 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
                   </select>
                 </label>
               </div>
-              <Btn type="submit">创建并开始个人试用</Btn>
+              <Btn type="submit">{state.demo ? "创建并开始个人试用" : "创建档案"}</Btn>
             </form>
           </Disclosure>
           <Section title="记录与隐私">
             <p>资料仅保存在此浏览器，请定期备份。</p>
             <Help title="数据使用与共享说明">
               <p>
-                只有在“拍照或一句话记餐”里点“识别”时，才会把你写的话、选的照片、当时的日期时间和可能匹配的食品名称（含你自建的）经你的电脑发给你在电脑上设定的
-                AI 服务（OpenAI、Claude 或
-                DeepSeek，页面上会写明是哪家）。身体资料、报告和以往记录不会发送。跨设备只能通过备份文件或下方的局域网同步（经由你自己电脑上的预览服务器，不经过互联网服务）。
+                记餐时，只有点“识别”才会通过你的电脑把文字、照片、当前日期时间和可能匹配的食品名称（含自建食品）发给页面标明的
+                AI 服务。身体资料、报告和以往记录不会发送给 AI。
               </p>
-              <p>
-                家庭页仅代记明确选择的本次制作与份量，不展示报告和对话。同一浏览器中的档案不是安全账户隔离，共用设备的人仍可切换查看。
-              </p>
+              <p>换设备时可导入备份，或通过自己的电脑在局域网内同步。两种方式都会传递报告原件。</p>
+              <p>家庭页只显示共餐信息，不展示报告和对话。共用浏览器的人仍可切换档案查看记录。</p>
             </Help>
             <p className="muted">
               <OfflineLibraryStatus />

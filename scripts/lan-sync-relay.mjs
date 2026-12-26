@@ -58,7 +58,7 @@ export function lanSyncRelay(
   // Shared with the AI relay, so wrong codes on either path count together.
   const authorize = (request) => {
     if (failures >= MAX_FAILURES)
-      return { status: 423, error: "同步码错误次数过多，请在电脑上重启预览服务器" };
+      return { status: 423, error: "同步码错误次数过多，请重启电脑上的有度后再试" };
     if (request.headers["x-youdu-sync-code"] === secret) return null;
     // Asking without a code is not a guess.
     if (request.headers["x-youdu-sync-code"]) failures++;

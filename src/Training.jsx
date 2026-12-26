@@ -142,10 +142,10 @@ export function WorkoutPage({ state, go, open, update, notify }) {
           )}
           <div className="training-options">
             <WorkoutBuilder update={update} go={go} notify={notify} />
-            <Disclosure title="查看示例训练模板" sub="居家基础练习 · 3 个动作">
-              <p>每个动作 2 组 × 5 次，仅供体验流程。</p>
+            <Disclosure title="基础训练模板" sub="居家基础练习 · 3 个动作">
+              <p>每个动作 2 组，每组 5 次。</p>
               <Btn kind="secondary" onClick={() => go("workout-plan/template")}>
-                查看示例模板
+                查看模板
               </Btn>
             </Disclosure>
           </div>
@@ -286,11 +286,11 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
       </button>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">{template ? "可复用示例模板" : "这一次的训练安排"}</div>
+          <div className="eyebrow">{template ? "基础训练模板" : "本次训练"}</div>
           <h1>{plan?.title || "居家基础练习"}</h1>
           <p>
             {template
-              ? "独立体验，不关联某天的计划"
+              ? "直接跟练，不影响已有计划"
               : `${plan.date} ${plan.time} · ${planStatus(plan)}`}
           </p>
         </div>
@@ -300,10 +300,8 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
         title={structured ? trainingSummary(training) : "自由活动"}
         sub={structured ? "按自己的节奏完成，预留时长不是计时目标" : "完成后填写实际活动时长"}
       >
-        {structured ? (
+        {structured && (
           <TrainingMoves moves={training.moves} planId={plan?.id || "template"} go={go} />
-        ) : (
-          <p>这项安排没有绑定动作模板，不会擅自替换成居家训练。</p>
         )}
         <div className="workflow-actions">
           {structured ? (
@@ -342,11 +340,13 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
       </Section>
       {structured && !plan?.training && (
         <>
-          <Note>这是示例训练，不是为你定制的运动建议。</Note>
-          <Help title="示例训练如何安排">
-            10 分钟版为 2 个动作各 1 组，20 分钟版为 3 个动作各 2 组，30 分钟版为 3 个动作各 3
-            组。没有进行个体化运动评估。
-          </Help>
+          <Note>通用训练模板，未按个人身体情况评估。请量力而行。</Note>
+          {state.demo && (
+            <Help title="示例训练如何安排">
+              10 分钟版为 2 个动作各 1 组，20 分钟版为 3 个动作各 2 组，30 分钟版为 3 个动作各 3
+              组。
+            </Help>
+          )}
         </>
       )}
       {plan && state.changes.some((change) => change.planId === plan.id) && (

@@ -225,7 +225,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                         ) : (
                           <div className={`recipe-art art-${index}`}>
                             <ForkKnife size={52} weight="duotone" />
-                            <span>{r.type} · 示例配方</span>
+                            <span>{r.type} · 自编配方</span>
                           </div>
                         )}
                         <div className="recipe-card-body">
@@ -498,7 +498,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
             </div>
           )}
           <span>
-            {changed ? "原配方示意" : "自编示例配方"}
+            {changed ? "原配方示意" : "有度自编配方"}
             {r.image ? " · AI 生成图片" : ""}
           </span>
         </div>

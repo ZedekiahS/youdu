@@ -58,7 +58,7 @@ export function adjustmentLabel(change, status = adjustmentStatus(change)) {
 export const expiredAdjustmentMessage = "建议只在提出当天有效，请为今天的训练重新提出调整。";
 
 function blockedReason(state, plan) {
-  if (state.demo === false) return "当前个人档案不使用原型的固定时长规则；请自行编辑计划。";
+  if (state.demo === false) return "请在“目标与计划”中手动调整训练时长。";
   if (!state.settings.ai) return "AI 演示已关闭，计划未改变。";
   if (state.settings.adjustmentHold) return state.settings.adjustmentHold;
   if (!plan || !isStructuredPlan(plan)) return "没有可调整的居家示例训练，请先在计划中添加。";

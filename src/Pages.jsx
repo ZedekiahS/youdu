@@ -256,8 +256,8 @@ export function BodyPage({ state, update, go, open, notify, route }) {
           <Note>保存报告原件，指标需手动录入。</Note>
           <Section
             title="我的资料库"
-            helpTitle="报告保存与识别说明"
-            help="图片与 PDF 原件只保存在此浏览器。尚不支持自动识别或解读；原件与手动录入的指标分别保存。"
+            helpTitle="报告如何保存"
+            help="图片与 PDF 原件保存在此浏览器，备份或同步时会包含原件。手动录入的指标与原件分开保存。"
             action={
               <Btn onClick={() => open("report")}>
                 <UploadSimple size={18} />
@@ -274,9 +274,10 @@ export function BodyPage({ state, update, go, open, notify, route }) {
                   <div>
                     <strong>{r.name}</strong>
                     <p>
-                      {r.date} · {fmt(r.size / 1024)} KB · {r.status}
+                      {r.date} · {fmt(r.size / 1024)} KB
+                      {r.status && r.status !== "未提取 · 待核对" && " · " + r.status}
                     </p>
-                    <span className="muted">{r.note || "尚未添加备注"}</span>
+                    {r.note && <span className="muted">{r.note}</span>}
                   </div>
                   <button className="text-link" onClick={() => open("preview", { report: r })}>
                     查看原件
@@ -737,7 +738,6 @@ export function SourcesPage({ go }) {
       <div className="page-heading">
         <div>
           <h1>每一条信息，都有来处</h1>
-          <p>原始事实、个人记录、计算与演示建议，分别说明。</p>
         </div>
       </div>
       <div className="source-grid">
@@ -747,10 +747,9 @@ export function SourcesPage({ go }) {
           </span>
           <h3>USDA FoodData Central</h3>
           <p className="readable">
-            来自官方 SR Legacy 2018-04 CSV 下载包。保留 FDC 编号、原始英文名、发布日期与每 100
-            克营养数值；已接入该版 7,793 条食品及六项基础营养字段；这是历史库，并非当前所有 USDA
-            数据类型。全部条目提供中文显示名称，同时保留英文原名与编号。原有 80
-            条中文映射保留；其余由项目术语表生成，非官方中文译名、未逐条专业审核。有歧义的部位、品种与专名在详情逐项注明。中文译名不意味着已建立中国食物对应库。
+            数据来自 USDA 的 SR Legacy 2018-04 历史库。每条食品保留 FDC 编号、英文原名、发布日期和每
+            100 克的六项营养数据。中文名由有度整理或按术语表生成，未经 USDA
+            官方认证或逐条专业审核。品种、部位等有歧义时，请展开食品详情核对原文。
           </p>
           <LinkOut href="https://fdc.nal.usda.gov/download-datasets/">官方数据下载页</LinkOut>
           <br />
@@ -778,7 +777,7 @@ export function SourcesPage({ go }) {
           <br />
           <LinkOut href="https://data.gov.tw/license">政府資料開放授權條款－第1版</LinkOut>
           <br />
-          <LinkOut href="/data/tfda/manifest.json">固定来源、字段与校验值</LinkOut>
+          <LinkOut href="/data/tfda/manifest.json">数据来源与版本</LinkOut>
           <details>
             <summary>简繁检索提示</summary>
             <p>
@@ -813,37 +812,35 @@ export function SourcesPage({ go }) {
             <br />
             <LinkOut href={meta.licenseUrl}>许可：{meta.license}</LinkOut>
             <br />
-            <LinkOut href={`/data/${directory}/manifest.json`}>固定来源、字段与校验值</LinkOut>
+            <LinkOut href={`/data/${directory}/manifest.json`}>数据来源与版本</LinkOut>
           </Section>
         ))}
-        <Section title="菜谱与营养计算" sub={`${recipes.length} 份自编示例配方`}>
+        <Section title="菜谱与营养计算" sub={`${recipes.length} 份自编配方`}>
           <span className="icon-tile beige">
             <ForkKnife size={26} />
           </span>
-          <h3>配方与营养分开追溯</h3>
+          <h3>营养值怎么算</h3>
           <p className="readable">
-            配方用于交互演示，不声称经专业审核。按原料用量加总营养，未计烹调损耗、残油或成品含水量变化。菜谱成品图由
-            AI 根据配方生成。
+            菜谱由有度编写，未经专业营养审核。营养值按原料用量估算，未计烹调损耗、残油或成品含水量变化。成品图由
+            AI 根据原配方生成。
           </p>
           <p className="readable">
             自建食品由你照包装营养标签填写，标明为本人录入，不混入上面的公共食品库。
           </p>
-          <Note>每条饮食记录保存所用数据快照，后续修改菜谱不会改变已吃过的记录。</Note>
+          <Note>修改菜谱后，已记录的餐食仍保留当时的营养数值。</Note>
         </Section>
         <Section title="动作说明与示范" sub="18 个动作条目 · 15 个连续动画">
           <span className="icon-tile sage">
             <Barbell size={26} />
           </span>
           <h3>Desk Break / NHS</h3>
-          <p>
-            15 个动画来自固定版本 Desk Break，MIT
-            许可。中性灰色材质、镜头与支撑物为本站离线制作；保持原动作周期。动作库不等于个体训练处方。
-          </p>
+          <p>动作动画基于 Desk Break（MIT 许可）制作，沿用原动作节奏。</p>
           <LinkOut href="/licenses/desk-break-MIT.txt">作者署名与完整 MIT 许可</LinkOut>
           <br />
-          <LinkOut href="/motion/source.json">固定提交及源文件校验值</LinkOut>
+          <LinkOut href="/motion/source.json">动画来源与版本</LinkOut>
           <p className="readable">
-            动作要点为公开说明的简短中文概述。图文示范在原站查看，未下载或再发布其素材。原型里的训练组合、组数和时间是演示配置，不是个体化建议。
+            动作要点根据公开说明整理，原始图文可在 NHS
+            网站查看。训练模板中的动作、组数和时长仅供参考，请按个人情况调整。
           </p>
           <LinkOut href="https://www.nhs.uk/live-well/exercise/strength-exercises/">
             查看原始说明与图文
@@ -853,11 +850,13 @@ export function SourcesPage({ go }) {
           <span className="icon-tile beige">
             <ShieldCheck size={26} />
           </span>
-          <h3>把事实和演示分清楚</h3>
+          <h3>哪些内容会发送给 AI</h3>
           <p className="readable">
-            首次使用为无健康预设的个人档案，示例仅在独立体验档案中。手动录入记录保存时间与来源；上传资料保存原件，指标可人工核对录入。“拍照或一句话记餐”由你在电脑上设定的
-            AI
-            服务认出食物和份量并从食品库挑选条目，营养数值全部取自食品库，经你确认后才保存。助手页里收起的“资料查询”仍是固定规则，不具备开放问答和诊断能力。
+            点「识别」后，电脑会将本次记餐的文字、照片、当前日期时间和可能匹配的食品名称（含自建食品）发给页面标明的
+            AI 服务。身体资料、报告和以往记录不会发送。
+          </p>
+          <p className="readable">
+            AI 识别食物和份量，营养值取自食品库。你核对并确认后，餐食才会记入日记。
           </p>
           <button className="text-link" onClick={() => go("assistant")}>
             打开 AI 助手

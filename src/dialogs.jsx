@@ -532,9 +532,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         ) : (
           <p>{error || "正在读取本机文件…"}</p>
         )}
-        <p className="muted">
-          {modal.report.note || "尚未添加备注。"} · 未连接 OCR 或报告分析服务。
-        </p>
+        {modal.report.note && <p className="muted">{modal.report.note}</p>}
       </>
     );
   if (modal.type === "shopping") {
@@ -833,7 +831,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             备注
             <textarea name="note" placeholder="资料用途、已有医生说明等" maxLength="1000" />
           </label>
-          <Note>原件仅存于本机浏览器。当前不做自动识别、诊断或云端上传。</Note>
+          <Note>原件保存在此浏览器，备份和同步时会包含原件。报告指标需手动录入。</Note>
         </>
       )}
       <>

@@ -67,6 +67,50 @@ async function sync(page) {
     .waitFor();
 }
 
+test("personal screens keep recording and privacy controls without demo instructions", async (t) => {
+  const { context, page, errors } = await device();
+  t.after(() => context.close());
+  await page.locator('form input[name="name"]').first().fill("小禾");
+  await page.locator('form input[name="height"]').first().fill("168");
+  await page.getByRole("button", { name: "创建并开始个人试用" }).click();
+  await page.locator("h1").filter({ hasText: "小禾" }).waitFor();
+  const check = async () =>
+    assert.doesNotMatch(
+      await page.locator("body").innerText(),
+      /试用|原型|示例档案|示例训练|演示|资料查询（旧）|预览服务器|npm run|\.env\b|YOUDU_/,
+    );
+  await check();
+  await page.goto(base + "settings");
+  await page.getByText("创建另一个个人档案").click();
+  await page.getByRole("button", { name: "创建档案", exact: true }).waitFor();
+  await page.getByText("数据使用与共享说明").click();
+  await page.getByText(/都会传递报告原件/).waitFor();
+  await check();
+  await page.goto(base + "workout-plan/template");
+  await page.getByText(/请量力而行/).waitFor();
+  await page.getByRole("button", { name: "开始这次训练" }).waitFor();
+  await check();
+  await page.goto(base + "assistant");
+  await page.getByText("拍照或一句话记餐", { exact: true }).waitFor();
+  await page.getByText("会发送什么").click();
+  await page.getByText(/身体资料、报告和以往记录不会发送/).waitFor();
+  assert.equal(await page.locator(".chat-panel").count(), 0);
+  await check();
+
+  // An older profile may still have a draft linked to a recipe.
+  await page.goto(base + "assistant/recipe/tomato-eggs");
+  const input = page.getByLabel("本机查询内容");
+  await input.fill("这道菜的营养从哪来");
+  await input.blur();
+  await page.goto(base + "assistant");
+  await page.getByText("本机查询与对话记录").click();
+  await page.getByRole("button", { name: "番茄炒蛋" }).click();
+  await page.waitForURL(base + "assistant/recipe/tomato-eggs");
+  assert.equal(await input.inputValue(), "这道菜的营养从哪来");
+  await check();
+  assert.deepEqual(errors, []);
+});
+
 test("two devices exchange new records of the same profile", async () => {
   const a = await device();
   await a.page.locator('form input[name="name"]').first().fill("同步测试");

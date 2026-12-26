@@ -256,13 +256,11 @@ export function LanSync({ state, setState, getState, notify, update }) {
   return (
     <Section title="局域网同步" sub="手机和电脑在同一 Wi-Fi 时，合并同一个档案的记录">
       {status === "none" ? (
-        <p className="muted">
-          用电脑运行 npm run preview:lan，再从它显示的地址打开有度，就可以在这里同步。
-        </p>
+        <p className="muted">请在电脑上启动有度，再通过电脑显示的地址打开。</p>
       ) : status === "code" || !code ? (
         <form className="form" onSubmit={submitCode}>
           <label>
-            同步码（电脑运行预览服务器时显示的 6 位数字）
+            同步码（电脑上显示的 6 位数字）
             <input name="code" inputMode="numeric" pattern="\d{6}" defaultValue={code} required />
           </label>
           <Btn type="submit" kind="secondary">
@@ -304,12 +302,12 @@ export function LanSync({ state, setState, getState, notify, update }) {
       {error && <p role="alert">{error}</p>}
       <Help title="同步怎么工作">
         <p>
-          电脑上的预览服务器保存每台设备最近发来的一份档案（在项目的 .youdu-sync
-          文件夹里，只在这台电脑上），重启后仍在。合并在设备上进行：同一条记录取最近修改的一边，在一边删除的记录在另一边也移到“已删除”，可以恢复；两边各自记的饮水会相加。
+          在手机上记完后，先在手机上点“同步这个档案”，再到电脑上点一次。电脑会保留每个档案的最新副本，重启后仍在。
         </p>
         <p>
-          点“同步”时，这台设备先取回电脑上最新的一份，合并后再发回去。所以在手机上记完点一次，回到电脑上再点一次，两边就一致了。报告原件也会同步；正在进行的训练不同步。同步不是备份，仍请定期导出备份。
+          同一条记录以最近的修改为准，两边新增的饮水会相加。移到“已删除”的记录会同步移入另一台设备的“已删除”，仍可恢复。
         </p>
+        <p>报告原件也会同步，正在进行的训练不会同步。请另外定期导出备份。</p>
       </Help>
     </Section>
   );

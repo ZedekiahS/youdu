@@ -38,9 +38,12 @@ export class ErrorBoundary extends React.Component {
       <main className="main crash-screen" role="alert">
         <h1>页面出错了</h1>
         <p>
-          记录没有被删除。可以先回到首页或重新加载；如果仍然出错，请先下载原始数据再处理。原始数据包含本机全部档案，请妥善保管，不要上传或分享。
+          记录没有被删除。请先回到首页重新加载。如果仍然出错，请先下载原始数据。文件包含本机全部档案，请妥善保管，不要上传或分享。
         </p>
-        <p className="muted">{String(this.state.error?.message || this.state.error)}</p>
+        <details className="inline-disclosure">
+          <summary>查看错误详情</summary>
+          <p className="muted">{String(this.state.error?.message || this.state.error)}</p>
+        </details>
         <div className="workflow-actions">
           <button
             className="btn primary"
