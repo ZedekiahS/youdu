@@ -1,5 +1,6 @@
 import { calculate } from "./nutrition-core.js";
-import { labelFood } from "./label-food.js";
+import { portionTolerance } from "./batch-portions.js";
+import { LABEL_SOURCE, labelFood, validBottleMl } from "./label-food.js";
 import foods from "./foods.json" with { type: "json" };
 import recipeFoods from "./recipe-foods.json" with { type: "json" };
 import legacyRecipes from "./legacy-meal-recipes.json" with { type: "json" };
@@ -71,6 +72,13 @@ function items(rows, allowLegacyPortions = false) {
     )
       fail("食品快照与条目不符");
     calculate([i]);
+    if (i.snapshot.sourceId === LABEL_SOURCE && !["g", "ml"].includes(i.snapshot.basisUnit))
+      fail("自建食品快照缺少计量单位");
+    if (
+      i.snapshot.bottleMl != null &&
+      (i.snapshot.basisUnit !== "ml" || !validBottleMl(i.snapshot.bottleMl))
+    )
+      fail("食品快照的整瓶容量无效");
     if (i.revision && i.snapshot.revision && i.revision !== i.snapshot.revision)
       fail("食品版本不一致");
     for (const [key, field] of Object.entries(i.snapshot.fields || {})) {
@@ -139,7 +147,13 @@ function record(kind, r, state, history = false) {
     items(r.items, !r.batchId && !r.recipeId);
     if (r.batchId) {
       const b = state.batches.find((b) => b.id === r.batchId);
-      if (!b || !positive(r.batchPortions) || r.date < b.date) fail("摄入与制作记录不匹配");
+      if (
+        !b ||
+        !positive(r.batchPortions) ||
+        r.date < b.date ||
+        (r.batchUnit === "g" && !b.cookedGrams)
+      )
+        fail("摄入与制作记录不匹配");
     }
   }
   if (kind === "weights" || kind === "measurements") {
@@ -165,6 +179,8 @@ function record(kind, r, state, history = false) {
     if (r.corrections != null && !list(r.corrections)) fail("更正历史无效");
     for (const c of r.corrections || []) {
       if (c?.before?.id !== r.id) fail("更正历史与记录不符");
+      if (kind === "customFoods" && (c.before.basis === "100ml") !== (r.basis === "100ml"))
+        fail("自建食品更正前后的计量单位不一致");
       record(kind, c.before, state, true);
     }
   }
@@ -290,9 +306,32 @@ export function validateProfileRecords(s) {
     )
       fail("做菜进度或计时无效");
   }
-  if (s.recipeDrafts != null) {
-    if (typeof s.recipeDrafts !== "object" || Array.isArray(s.recipeDrafts)) fail("自选配方无效");
-    for (const draft of Object.values(s.recipeDrafts)) {
+  for (const [collection, personal] of [
+    [s.recipeDrafts, false],
+    [s.customRecipes, true],
+  ]) {
+    if (collection == null) continue;
+    if (typeof collection !== "object" || Array.isArray(collection)) fail("自选配方无效");
+    for (const [id, draft] of Object.entries(collection)) {
+      if (
+        personal &&
+        (!/^own-[a-zA-Z0-9_-]+$/.test(id) ||
+          draft?.id !== id ||
+          draft.type !== "自创菜谱" ||
+          typeof draft.name !== "string" ||
+          !draft.name.trim() ||
+          draft.name.length > 60 ||
+          !Array.isArray(draft.steps) ||
+          draft.steps.length > 30 ||
+          draft.steps.some((step) => typeof step !== "string" || !step.trim()) ||
+          draft.steps.join("\n").length > 3000 ||
+          (draft.archived != null && typeof draft.archived !== "boolean") ||
+          draft.image != null ||
+          draft.time != null ||
+          draft.subtitle != null)
+      )
+        fail("自创菜谱名称或做法无效");
+      if (!personal && id.startsWith("own-")) fail("自创菜谱不能同时作为内置配方");
       if (
         !Number.isInteger(draft?.servings) ||
         draft.servings < 1 ||
@@ -303,7 +342,13 @@ export function validateProfileRecords(s) {
         fail("自选配方份数或用料无效");
       const ids = new Set();
       for (const i of draft.ingredients) {
-        if (!i || typeof i.foodId !== "string" || ids.has(i.foodId) || !positive(i.grams))
+        if (
+          !i ||
+          typeof i.foodId !== "string" ||
+          ids.has(i.foodId) ||
+          !positive(i.grams) ||
+          (personal && (i.grams < 0.001 || i.grams > 100000))
+        )
           fail("自选用料重复或重量无效");
         ids.add(i.foodId);
         if (i.snapshot) {
@@ -314,7 +359,7 @@ export function validateProfileRecords(s) {
           )
             fail("自选食材来源无效");
           items([i]);
-        } else if (!defaultFoodIds.has(i.foodId)) fail("自选食材缺少来源");
+        } else if (personal || !defaultFoodIds.has(i.foodId)) fail("自选食材缺少来源");
       }
     }
   }
@@ -333,10 +378,12 @@ export function validateProfileRecords(s) {
     if (
       !validDate(b.date) ||
       !positive(b.servings) ||
+      (b.cookedGrams != null &&
+        (!positive(b.cookedGrams) || b.cookedGrams < 0.1 || b.cookedGrams > 100000)) ||
       (b.reservedPortions != null &&
         (!Number.isFinite(b.reservedPortions) ||
           b.reservedPortions < 0 ||
-          b.reservedPortions > b.servings))
+          b.reservedPortions > b.servings + portionTolerance(b)))
     )
       fail("制作日期或份量无效");
     items(b.items);
@@ -360,7 +407,10 @@ export function validateProfileRecords(s) {
     )
       fail("分餐同步记录无效");
     if (held.some((v) => !Number.isFinite(v) || v < 0)) fail("制作份量记录无效");
-    if (used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) > b.servings + 0.000001)
+    if (
+      used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) >
+      b.servings + portionTolerance(b)
+    )
       fail("摄入份量超过本次制作");
   }
   for (const c of s.combos) items(c.items, true);

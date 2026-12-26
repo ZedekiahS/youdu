@@ -1,4 +1,5 @@
 import { remainingServings } from "./workflows.js";
+import { portionTolerance } from "./batch-portions.js";
 
 export const recordKinds = {
   indicators: "报告指标",
@@ -58,12 +59,14 @@ function checkPlacement(state, kind, record, excludeId, profile = state) {
     const batch =
       profile.batches.find((b) => b.id === record.batchId) ||
       state.batches.find((b) => b.id === record.batchId);
+    const available = remainingServings(state, record.batchId, excludeId);
     if (
       !batch ||
+      !available ||
       !Number.isFinite(record.batchPortions) ||
       record.batchPortions <= 0 ||
       record.date < batch.date ||
-      record.batchPortions > remainingServings(state, record.batchId, excludeId)
+      record.batchPortions > available + (batch.cookedGrams ? portionTolerance(batch) : 0)
     )
       throw Error("本次制作的可记录份量不足或日期不符，请先核对其他摄入记录");
   }

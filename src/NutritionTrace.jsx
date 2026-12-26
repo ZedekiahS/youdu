@@ -3,12 +3,14 @@ import { UndoCorrection } from "./RecordRecovery";
 import React from "react";
 import { foodById, totals, TODAY, dateOffset, uid } from "./model";
 import { recentMeals, copySource, copyMealSlot, dayBefore } from "./quick-log.js";
+import { gramsForServings } from "./workflows";
 import { amountUnit, contributions, nutrientLabels, revisionOf } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 const displayAmount = (grams) => (grams > 0 && grams < 0.001 ? "< 0.001" : fmt(grams, 3));
 export function MealPage({ state, route, go, open, update, notify }) {
   const meal = state.meals.find((m) => m.id === route[1]);
   if (!meal) return <Empty title="当前档案没有这条饮食记录" />;
+  const batch = meal.batchId && state.batches.find((b) => b.id === meal.batchId);
   return (
     <>
       <button className="back-link" onClick={() => go("food/diary/" + meal.date)}>
@@ -33,6 +35,12 @@ export function MealPage({ state, route, go, open, update, notify }) {
       </>
       <UndoCorrection kind="meals" record={meal} update={update} notify={notify} />
       <Section title="这一餐的计算结果" sub="食品数值 × 实际份量 ÷ 100；采用保存时的版本">
+        {batch?.cookedGrams && (
+          <p>
+            整锅熟重 {batch.cookedGrams} 克 · 这次吃了{" "}
+            {displayAmount(gramsForServings(batch, meal.batchPortions))} 克
+          </p>
+        )}
         <Nutri value={totals(meal.items)} detailed />
       </Section>
       <Section title="每项食品的贡献与依据">

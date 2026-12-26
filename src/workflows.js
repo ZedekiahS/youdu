@@ -1,6 +1,6 @@
 import { localDate } from "./day-clock.js";
 import { sessionElapsed } from "./follow-clock.js";
-import { batchReservations } from "./batch-portions.js";
+import { batchReservations, portionTolerance, portionTotal } from "./batch-portions.js";
 // Shared prototype workflow rules. No model calls or background health decisions.
 export const trainingFor = (minutes) => ({
   minutes,
@@ -243,13 +243,42 @@ export function allocatedServings(state, batch, excludeMealId) {
   const { syncHeld } = batchReservations(batch, profiles, { excludeMealId });
   return Object.values(syncHeld).reduce((a, b) => a + b, 0);
 }
-export function remainingServings(state, batchId, excludeMealId) {
-  const batch = [state, ...Object.values(state.otherProfiles || {})]
+function findBatch(state, batchId) {
+  return [state, ...Object.values(state.otherProfiles || {})]
     .flatMap((p) => p.batches || [])
     .find((b) => b.id === batchId);
+}
+export function remainingServings(state, batchId, excludeMealId) {
+  const batch = findBatch(state, batchId);
   if (!batch) return 0;
   const used = allocatedServings(state, batch, excludeMealId);
-  return Math.max(0, Number((batch.servings - (batch.reservedPortions || 0) - used).toFixed(2)));
+  const left = batch.servings - (batch.reservedPortions || 0) - used;
+  return left <= portionTolerance(batch) ? 0 : portionTotal(batch, left);
+}
+export function gramsForServings(batch, portions) {
+  if (!batch?.cookedGrams) return null;
+  const grams = (portions * batch.cookedGrams) / batch.servings;
+  // Avoid 99.9999999999 g after subtracting portions from a non-divisible pot.
+  const rounded = Number(grams.toFixed(2));
+  return Math.abs(grams - rounded) < 1e-7 ? rounded : grams;
+}
+export function remainingGrams(state, batchId, excludeMealId) {
+  return gramsForServings(
+    findBatch(state, batchId),
+    remainingServings(state, batchId, excludeMealId),
+  );
+}
+export function cookedPortion(batch, grams) {
+  if (!batch?.cookedGrams || !Number.isFinite(grams) || grams <= 0 || grams > batch.cookedGrams)
+    throw Error("请核对本次制作的熟重和实际摄入克数");
+  const batchPortions = (grams * batch.servings) / batch.cookedGrams;
+  return {
+    batchId: batch.id,
+    batchPortions,
+    batchUnit: "g",
+    recipeId: batch.recipeId,
+    items: portionItems(batch, batchPortions),
+  };
 }
 export function portionItems(batch, portion) {
   return batch.items.map((i) => ({

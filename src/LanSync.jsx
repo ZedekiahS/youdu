@@ -3,8 +3,8 @@ import { buildBackupFile } from "./backup-file.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { acknowledgeUpload, mergeProfiles, markSynced } from "./sync-merge.js";
-import { allocatedServings } from "./workflows.js";
-import { batchReservations } from "./batch-portions.js";
+import { allocatedServings, gramsForServings } from "./workflows.js";
+import { batchReservations, portionTolerance } from "./batch-portions.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
 import { profileWriter, reportStore, STORE_KEY, uid } from "./model";
@@ -174,10 +174,14 @@ export function LanSync({ state, setState, getState, notify, update }) {
       const together = { ...merged, otherProfiles: base.otherProfiles };
       for (const b of merged.batches) {
         const total = allocatedServings(together, b) + (b.reservedPortions || 0);
-        if (total > b.servings + 0.000001)
+        if (total > b.servings + portionTolerance(b)) {
+          const excess = b.cookedGrams
+            ? `${gramsForServings(b, total)} 克，超过熟重 ${b.cookedGrams} 克`
+            : `${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份`;
           throw Error(
-            `“${b.title || "这次制作"}”在两台设备上一共记了 ${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份。请先在其中一台更正或删除多记的份量，再同步；两边资料都没有改动`,
+            `“${b.title || "这次制作"}”在两台设备上一共记了 ${excess}。请先在其中一台更正或删除多记的份量，再同步，两边资料都没有改动`,
           );
+        }
       }
       const incoming = newReports(base, merged).map((r) =>
         decodeOriginal(data.files.find((f) => f.id === r.id)),

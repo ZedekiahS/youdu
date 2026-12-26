@@ -27,7 +27,8 @@ import {
   profileWriter,
   STORE_KEY,
 } from "./model";
-import { remainingServings, portionItems } from "./workflows";
+import { cookedPortion, gramsForServings, remainingServings, portionItems } from "./workflows";
+import { PortionInput } from "./PortionInput";
 import { estimateTargets, ACTIVITY } from "./targets.js";
 import { LabelFoodForm } from "./LabelFood";
 import { amountUnit } from "./nutrition-core.js";
@@ -199,12 +200,21 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     modal.type === "meal" ? state.recordContext?.pendingId : undefined,
   ).current;
   const pending = pendingId ? state.pendingMeals?.find((m) => m.id === pendingId) : null;
+  const batchId = modal.batchId || modal.entry?.batchId;
+  const batch = state.batches?.find((b) => b.id === batchId);
+  const servings = batch?.servings || modal.servings || 1;
+  const left = batch ? remainingServings(state, batch.id, modal.entry?.id) : servings;
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [portion, setPortion] = useState(
-      modal.portion ??
-        modal.entry?.batchPortions ??
-        Math.min(1, modal.batchId ? remainingServings(state, modal.batchId) : 1),
+    [byWeight, setByWeight] = useState(
+      Boolean(batch?.cookedGrams && (!modal.entry || modal.entry.batchUnit === "g")),
+    ),
+    [portion, setPortion] = useState(() =>
+      byWeight
+        ? modal.entry
+          ? gramsForServings(batch, modal.entry.batchPortions)
+          : ""
+        : (modal.portion ?? modal.entry?.batchPortions ?? Math.min(1, left)),
     ),
     [chosenType, setChosenType] = useState("habit"),
     [chosenWaterDate, setWaterDate] = useState(null),
@@ -212,10 +222,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const [items, setItems] = useState(() =>
     structuredClone(modal.items || modal.entry?.items || []),
   );
-  const batchId = modal.batchId || modal.entry?.batchId;
-  const batch = state.batches?.find((b) => b.id === batchId);
-  const servings = batch?.servings || modal.servings || 1;
-  const available = batch ? remainingServings(state, batch.id, modal.entry?.id) : servings;
+  const available = byWeight ? gramsForServings(batch, left) : left;
   useEffect(() => {
     if (modal.type === "preview") {
       let obj;
@@ -249,13 +256,17 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const defaultDate =
     modal.entry?.date || modal.date || (isMeal && state.recordContext?.date) || TODAY;
   const waterDate = chosenWaterDate ?? defaultDate;
-  // Only a dish with servings is recorded in portions; anything else in grams.
+  // Single foods use their original amount unit (g or ml).
   const usesPortion = Boolean(batch) || (modal.type === "meal" && modal.portion != null);
   const amount = Number(portion);
   const validPortion = Number.isFinite(amount) && amount > 0 && amount <= available;
+  const weighed = byWeight && validPortion ? cookedPortion(batch, amount) : null;
+  const allocation = batch
+    ? { batchId, batchPortions: weighed?.batchPortions ?? amount, batchUnit: weighed?.batchUnit }
+    : {};
   const mealItems = usesPortion
     ? validPortion
-      ? portionItems(batch || { items, servings }, amount)
+      ? (weighed?.items ?? portionItems(batch || { items, servings }, amount))
       : []
     : items;
   const validMeal =
@@ -264,7 +275,11 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     <Nutri value={totals(mealItems)} detailed />
   ) : (
     <p role="status" className="muted">
-      {usesPortion ? "请核对份数与可记录的份量。" : "请输入大于零的食材克数。"}
+      {byWeight
+        ? "请输入实际吃掉的克数，不能超过尚可记录的熟重。"
+        : usesPortion
+          ? "请核对份数与可记录的份量。"
+          : "请输入大于零的食材用量。"}
     </p>
   );
   const submit = async (e) => {
@@ -297,7 +312,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       }, "饮水已保存");
     if (isMeal) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > TODAY || !validMeal) {
-        setError("请核对日期与食品克数");
+        setError("请核对日期与食品份量");
         return;
       }
       if (batch && f.date < batch.date) {
@@ -313,7 +328,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             id: entryId.current,
             quantityMethod: f.quantityMethod,
             recipeId: modal.recipeId,
-            ...(batch ? { batchId: batch.id, batchPortions: amount } : {}),
+            ...allocation,
           };
           if (pendingId) resolvePending(s, pendingId, meal);
           else addMeal(s, meal);
@@ -327,7 +342,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         save((s) => {
           reviseRecord(s, "meals", modal.entry.id, {
             items: mealItems,
-            ...(batch ? { batchPortions: amount } : {}),
+            ...allocation,
             date: f.date,
             meal: f.meal,
             quantityMethod: f.quantityMethod,
@@ -558,7 +573,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                   }
                 />
                 <span>{(i.snapshot || foodById[i.foodId]).name}</span>
-                <strong>{fmt(i.grams, 1)} 克</strong>
+                <strong>
+                  {fmt(i.grams, 2)} {amountUnit(i.snapshot || foodById[i.foodId])}
+                </strong>
               </label>
             ))}
             <Btn
@@ -666,6 +683,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           <label>
             份量依据
             <select name="quantityMethod" defaultValue={modal.entry?.quantityMethod || "估计"}>
+              {batch && modal.entry?.quantityMethod?.startsWith("按本次制作") && (
+                <option>{byWeight ? "按本次制作熟重分配" : "按本次制作等分估计"}</option>
+              )}
               <option>称量</option>
               <option>包装标示份量</option>
               <option>估计</option>
@@ -674,21 +694,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           <div className="form-subtitle">{modal.name || modal.entry?.title}</div>
           {usesPortion ? (
             <>
-              <label>
-                我吃了几份（这份配方共 {servings} 份）
-                <input
-                  name="portion"
-                  type="number"
-                  min="0.01"
-                  max={available}
-                  step="0.01"
-                  value={portion}
-                  onChange={(e) => setPortion(e.target.value)}
-                  required
-                />
-              </label>
+              <PortionInput
+                batch={batch}
+                byWeight={byWeight}
+                onUnit={setByWeight}
+                value={portion}
+                onChange={setPortion}
+                available={available}
+                label={`我吃了几份（这份配方共 ${servings} 份）`}
+              />
               {mealPreview}
-              {batch && <p className="muted">这次制作可记录 {available} 份，吃多少记多少。</p>}
             </>
           ) : (
             <>
@@ -846,7 +861,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         {pending && (
           <Note>
             补全原记录：{pending.title} · {pending.amountText}
-            。请核对所选食品的品种、生熟状态和实际克数；确认后才计入营养，原始文字会保留。
+            。请核对所选食品的品种、生熟状态和实际份量，确认后才计入营养，原始文字会保留。
           </Note>
         )}
         {pending && (

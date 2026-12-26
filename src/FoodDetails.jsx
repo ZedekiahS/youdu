@@ -66,10 +66,11 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
   const recordAt = route.indexOf("record"),
     revisionAt = route.indexOf("revision");
   const record = recordAt >= 0 ? state.meals.find((m) => m.id === route[recordAt + 1]) : null;
-  const stored = record?.items[Number(route[route.indexOf("item") + 1])]?.snapshot;
+  const stored = record?.items[Number(route[route.indexOf("item") + 1])];
   const recipeAt = route.indexOf("recipe"),
     chatAt = route.indexOf("chat");
-  const recipe = recipeAt >= 0 ? recipeById[route[recipeAt + 1]] : null;
+  const recipeId = route[recipeAt + 1];
+  const recipe = recipeAt >= 0 ? state.customRecipes?.[recipeId] || recipeById[recipeId] : null;
   const chatKey = chatAt >= 0 ? decodeURIComponent(route[chatAt + 1]) : null;
   const draft = recipe
     ? state.recipeDrafts?.[recipe.id] || {
@@ -80,7 +81,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
   const current = draft?.ingredients.find((i) => i.foodId === route[1]);
   const f =
     recordAt >= 0
-      ? stored
+      ? stored?.snapshot
       : current?.snapshot || findLabelFood(state, route[1]) || foodById[route[1]];
   const byLabel = f?.sourceId === LABEL_SOURCE,
     own = byLabel && !record && !recipe && state.customFoods.find((x) => x.id === f.id);
@@ -110,12 +111,13 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
   // A viewing preference for this browser tab, not part of the profile or backup.
   const viewKey =
       "youdu-food-view:" + state.profileId + "/" + route[1] + "/" + (recipe?.id || "standard"),
-    saved = readView(viewKey);
+    saved = record ? null : readView(viewKey);
   const [mode, setMode] = useState(saved?.mode || (currentGrams != null ? "recipe" : "standard")),
-    [manual, setManual] = useState(saved?.manual || 100);
+    [manual, setManual] = useState(stored?.grams ?? saved?.manual ?? 100);
   const selectView = (nextMode, nextManual) => {
     setMode(nextMode);
     setManual(nextManual);
+    if (record) return;
     try {
       sessionStorage.setItem(viewKey, JSON.stringify({ mode: nextMode, manual: nextManual }));
     } catch {
@@ -145,9 +147,16 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
     );
   const grams = mode === "recipe" ? currentGrams : manual,
     n = totals([{ foodId: f.id, grams, snapshot: f }]);
-  const household = portions.foods[f.id] || [],
+  const household = f.basisUnit === "ml" ? [] : portions.foods[f.id] || [],
     amounts = [
-      ...(f.servingGrams
+      ...(stored ? [{ label: "这次记录", grams: stored.grams }] : []),
+      ...(f.basisUnit === "ml" && f.bottleMl
+        ? [
+            { label: "整瓶", grams: f.bottleMl },
+            { label: "半瓶", grams: f.bottleMl / 2 },
+          ]
+        : []),
+      ...(f.basisUnit !== "ml" && f.servingGrams
         ? [{ label: f.library ? "常见一份约" : "包装 1 份", grams: f.servingGrams }]
         : []),
       ...household,
@@ -208,7 +217,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
         <div className="recipe-context">
           <strong>来自「{recipe.name}」</strong>
           <span>
-            当前 {draft.servings} 人份配方使用 {currentGrams} 克{f.name}
+            当前 {draft.servings} 人份配方使用{f.name} {currentGrams} {unit}
             。以下数值随你选择的查看基准变化。
           </span>
         </div>
@@ -224,7 +233,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 className={mode === "recipe" ? "selected" : ""}
                 onClick={() => selectView("recipe", manual)}
               >
-                菜谱实际用量 {currentGrams} 克
+                菜谱实际用量 {currentGrams} {unit}
               </button>
             )}
             <button
@@ -239,7 +248,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
                 className={mode === "standard" && manual === a.grams ? "selected" : ""}
                 onClick={() => selectView("standard", a.grams)}
               >
-                {a.label} {a.grams} 克
+                {a.label} {a.grams} {unit}
               </button>
             ))}
           </div>

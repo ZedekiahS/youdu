@@ -1,5 +1,5 @@
 import { validateProfileRecords, validDate } from "./validate-profile.js";
-import { batchReservations, recoverRoundedPortions } from "./batch-portions.js";
+import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
@@ -79,6 +79,7 @@ export function migrateState(input, id = "legacy-local", route) {
     "water",
     "moods",
     "completeness",
+    "customRecipes",
     "cookingDrafts",
     "shoppingChecked",
     "ingredientChecks",
@@ -121,7 +122,7 @@ export function backupSnapshot(state) {
   for (const b of copy.batches) {
     const { syncHeld } = batchReservations(b, profiles, { owner: state.profileId });
     const held = Object.values(syncHeld).reduce((a, n) => a + n, 0);
-    b.reservedPortions = Number(((b.reservedPortions || 0) + held).toFixed(2));
+    b.reservedPortions = portionTotal(b, (b.reservedPortions || 0) + held);
     delete b.syncHeld;
     delete b.syncPortions;
   }

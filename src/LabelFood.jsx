@@ -3,7 +3,7 @@ import { DateInput } from "./DateInput";
 import { TODAY, uid } from "./model";
 import { reviseRecord } from "./record-history.js";
 import { labelFood, energyMismatch } from "./label-food.js";
-import { calculate, nutrientLabels } from "./nutrition-core.js";
+import { amountUnit, calculate, nutrientLabels } from "./nutrition-core.js";
 import { Btn, Note, Nutri, fmt } from "./ui";
 
 const numberOf = (v) => (v == null || v === "" ? null : Number(v));
@@ -15,6 +15,7 @@ function readForm(form) {
     date: f.date,
     basis: f.basis,
     servingGrams: f.basis === "serving" ? numberOf(f.servingGrams) : null,
+    ...(f.basis === "100ml" ? { bottleMl: numberOf(f.bottleMl) } : {}),
     label: {
       energyUnit: f.energyUnit,
       ...Object.fromEntries(Object.keys(nutrientLabels).map((k) => [k, numberOf(f[k])])),
@@ -101,8 +102,15 @@ export function LabelFoodForm({ entry, name = "", update, notify, close, go }) {
         <label>
           标签按什么标示
           <select name="basis" defaultValue={draft.basis}>
-            <option value="100g">每 100 克</option>
-            <option value="serving">每份</option>
+            <option value="100g" disabled={entry?.basis === "100ml"}>
+              每 100 克
+            </option>
+            <option value="100ml" disabled={entry && entry.basis !== "100ml"}>
+              每 100 毫升
+            </option>
+            <option value="serving" disabled={entry?.basis === "100ml"}>
+              每份
+            </option>
           </select>
         </label>
         {draft.basis === "serving" && (
@@ -120,8 +128,26 @@ export function LabelFoodForm({ entry, name = "", update, notify, close, go }) {
             />
           </label>
         )}
+        {draft.basis === "100ml" && (
+          <label>
+            整瓶容量（毫升，可选）
+            <input
+              name="bottleMl"
+              type="number"
+              inputMode="decimal"
+              min="0.2"
+              max="10000"
+              step="any"
+              placeholder="例如 500"
+              defaultValue={entry?.bottleMl ?? ""}
+            />
+          </label>
+        )}
       </div>
-      <p className="muted">标签按毫升标示时，先称出对应毫升数的重量，再选“每份”填入。</p>
+      {entry && <p className="muted">克与毫升不能直接换算。更换计量单位请另建食品。</p>}
+      {draft.basis === "100ml" && (
+        <p className="muted">按每 100 毫升填写营养。填入容量后可直接记录整瓶或半瓶。</p>
+      )}
       <div className="form-grid">
         <label className="label-energy-field">
           能量
@@ -154,7 +180,7 @@ export function LabelFoodForm({ entry, name = "", update, notify, close, go }) {
       </div>
       {food ? (
         <>
-          <div className="form-subtitle">折合每 100 克</div>
+          <div className="form-subtitle">折合每 100 {amountUnit(food)}</div>
           <Nutri value={calculate([{ foodId: food.id, grams: 100, snapshot: food }])} detailed />
         </>
       ) : (
@@ -182,6 +208,12 @@ export function LabelSource({ food }) {
       <dl className="source-dl">
         <dt>品牌或规格</dt>
         <dd>{food.brand || "未填写"}</dd>
+        {food.bottleMl != null && (
+          <>
+            <dt>整瓶容量</dt>
+            <dd>{food.bottleMl} 毫升</dd>
+          </>
+        )}
         <dt>核对标签</dt>
         <dd>{food.verifiedAt}</dd>
         <dt>版本</dt>

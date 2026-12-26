@@ -90,3 +90,7 @@ User approved logging a meal from a photo, on the same screen and with the same 
 ## Personal interface
 
 Keep everyday screens, page titles and the installed app free of test, trial, demo and developer instructions. Keep example profiles clearly identified when actually in use. Preserve access to existing records, source details, privacy notices, backup and sync consequences, and limitations that affect a decision.
+
+## Personal cooking and meal logging
+
+Users can create recipes from their own ingredient lists, log by the actual cooked weight of a particular batch, and match personal recipes when checking an AI meal. Liquid labels and liquid ingredients use millilitres. Keep volume distinct from weight, preserve the original nutrition evidence, and keep the recipe, the cooked batch and confirmed intake separate.

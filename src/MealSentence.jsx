@@ -1,26 +1,35 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Camera, Image, Sparkle, X } from "@phosphor-icons/react";
-import { STORE_KEY, TODAY, foodById, makeMeal, recipeById, recipes, totals, uid } from "./model";
+import { STORE_KEY, TODAY, makeMeal, recipeById, recipes, totals, uid } from "./model";
 import { loadCatalog, loadFood } from "./catalog";
-import { findLabelFood, labelFoodEntries } from "./label-food.js";
 import { amountUnit } from "./nutrition-core.js";
+import { portionItems } from "./workflows.js";
 import { addMeal } from "./record-history.js";
 import { callComputer, readCode, saveCode } from "./lan-client";
 import {
   amountFor,
   applyPicks,
+  availableForRow,
+  batchClaims,
+  batchMeal,
+  byServing,
   candidatesFor,
   isRecipe,
+  menuVersion,
+  personalMatches,
+  personalMenu,
   readMeal,
   recipeOf,
   recipePortion,
 } from "./meal-sentence.js";
 import { preparePhoto } from "./meal-photo.js";
 import { DateInput } from "./DateInput";
+import { PortionInput } from "./PortionInput";
 import { mealSlotNow } from "./day-clock.js";
 import { Btn, Help, Note, Nutri, Section, fmt } from "./ui";
 
 const SKIP = "skip";
+const personalId = (id) => /^(mine:|batch:|custom-)/.test(id);
 const PREPARING = "正在处理照片…";
 // The sentence and its unsaved result stay in this browser tab, so looking up
 // something else and coming back does not lose them.
@@ -57,6 +66,7 @@ const ask = async (path, code, body) => {
 };
 export function MealSentence({ day, state, update, notify, go }) {
   const target = /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= TODAY ? day : TODAY;
+  const menu = useMemo(() => personalMenu(state, recipeById), [state]);
   const [code, setCode] = useState(readCode),
     [status, setStatus] = useState("checking"),
     [service, setService] = useState(null),
@@ -114,10 +124,17 @@ export function MealSentence({ day, state, update, notify, go }) {
   }
   // Fills in the food a row points at, and its amount in that food's own unit.
   async function choose(item, choice) {
-    if (!choice || choice === SKIP || isRecipe(choice))
-      return { ...item, choice, food: null, amount: item.grams ?? "" };
-    const food = findLabelFood(state, choice) || (await loadFood(choice));
-    return { ...item, choice, food, amount: amountFor(item, food) };
+    const source = menu.get(choice);
+    const food =
+      source?.food ||
+      (!source && choice && choice !== SKIP && !isRecipe(choice) ? await loadFood(choice) : null);
+    return {
+      ...item,
+      choice,
+      food,
+      version: menuVersion(source),
+      amount: byServing(source) ? "" : amountFor(item, food),
+    };
   }
   async function read(e) {
     e.preventDefault();
@@ -130,7 +147,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     try {
       const now = new Date(),
         sentence = text.trim();
-      const entries = [...labelFoodEntries(state.customFoods), ...(await loadCatalog()).entries];
+      const { entries } = await loadCatalog();
       const parsed = readMeal(
         await ask(photo ? "photo" : "meal", code, {
           provider: service.id,
@@ -172,9 +189,11 @@ export function MealSentence({ day, state, update, notify, go }) {
           warning = e.message + "。食物和份量已认出，请自己选择对应食品";
         }
       const rows = await Promise.all(
-        items.map((i) =>
-          choose(i, i.choice || "").catch(() => ({ ...i, choice: "", food: null, amount: "" })),
-        ),
+        items
+          .map((i) => personalMatches(i, menu))
+          .map((i) =>
+            choose(i, i.choice || "").catch(() => ({ ...i, choice: "", food: null, amount: "" })),
+          ),
       );
       const found = {
         id,
@@ -204,7 +223,7 @@ export function MealSentence({ day, state, update, notify, go }) {
     setRow(index, {
       ...row,
       amount,
-      grams: volume ? null : amount,
+      grams: volume || byServing(menu.get(row.choice)) ? null : amount,
       ml: volume ? amount : null,
       estimated: false,
     });
@@ -228,36 +247,73 @@ export function MealSentence({ day, state, update, notify, go }) {
         : r,
     );
   }
-  const itemsOf = (row) =>
-    row.loading || !row.choice || row.choice === SKIP || !(Number(row.amount) > 0)
-      ? []
-      : isRecipe(row.choice)
-        ? recipePortion(recipeOf(row.choice, recipeById), Number(row.amount)).map((i) => ({
-            ...i,
-            snapshot: foodById[i.foodId],
-          }))
-        : [{ foodId: row.choice, grams: Number(row.amount), snapshot: row.food }];
   const rows = result?.rows || [],
     matched = rows.filter((r) => r.choice && r.choice !== SKIP),
-    waiting = rows.filter((r) => !r.choice);
+    waiting = rows.filter((r) => !r.choice),
+    ordinary = matched.filter((r) => !menu.get(r.choice)?.batch),
+    claims = batchClaims(matched, menu, state, result?.date),
+    problem = [...claims.values()].find((c) => c.error)?.error;
+  const expired = (row) =>
+    !row.loading &&
+    !!row.choice &&
+    row.choice !== SKIP &&
+    ((personalId(row.choice) && !menu.has(row.choice)) ||
+      row.version !== menuVersion(menu.get(row.choice)));
+  const itemsOf = (row) => {
+    const amount = Number(row.amount),
+      source = menu.get(row.choice);
+    if (
+      row.loading ||
+      !row.choice ||
+      row.choice === SKIP ||
+      expired(row) ||
+      !Number.isFinite(amount) ||
+      !(amount > 0)
+    )
+      return [];
+    if (source?.batch) {
+      if (claims.get(source.batch.id).error) return [];
+      return batchMeal(source.batch, Math.min(amount, claims.get(source.batch.id).available)).items;
+    }
+    const recipe = source?.recipe || (isRecipe(row.choice) && recipeOf(row.choice, recipeById));
+    if (byServing(source))
+      return portionItems({ items: recipe.ingredients, servings: recipe.servings }, amount);
+    if (recipe) return recipePortion(recipe, amount);
+    return [{ foodId: row.choice, grams: amount, snapshot: row.food }];
+  };
+  const ready = !problem && matched.every((r) => !r.loading && !expired(r) && Number(r.amount) > 0);
   function save(e) {
     e.preventDefault();
     const { id, date, meal, sentence, fromPhoto } = result,
       quantityMethod = new FormData(e.currentTarget).get("quantityMethod");
     if (!date || date > TODAY) return setError("请核对日期");
+    if (!ready) return;
     const ok = update((s) => {
-      if (matched.length) {
+      if (s.meals.some((m) => m.id === id) || s.pendingMeals.some((m) => m.id === id + "-0"))
+        throw Error("这一餐已经保存过了");
+      if (ordinary.length) {
         const added = addMeal(s, {
           ...makeMeal(
-            matched
-              .map((r) => r.name)
+            ordinary
+              .map((r) => menu.get(r.choice)?.name || r.name)
               .join("、")
               .slice(0, 100),
-            matched.flatMap(itemsOf),
+            ordinary.flatMap(itemsOf),
             meal,
             date,
           ),
           id,
+          quantityMethod,
+        });
+        if (!added) throw Error("这一餐已经保存过了");
+      }
+      let n = ordinary.length ? 1 : 0;
+      for (const { batch, amount, name } of claims.values()) {
+        const portion = batchMeal(batch, amount);
+        const added = addMeal(s, {
+          ...portion,
+          ...makeMeal(name, portion.items, meal, date),
+          id: n++ ? id + ":" + batch.id : id,
           quantityMethod,
         });
         if (!added) throw Error("这一餐已经保存过了");
@@ -426,7 +482,10 @@ export function MealSentence({ day, state, update, notify, go }) {
             <Note>从照片估计重量，误差可能不小，油和酱料也看不准。请按实际吃的量修改。</Note>
           )}
           {rows.map((row, index) => {
-            const items = itemsOf(row),
+            const source = menu.get(row.choice),
+              unit = byServing(source) ? "份" : amountUnit(row.food),
+              claim = source?.batch && claims.get(source.batch.id),
+              items = itemsOf(row),
               kcal = items.length ? totals(items).kcal : null;
             return (
               <fieldset key={index}>
@@ -441,39 +500,73 @@ export function MealSentence({ day, state, update, notify, go }) {
                   对应食品
                   <select
                     aria-label={row.name + "对应的食品"}
-                    value={row.choice}
+                    value={expired(row) ? "expired" : row.choice}
                     onChange={(e) => change(index, e.target.value)}
                   >
-                    <option value="">没有对应的，留作待核对</option>
-                    {row.options.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label}
+                    {expired(row) && (
+                      <option disabled value="expired">
+                        请重新选择
                       </option>
-                    ))}
+                    )}
+                    <option value="">没有对应的，留作待核对</option>
+                    {row.options
+                      .filter((o) => !personalId(o.id) || menu.has(o.id))
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {isRecipe(o.id)
+                            ? o.label.replace(/（菜谱）$/, "（标准配方）")
+                            : menu.get(o.id)?.label || o.label}
+                        </option>
+                      ))}
                     <option value={SKIP}>不记这一项</option>
                   </select>
                 </label>
                 {row.loading && <p role="status">正在读取食品资料…</p>}
-                {!row.loading && row.choice && row.choice !== SKIP && (
+                {expired(row) && <p role="alert">所选食品或配方已变更，请重新选择或重新识别。</p>}
+                {claim && !expired(row) && (
+                  <>
+                    <PortionInput
+                      batch={claim.batch}
+                      byWeight={claim.unit === "克"}
+                      available={availableForRow(claim, row.amount)}
+                      value={row.amount}
+                      onChange={(value) => changeAmount(index, row, value)}
+                      label="吃了多少（份）"
+                      ariaLabel={row.name + "的份量"}
+                    />
+                    <p className="muted">
+                      {claim.unit === "份" && "没有称整锅熟重，请按份填写。"}
+                      确认后从这次制作中扣除。
+                    </p>
+                  </>
+                )}
+                {!claim && !row.loading && !expired(row) && row.choice && row.choice !== SKIP && (
                   <label>
-                    吃了多少（{amountUnit(row.food)}）
+                    吃了多少（{unit}）
                     <input
                       aria-label={row.name + "的份量"}
                       type="number"
-                      min="0.1"
-                      max="10000"
-                      step="any"
+                      min={byServing(source) ? "0.01" : "0.1"}
+                      max={byServing(source) ? source.recipe.servings : 10000}
+                      step={byServing(source) ? "0.01" : "any"}
                       value={row.amount}
-                      placeholder={`请填写实际${amountUnit(row.food)}数`}
+                      placeholder={`请填写实际${unit}数`}
                       onChange={(e) => changeAmount(index, row, e.target.value)}
                       required
                     />
                   </label>
                 )}
+                {source?.recipe && byServing(source) && (
+                  <p className="muted">
+                    配方含按毫升记录的食材，整锅共 {source.recipe.servings} 份，请按份填写。
+                  </p>
+                )}
                 {items.length > 0 && (
                   <p className="muted">
                     {kcal == null ? "热量缺失" : `约 ${fmt(kcal)} 千卡`}
-                    {isRecipe(row.choice) && "，按菜谱用料比例计算，未计烹调损耗"}
+                    {(isRecipe(row.choice) || source?.recipe) &&
+                      "，按菜谱用料比例计算，未计烹调损耗"}
+                    {claim && claim.unit === "克" && "，按整锅实际熟重计算"}
                   </p>
                 )}
               </fieldset>
@@ -487,15 +580,15 @@ export function MealSentence({ day, state, update, notify, go }) {
               <option>估计</option>
             </select>
           </label>
-          {matched.length > 0 && <Nutri value={totals(matched.flatMap(itemsOf))} detailed />}
+          {problem && <p role="alert">{problem}</p>}
+          {matched.length > 0 && ready && (
+            <Nutri value={totals(matched.flatMap(itemsOf))} detailed />
+          )}
           {waiting.length > 0 && (
             <Note>{waiting.length} 项没有对应食品，会留作待核对，不计入营养。</Note>
           )}
           <div className="workflow-actions">
-            <Btn
-              type="submit"
-              disabled={rows.some((r) => r.loading) || (!matched.length && !waiting.length)}
-            >
+            <Btn type="submit" disabled={!ready || (!matched.length && !waiting.length)}>
               确认保存
             </Btn>
             <Btn kind="secondary" type="button" onClick={() => setResult(null)}>
@@ -505,9 +598,10 @@ export function MealSentence({ day, state, update, notify, go }) {
         </form>
       )}
       <Help title="会发送什么">
-        点“识别”时，你写的话、选的照片、当前日期时间，以及食品库里可能匹配的食品名称（包括你自建的食品）会经你的电脑发给
+        点“识别”时，你写的话、选的照片、当前日期时间，以及公共食品和内置菜谱的候选名称会经你的电脑发给
         {service?.name || "你在电脑上设定的 AI 服务"}
-        。身体资料、报告和以往记录不会发送。{service?.privacy}
+        。自建食品、我的配方和已做好的菜只在本机匹配。身体资料、报告和以往记录不会发送。
+        {service?.privacy}
         {service?.photo}
         照片发送前会缩小，并去掉拍摄地点等信息；有度不保存照片，识别后离开页面就没有了。
         热量和营养数值全部取自食品库，不由 AI 给出。

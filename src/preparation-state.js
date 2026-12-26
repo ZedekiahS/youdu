@@ -1,5 +1,8 @@
 // Preparation progress and shopping checks belong to the current local profile.
 export function recipeAmounts(recipe, draft = recipe) {
+  // Personal recipes already store the amount for the whole dish. Keep the
+  // measured precision when moving between the editor, cooking and the diary.
+  if (recipe.id?.startsWith("own-")) return draft.ingredients.map((i) => ({ ...i }));
   return draft.ingredients.map((i) => ({
     ...i,
     grams: Number(((i.grams * draft.servings) / recipe.servings).toFixed(2)),
@@ -19,7 +22,7 @@ export function finishCooking(state, recipeId, batch) {
 export function shoppingItems(state, recipes) {
   const grouped = {};
   for (const id of state.shopping) {
-    const r = recipes[id];
+    const r = state.customRecipes?.[id] || recipes[id];
     if (!r) throw Error("清单中的菜谱不存在，请核对备份");
     const d = state.recipeDrafts?.[id] || r;
     for (const i of recipeAmounts(r, d)) {

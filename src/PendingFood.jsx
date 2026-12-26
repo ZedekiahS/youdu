@@ -17,7 +17,7 @@ export function PendingMatch({ state, update }) {
   const matching = (state.pendingMeals || []).find((m) => m.id === state.recordContext?.pendingId);
   return matching ? (
     <Note>
-      正在补全：{matching.title} · {matching.amountText}。请选择真正匹配的食品或菜谱，再核对克数。
+      正在补全：{matching.title} · {matching.amountText}。请选择真正匹配的食品或菜谱，再核对份量。
       <button
         className="text-link"
         onClick={() =>
@@ -124,7 +124,7 @@ export function PendingFood({ state, update, notify, go, date = TODAY, query = "
               实际吃了多少
               <input
                 name="amountText"
-                placeholder="例如一碗、半包；称过可写克数"
+                placeholder="例如一碗、半包、100 克或 250 毫升"
                 maxLength="100"
                 pattern={String.raw`.*\S.*`}
                 title="请说明实际吃的份量"

@@ -5,13 +5,14 @@ import { ProfileList } from "./ProfileList";
 import { OfflineLibraryStatus } from "./offline-library.js";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
-import { remainingServings } from "./workflows.js";
+import { cookedPortion, gramsForServings, portionItems, remainingServings } from "./workflows.js";
+import { PortionInput } from "./PortionInput";
 import { DateInput } from "./DateInput";
 import React, { useState, useRef, useEffect } from "react";
 import { Users, DownloadSimple, UploadSimple } from "@phosphor-icons/react";
-import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY } from "./model";
+import { initialState, uid, reportStore, profileWriter, STORE_KEY, TODAY, totals } from "./model";
 import { profileSnapshot, switchProfile, asNewProfile } from "./storage-core";
-import { Btn, Section, Disclosure, Help, Note, Empty } from "./ui";
+import { Btn, Section, Disclosure, Help, Note, Empty, Nutri } from "./ui";
 import { nav } from "./nav.js";
 import { mealSlotNow } from "./day-clock.js";
 export function SettingsPage({ state, setState, getState, go, notify, update }) {
@@ -180,8 +181,10 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
             <p>资料仅保存在此浏览器，请定期备份。</p>
             <Help title="数据使用与共享说明">
               <p>
-                记餐时，只有点“识别”才会通过你的电脑把文字、照片、当前日期时间和可能匹配的食品名称（含自建食品）发给页面标明的
-                AI 服务。身体资料、报告和以往记录不会发送给 AI。
+                记餐时，只有点“识别”才会通过你的电脑把文字、照片、当前日期时间和公共食品与内置菜谱的候选名称发给页面标明的
+                AI
+                服务。自建食品、我的配方和已做好的菜只在本机匹配。身体资料、报告和以往记录不会发送给
+                AI。
               </p>
               <p>换设备时可导入备份，或通过自己的电脑在局域网内同步。两种方式都会传递报告原件。</p>
               <p>家庭页只显示共餐信息，不展示报告和对话。共用浏览器的人仍可切换档案查看记录。</p>
@@ -252,24 +255,31 @@ export function FamilyPage({ state, update, go, notify, route }) {
         .slice()
         .sort((a, b) => a.date.localeCompare(b.date))
         .reverse();
-      const next = newest.find((b) => b.date <= TODAY && remainingServings(state, b.id) >= 0.01);
+      const next = newest.find((b) => b.date <= TODAY && remainingServings(state, b.id) > 0);
       return (next || newest[0])?.id || "";
     }),
+    [useGrams, setUseGrams] = useState(true),
+    [input, setInput] = useState(null),
     [busy, setBusy] = useState(false),
     portionId = useRef(uid());
   const others = Object.entries(state.otherProfiles || {}).filter(([, p]) => !p.demo),
     batch = state.batches.find((b) => b.id === selected),
-    available = batch ? remainingServings(state, batch.id) : 0;
+    left = batch ? remainingServings(state, batch.id) : 0,
+    byWeight = Boolean(batch?.cookedGrams && useGrams),
+    available = byWeight ? gramsForServings(batch, left) : left,
+    value = input ?? (byWeight ? "" : Math.min(1, available)),
+    amount = Number(value),
+    valid = amount > 0 && amount <= available;
   function portion(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !valid) return;
     const f = Object.fromEntries(new FormData(e.currentTarget));
     setBusy(true);
     const ok = update((s) =>
       recordFamilyPortion(s, {
         member: f.member,
         batchId: selected,
-        portion: Number(f.portion),
+        ...(byWeight ? { grams: amount } : { portion: amount }),
         date: f.date,
         meal: f.meal,
         id: portionId.current,
@@ -339,16 +349,20 @@ export function FamilyPage({ state, update, go, notify, route }) {
                   <select
                     name="batch"
                     value={selected}
-                    onChange={(e) => setSelected(e.target.value)}
+                    onChange={(e) => {
+                      setSelected(e.target.value);
+                      setUseGrams(true);
+                      setInput(null);
+                    }}
                   >
                     {state.batches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.title} · {b.date} · 共 {b.servings} 份
+                        {b.cookedGrams ? " · 熟重 " + b.cookedGrams + " 克" : ""}
                       </option>
                     ))}
                   </select>
                 </label>
-                <p>尚可记录 {available} 份</p>
                 <div className="form-grid">
                   <label>
                     日期
@@ -363,25 +377,29 @@ export function FamilyPage({ state, update, go, notify, route }) {
                       <option>加餐</option>
                     </select>
                   </label>
-                  <label>
-                    实际吃了几份
-                    <input
-                      key={selected}
-                      name="portion"
-                      type="number"
-                      min="0.01"
-                      max={available}
-                      step="0.01"
-                      defaultValue={Math.min(1, available)}
-                      required
-                    />
-                  </label>
                 </div>
+                <PortionInput
+                  batch={batch}
+                  byWeight={byWeight}
+                  onUnit={setUseGrams}
+                  value={value}
+                  onChange={setInput}
+                  available={available}
+                  label="实际吃了几份"
+                />
+                {valid && (
+                  <Nutri
+                    value={totals(
+                      byWeight ? cookedPortion(batch, amount).items : portionItems(batch, amount),
+                    )}
+                    detailed
+                  />
+                )}
                 <label className="check-row">
                   <input type="checkbox" required />
                   已经得到同意，并确认这是实际摄入
                 </label>
-                <Btn disabled={busy || available < 0.01}>保存这位成员的份量</Btn>
+                <Btn disabled={busy || !valid}>保存这位成员的份量</Btn>
               </form>
             </Section>
           )}

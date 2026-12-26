@@ -31,6 +31,7 @@ export const SYNC_MAPS = [
   "chats",
   "cookingDrafts",
   "recipeDrafts",
+  "customRecipes",
   "shoppingChecked",
   "ingredientChecks",
 ];

@@ -26,7 +26,8 @@ export function FoodLibrary({
   const publicFoods = data?.entries || [],
     loading = !data && !error;
   const mine = labelFoodEntries(state.customFoods),
-    result = searchCatalog([...mine, ...publicFoods], query, category, energy, source),
+    entries = [...mine, ...publicFoods],
+    result = searchCatalog(entries, query, category, energy, source),
     pages = Math.max(1, Math.ceil(result.length / pageSize)),
     current = Math.min(page, pages);
   // Wait for the food ranking before offering recipes. Otherwise a tap on
@@ -43,7 +44,9 @@ export function FoodLibrary({
         <a className="food-row" key={r.id} href={"#/recipe/" + r.id}>
           <span className="food-identity">
             <strong>{r.name}</strong>
-            <small className="muted">来源：有度菜谱，按用料计算</small>
+            <small className="muted">
+              来源：{r.type === "自创菜谱" ? r.type : "有度菜谱"}，按用料计算
+            </small>
           </span>
           <span className="food-kcal">
             <small>按份记录</small>
@@ -96,7 +99,7 @@ export function FoodLibrary({
             </select>
           </label>
           <label>
-            热量（千卡 / 100 克）
+            热量（每 100 克或毫升）
             <select
               aria-label="热量范围"
               value={energy}
@@ -116,7 +119,7 @@ export function FoodLibrary({
               onChange={(e) => setSource(e.target.value)}
             >
               <option value="全部">全部来源</option>
-              {[...new Set(publicFoods.map((f) => f.sourceLabel))].map((s) => (
+              {[...new Set(entries.map((f) => f.sourceLabel))].map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>

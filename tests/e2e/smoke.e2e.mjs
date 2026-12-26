@@ -416,10 +416,7 @@ test("adding and editing recipes only unchecks groceries whose total changed", a
   assert.deepEqual(errors, []);
 });
 
-test("family entry skips used batches but keeps a specific batch and its limits", async (t) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  t.after(() => context.close());
-  const { page, errors } = await open(context, "settings");
+async function createFamily(page) {
   for (const name of ["小清", "小禾"]) {
     if (name === "小禾") await page.getByText("创建另一个个人档案").click();
     await page.getByLabel("称呼").fill(name);
@@ -428,6 +425,121 @@ test("family entry skips used batches but keeps a specific batch and its limits"
     await page.locator("h1").filter({ hasText: name }).waitFor();
     await page.goto(base + "settings");
   }
+}
+
+test("a personal recipe with a liquid label keeps its weighed family portions through edits and backup", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    acceptDownloads: true,
+  });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "settings");
+  await createFamily(page);
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const search = page.getByRole("searchbox", { name: "搜索食品" });
+  await page.goto(base + "food/foods");
+  await search.fill("青禾燕麦饮");
+  await page.locator(".btn", { hasText: "照标签录入" }).click();
+  await dialog.locator('[name="basis"]').selectOption("100ml");
+  await dialog.locator('[name="energyUnit"]').selectOption("kcal");
+  for (const [name, value] of Object.entries({
+    bottleMl: 500,
+    kcal: 60,
+    protein: 3,
+    fat: 2,
+    carbs: 7,
+    sodium: 40,
+  }))
+    await dialog.locator('[name="' + name + '"]').fill(String(value));
+  await click("存入我的食品");
+  await click("半瓶 250 毫升");
+  await page.getByRole("button", { name: /^记入/ }).click();
+  await click("确认保存");
+  await search.waitFor();
+  await click("菜谱灵感");
+  await click("新建菜谱");
+  await page.getByLabel("菜谱名称").fill("燕麦蒸蛋");
+  await page.getByLabel("分成几份").selectOption("2");
+  await click("添加食材");
+  await page.getByLabel("这锅用多少克").fill("100");
+  await search.fill("鸡蛋");
+  await page.locator("button.food-row").first().click();
+  await click("添加食材");
+  await search.fill("青禾燕麦饮");
+  await page.locator("button.food-row", { hasText: "青禾燕麦饮" }).click();
+  await page.getByLabel("这锅用多少毫升").fill("200");
+  await click("确认添加");
+  await page.getByLabel("做法（可选").fill("混合打匀\n蒸熟");
+  assert.match(await page.locator(".recipe-subtotal").innerText(), /263 千卡/);
+  await click("保存菜谱");
+  await click("加入今日计划与备餐清单");
+  await click("菜谱灵感");
+  await page.getByRole("button", { name: /备餐清单/ }).click();
+  assert.match(await dialog.innerText(), /200 毫升/);
+  await page.keyboard.press("Escape");
+  await click("我的配方");
+  await page.locator(".recipe-open", { hasText: "燕麦蒸蛋" }).click();
+  await click("开始做菜");
+  await click("步骤 2");
+  await page.locator('[name="cookedGrams"]').fill("250");
+  await click("完成制作，先保存");
+  await click("记录这次吃了多少");
+  await dialog.locator('[name="portion"]').fill("75");
+  await click("确认保存");
+  await page.getByText("175 克尚可记录").waitFor();
+  await click("为家人记录");
+  await page.locator('[name="portion"]').fill("100");
+  await page.getByLabel("已经得到同意").check();
+  await click("保存这位成员的份量");
+  await page.getByText("75 克尚可记录").waitFor();
+  await click("查看原菜谱");
+  await click("编辑菜谱");
+  await page.getByLabel("青禾燕麦饮用量").fill("150");
+  await click("保存修改");
+  await page.getByRole("button", { name: "编辑菜谱" }).waitFor();
+  assert.match(await page.locator(".recipe-subtotal").innerText(), /233 千卡/);
+  await click("归档菜谱");
+  await click("我的配方");
+  await page.getByText(/已归档的菜谱/).click();
+  assert.equal(await page.locator(".recipe-open").count(), 0);
+  await click("恢复");
+  await page.locator(".recipe-open", { hasText: "燕麦蒸蛋" }).waitFor();
+
+  await page.goto(base + "settings");
+  const downloading = page.waitForEvent("download");
+  await click("导出备份（含报告原件）");
+  const file = await (await downloading).path();
+  const { state } = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(state.otherProfiles, undefined);
+  assert.equal(state.batches[0].cookedGrams, 250);
+  assert.equal(state.batches[0].items[1].grams, 200);
+  assert.equal(state.batches[0].items[1].snapshot.basisUnit, "ml");
+  assert.equal(state.customRecipes[state.batches[0].recipeId].ingredients[1].grams, 150);
+  await page.getByLabel("导入有度备份").setInputFiles(file);
+  await page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await page.goto(base + "food/diary");
+  assert.match(await page.locator(".diary-entry", { hasText: "燕麦蒸蛋" }).innerText(), /79/);
+  assert.match(
+    await page
+      .locator(".diary-entry", { hasText: "青禾燕麦饮" })
+      .filter({ hasNotText: "燕麦蒸蛋" })
+      .innerText(),
+    /150/,
+  );
+  await click("已做好的菜");
+  await page.locator(".source-row", { hasText: "燕麦蒸蛋" }).click();
+  await page.getByText("75 克尚可记录").waitFor();
+  await click("查看原菜谱");
+  assert.equal(await page.getByLabel("青禾燕麦饮用量").inputValue(), "150");
+  assert.deepEqual(errors, []);
+});
+
+test("family entry skips used batches but keeps a specific batch and its limits", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "settings");
+  await createFamily(page);
   const cook = async (id) => {
     await page.goto(base + "cook/" + id);
     await page.locator(".step-progress button").last().click();

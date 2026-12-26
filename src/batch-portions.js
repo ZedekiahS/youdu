@@ -49,6 +49,11 @@ export function recoverRoundedPortions(state) {
   for (const d of state.deletedRecords) if (d?.kind === "meals") visit(d.record);
 }
 
+// Weighed batches can use fractions far smaller than 0.01 serving. Only remove
+// floating-point noise when totalling reservations, never round a meal's share.
+export const portionTotal = (batch, value) => Number(value.toFixed(batch.cookedGrams ? 12 : 2));
+export const portionTolerance = (batch) => (batch.cookedGrams ? 1e-10 : 1e-6);
+
 // A reservation identifies the meal, without sharing its contents. Zero portions
 // represent a deletion so that an older copy cannot reintroduce that meal.
 export function batchReservations(batch, profiles, { owner = null, incoming, excludeMealId } = {}) {
@@ -77,7 +82,7 @@ export function batchReservations(batch, profiles, { owner = null, incoming, exc
     // Older releases sent only totals. Keep an unexplained total as a floor
     // until identifiable meals account for it or the sender explicitly releases it.
     for (const [member, total] of Object.entries(copy.syncHeld || {}))
-      legacy.set(member, total > (known.get(member) || 0) + 0.000001 ? total : 0);
+      legacy.set(member, total > (known.get(member) || 0) + portionTolerance(batch) ? total : 0);
   }
   for (const profile of profiles) {
     const copy = profile.batches?.find((b) => b.id === batch.id);
@@ -111,7 +116,7 @@ export function batchReservations(batch, profiles, { owner = null, incoming, exc
   return {
     syncPortions,
     syncHeld: Object.fromEntries(
-      [...totals].map(([id, amount]) => [id, Number(amount.toFixed(2))]),
+      [...totals].map(([id, amount]) => [id, portionTotal(batch, amount)]),
     ),
   };
 }
