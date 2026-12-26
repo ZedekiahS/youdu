@@ -1,6 +1,7 @@
 import { validateProfileRecords, validDate } from "./validate-profile.js";
 import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
+import { reportCrc32 } from "./report-files.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
   "batchAdjustments",
@@ -189,6 +190,15 @@ export function validateBackup(input) {
   }
   validateProfileRecords(s);
   const reports = new Map(s.reports.map((r) => [r.id, r]));
+  const checks = input.fileCrc32;
+  if (
+    checks !== undefined &&
+    (!checks ||
+      typeof checks !== "object" ||
+      Array.isArray(checks) ||
+      Object.keys(checks).length !== reports.size)
+  )
+    throw Error("报告原件校验清单无效");
   for (const f of input.files) {
     const report = reports.get(f?.id);
     if (!report || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(f.type))
@@ -216,6 +226,8 @@ export function validateBackup(input) {
     report.type ??= f.type;
     if (report.size !== size) throw Error("报告原件大小不符：" + (report.name || report.id));
     if (report.type !== f.type) throw Error("报告原件类型不符：" + (report.name || report.id));
+    if (checks && (!Object.hasOwn(checks, f.id) || checks[f.id] !== reportCrc32(f)))
+      throw Error("报告原件损坏，校验失败：" + (report.name || report.id));
   }
   const ids = new Set(input.files.map((f) => f.id));
   if (ids.size !== input.files.length) throw Error("文件重复");

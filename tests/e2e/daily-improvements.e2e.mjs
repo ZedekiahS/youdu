@@ -1,7 +1,7 @@
 // Real browser interactions, a disposable QA store and a local relay only.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { preview } from "vite";
@@ -405,6 +405,54 @@ test("replace a model mismatch locally and add omitted items, without a second m
   assert.equal(remainingGrams(saved, "pot"), 210);
   assert.equal(sends, count);
 });
+test("reject an equally long damaged report before restore, then open the intact original", async (t) => {
+  const p = await visit(t, testProfile("png-backup"), "body");
+  const png = await p.screenshot({ type: "png", clip: { x: 0, y: 0, width: 32, height: 32 } });
+  await click(p, "报告资料");
+  await click(p, "添加资料");
+  const dialog = p.getByRole("dialog");
+  await dialog
+    .locator("input[type=file]")
+    .setInputFiles({ name: "报告.png", mimeType: "image/png", buffer: png });
+  await click(dialog, "确认保存");
+  await dialog.waitFor({ state: "hidden" });
+  await p.goto(base + "settings");
+  const downloading = p.waitForEvent("download");
+  await click(p, "导出备份（含报告原件）");
+  const file = await (await downloading).path();
+  const data = JSON.parse(await readFile(file, "utf8"));
+  const bytes = Buffer.from(data.files[0].base64, "base64");
+  assert.deepEqual(bytes, png);
+  bytes[Math.floor(bytes.length / 2)] ^= 1;
+  data.files[0].base64 = bytes.toString("base64");
+  const picker = p.getByLabel("导入有度备份");
+  await picker.setInputFiles({
+    name: "损坏.backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await p
+    .getByRole("alert")
+    .filter({ hasText: /校验失败.*报告.png/ })
+    .waitFor();
+  const unchanged = await read(p);
+  assert.equal(unchanged.profileId, "png-backup");
+  assert.deepEqual(Object.keys(unchanged.otherProfiles), []);
+  await picker.setInputFiles(file);
+  await p.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await p.reload();
+  const restored = await read(p);
+  assert.notEqual(restored.profileId, "png-backup");
+  assert.equal(restored.otherProfiles["png-backup"].reports.length, 1);
+  await p.goto(base + "body");
+  await click(p, "报告资料");
+  await click(p, "查看原件");
+  await dialog.locator(".report-preview").evaluate((image) => image.decode());
+  const original = p.waitForEvent("download");
+  await dialog.getByRole("link", { name: /下载原件/ }).click();
+  assert.deepEqual(await readFile(await (await original).path()), png);
+});
+
 test("consecutive indicator entry stays on the selected report, including after preview", async (t) => {
   const p = await visit(t, testProfile("indicators"), "body", 390);
   await click(p, "报告资料");

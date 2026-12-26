@@ -316,8 +316,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         if (f.mode === "total") {
           if (amount) s.water[f.date] = amount;
           else delete s.water[f.date];
-          // LAN sync takes a corrected total as it is instead of adding it up.
-          s.waterCorrected = { ...s.waterCorrected, [f.date]: true };
+          // A later addition must not look like a second correction to an in-flight upload.
+          s.waterCorrected = { ...s.waterCorrected, [f.date]: entryId.current };
         } else s.water[f.date] = (s.water[f.date] || 0) + amount;
       }, "饮水已保存");
     if (isMeal) {

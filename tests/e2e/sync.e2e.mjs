@@ -168,53 +168,81 @@ test("two devices exchange new records of the same profile", async () => {
   await b.context.close();
 });
 
-test("lost upload receipt survives reload and an intervening upload from another device", async () => {
+async function waterPair(t, name) {
   const a = await device({ serviceWorkers: "block" }),
     b = await device();
-  try {
-    await a.page.locator('form input[name="name"]').first().fill("回执回归");
-    await a.page.locator('form input[name="height"]').first().fill("170");
-    await a.page.getByRole("button", { name: "创建并开始个人试用" }).click();
-    await addWater(a.page, 500);
-    await a.page.goto(base + "settings");
-    await connect(a.page);
-    await sync(a.page);
-    await connect(b.page);
-    await b.page
-      .locator(".source-row")
-      .filter({ hasText: "回执回归" })
-      .getByRole("button", { name: "加到本机" })
-      .click();
-    await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
-    await addWater(a.page, 100);
-    await addWater(b.page, 200);
-    await sync(b.page);
-    const profileUrl = /__youdu-sync\/profiles\/[^?]+/;
-    let committed;
-    await a.page.route(profileUrl, async (route) => {
-      if (route.request().method() !== "PUT") return route.continue();
-      committed = (await route.fetch()).status();
-      await route.abort("connectionreset");
-    });
-    await a.page.goto(base + "settings");
-    await a.page.getByRole("button", { name: "同步这个档案" }).click();
-    await a.page.getByRole("alert").filter({ hasText: "连不上电脑" }).waitFor();
-    assert.equal(committed, 200);
-    await a.page.unroute(profileUrl);
-    await a.page.reload();
-    await addWater(b.page, 50);
-    await sync(b.page);
-    await addWater(a.page, 25);
-    await sync(a.page);
-    await sync(b.page);
-    for (const { page } of [a, b]) {
-      await page.goto(base + "today");
-      await page.getByText("875 毫升已记录").waitFor();
-    }
-  } finally {
-    await a.context.close();
-    await b.context.close();
+  t.after(() => Promise.all([a.context.close(), b.context.close()]));
+  await a.page.locator('form input[name="name"]').first().fill(name);
+  await a.page.locator('form input[name="height"]').first().fill("170");
+  await a.page.getByRole("button", { name: "创建并开始个人试用" }).click();
+  await addWater(a.page, 500);
+  await a.page.goto(base + "settings");
+  await connect(a.page);
+  await sync(a.page);
+  await connect(b.page);
+  await b.page
+    .locator(".source-row")
+    .filter({ hasText: name })
+    .getByRole("button", { name: "加到本机" })
+    .click();
+  await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
+  return [a, b];
+}
+async function loseWaterReply(page) {
+  const profileUrl = /__youdu-sync\/profiles\/[^?]+/;
+  let committed;
+  await page.route(profileUrl, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    committed = (await route.fetch()).status();
+    await route.abort("connectionreset");
+  });
+  await page.goto(base + "settings");
+  await page.getByRole("button", { name: "同步这个档案" }).click();
+  await page.getByRole("alert").filter({ hasText: "连不上电脑" }).waitFor();
+  assert.equal(committed, 200);
+  await page.unroute(profileUrl);
+  await page.reload();
+}
+
+test("lost upload receipt survives reload and an intervening upload from another device", async (t) => {
+  const [a, b] = await waterPair(t, "回执回归");
+  await addWater(a.page, 100);
+  await addWater(b.page, 200);
+  await sync(b.page);
+  await loseWaterReply(a.page);
+  await addWater(b.page, 50);
+  await sync(b.page);
+  await addWater(a.page, 25);
+  await sync(a.page);
+  await sync(b.page);
+  for (const { page } of [a, b]) {
+    await page.goto(base + "today");
+    await page.getByText("875 毫升已记录").waitFor();
   }
+});
+
+test("a lost reply for a corrected total does not swallow later drinks from either device", async (t) => {
+  const [a, b] = await waterPair(t, "更正后追加");
+  await a.page.goto(base + "today");
+  await a.page.getByRole("button", { name: "记录饮水" }).click();
+  await a.page.locator('[name="mode"]').selectOption("total");
+  await a.page.locator('[name="amount"]').fill("600");
+  await a.page.getByRole("button", { name: "确认保存" }).click();
+  await a.page.getByText("600 毫升已记录").waitFor();
+  await loseWaterReply(a.page);
+  await a.page.getByText(/待上传确认/).waitFor();
+  await sync(b.page);
+  await b.page.goto(base + "today");
+  await b.page.getByText("600 毫升已记录").waitFor();
+  await addWater(a.page, 50);
+  await addWater(b.page, 100);
+  for (const p of [b.page, a.page, b.page, a.page]) await sync(p);
+  for (const { page } of [a, b]) {
+    await page.goto(base + "today");
+    await page.reload();
+    await page.getByText("750 毫升已记录").waitFor();
+  }
+  assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
 test("the installed app opens offline after the first visit", async () => {

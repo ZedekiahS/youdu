@@ -1,4 +1,5 @@
 import { backupSnapshot, validateBackup, packState, unpackState } from "./storage-core.js";
+import { reportCrc32 } from "./report-files.js";
 import {
   crc32,
   headerChecksum,
@@ -26,13 +27,19 @@ function payloadFor(state, snapshot, extra) {
     files: [],
   };
 }
+function jsonPayload(state, snapshot, extra, added) {
+  const payload = payloadFor(state, snapshot, extra);
+  if (added) payload.state.reports.push(added);
+  // Keep the checks outside the profile. Fixed-width values make the estimate exact.
+  payload.fileCrc32 = Object.fromEntries(payload.state.reports.map((r) => [r.id, "00000000"]));
+  return payload;
+}
 function canExport(state) {
   if (state.loadError) throw Error("本机档案读取失败，请先核对原有资料，当前无法导出");
   if (state.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再导出备份");
 }
 export function backupEstimate(state, { snapshot = backupSnapshot, extra = {}, added } = {}) {
-  const payload = payloadFor(state, snapshot, extra);
-  if (added) payload.state.reports.push(added);
+  const payload = jsonPayload(state, snapshot, extra, added);
   let bytes = jsonSize(payload),
     originals = 0,
     unknown = 0;
@@ -55,7 +62,7 @@ export async function buildBackupFile(
   { snapshot = backupSnapshot, extra = {} } = {},
 ) {
   canExport(state);
-  const payload = payloadFor(state, snapshot, extra);
+  const payload = jsonPayload(state, snapshot, extra);
   let bytes = jsonSize(payload);
   checkBackupSize(bytes);
   for (const report of state.reports) {
@@ -65,6 +72,7 @@ export async function buildBackupFile(
     bytes += jsonSize(file) + 4 * Math.ceil(original.size / 3) + (payload.files.length ? 1 : 0);
     checkBackupSize(bytes);
     file.base64 = await encode(original);
+    payload.fileCrc32[file.id] = reportCrc32(file);
     payload.files.push(file);
   }
   validateBackup(payload);

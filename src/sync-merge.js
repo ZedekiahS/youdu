@@ -71,11 +71,11 @@ function stampProfile(prev, next, now) {
   let changed = false;
   // Retain the version seen before the first unsent edit, not a second copy
   // of a potentially long diary. The two devices' clocks can differ.
-  function trackEdit(kind, id, from) {
+  function trackEdit(kind, id, from, at) {
     if (!reviewable.has(kind) || !(prev.lastSyncAt || prev.syncPendingUploads?.length)) return;
     const k = key(kind, id);
     next.syncEdits ||= {};
-    next.syncEdits[k] = { from: prev.syncEdits?.[k]?.from ?? from, at: now };
+    next.syncEdits[k] = { from: prev.syncEdits?.[k]?.from ?? from, at };
   }
   const bury = (kind, id) => {
     if (!tombstones.some((t) => t.kind === kind && t.id === id)) {
@@ -83,7 +83,8 @@ function stampProfile(prev, next, now) {
       changed = true;
     }
   };
-  const softDeleted = new Set((next.deletedRecords || []).map((d) => key(d.kind, d.record?.id)));
+  const softDeleted = deletedByKey(next);
+  const previouslyDeleted = deletedByKey(prev);
   for (const kind of SYNC_LISTS) {
     const before = new Map((prev[kind] || []).map((r) => [r.id, r]));
     for (const r of next[kind] || []) {
@@ -91,11 +92,18 @@ function stampProfile(prev, next, now) {
       before.delete(r.id);
       if (old === r) continue;
       if (!old || sig(old) !== sig(r)) {
-        if (old) trackEdit(kind, r.id, stampOf(old));
-        r.syncAt = now;
+        // An edit (including a restore) follows the version we actually saw,
+        // even if the other device's clock runs ahead of ours.
+        const prior = old ? stampOf(old) : previouslyDeleted.get(key(kind, r.id))?.deletedAt;
+        r.syncAt = prior ? nextChangeTime(now, prior) : now;
+        if (old) trackEdit(kind, r.id, prior, r.syncAt);
       }
     }
-    for (const id of before.keys()) if (!softDeleted.has(key(kind, id))) bury(kind, id);
+    for (const [id, old] of before) {
+      const deleted = softDeleted.get(key(kind, id));
+      if (deleted) deleted.deletedAt = nextChangeTime(deleted.deletedAt || now, stampOf(old));
+      else bury(kind, id);
+    }
   }
   const live = new Set(SYNC_LISTS.flatMap((k) => (next[k] || []).map((r) => key(k, r.id))));
   for (const d of prev.deletedRecords || []) {
@@ -108,9 +116,20 @@ function stampProfile(prev, next, now) {
     if (a === b) continue;
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
       if (sig(a[k]) !== sig(b[k])) {
+        const tag = key(m, k);
+        const prior = stamps[tag] || "";
+        // Older clients saved a boolean and sent the water timestamp. Freeze
+        // that original stamp before the first new addition changes it.
+        if (
+          m === "water" &&
+          prior &&
+          prev.waterCorrected?.[k] === true &&
+          next.waterCorrected?.[k] === true
+        )
+          next.waterCorrected[k] = prior;
+        stamps[tag] = prior ? nextChangeTime(now, prior) : now;
         if (k in b && (k in a || m === "recipeDrafts" || m === "shoppingServings"))
-          trackEdit(m, k, stamps[key(m, k)] || "");
-        stamps[m + ":" + k] = now;
+          trackEdit(m, k, prior, stamps[tag]);
         changed = true;
       }
   }
@@ -153,10 +172,13 @@ const dayRecords = (s, date) =>
   );
 const stampOf = (r) =>
   r?.syncAt || r?.updatedAt || r?.corrections?.at(-1)?.changedAt || r?.createdAt || "";
+const deletedByKey = (s) =>
+  new Map((s.deletedRecords || []).map((d) => [key(d.kind, d.record?.id), d]));
 const nextChangeTime = (now, ...prior) => {
   const last = prior.sort().at(-1);
+  if (!last || last < now) return now;
   const ms = Date.parse(last);
-  return last >= now && Number.isFinite(ms) ? new Date(ms + 1).toISOString() : now;
+  return Number.isFinite(ms) ? new Date(ms + 1).toISOString() : now;
 };
 const datedSort = (list) =>
   list.every((r) => typeof r.date === "string")
@@ -182,13 +204,14 @@ export function mergeProfiles(
   function chooseEdit(kind, id, mine, other, mineAt, otherAt) {
     const k = key(kind, id),
       edit = out.syncEdits?.[k];
-    if (
-      !edit ||
-      edit.at !== mineAt ||
-      edit.from === otherAt ||
-      reviewedValue(mine) === reviewedValue(other)
-    )
-      return;
+    if (!edit || edit.at !== mineAt) return;
+    if (edit.from === otherAt) {
+      // A pending edit from an older client can still predate its own base.
+      if (mineAt > otherAt) return;
+      edit.at = nextChangeTime(now, otherAt);
+      return { mine: true, at: edit.at };
+    }
+    if (reviewedValue(mine) === reviewedValue(other)) return;
     const choiceKey = JSON.stringify([kind, id, mineAt, otherAt]);
     const choice = choices.get(choiceKey);
     if (choice !== "local" && choice !== "remote") {
@@ -212,10 +235,8 @@ export function mergeProfiles(
     const k = key(t.kind, t.id);
     if (!tombs.has(k) || tombs.get(k).at < t.at) tombs.set(k, t);
   }
-  const deleted = (s) =>
-    new Map((s.deletedRecords || []).map((d) => [key(d.kind, d.record?.id), d]));
-  const ourDeleted = deleted(out),
-    theirDeleted = deleted(theirs);
+  const ourDeleted = deletedByKey(out),
+    theirDeleted = deletedByKey(theirs);
   const keptDeleted = (out.deletedRecords || []).filter((d) => !SYNC_LISTS.includes(d.kind));
   const mergedDeleted = [];
   for (const kind of SYNC_LISTS) {
@@ -460,13 +481,24 @@ export function markSynced(p, water = p.water, now = new Date().toISOString()) {
   return p;
 }
 
+// A correction has its own identity. Adding water updates the day's timestamp
+// but does not change which total was corrected.
+export function waterCorrectionStamps(profile) {
+  return Object.fromEntries(
+    Object.entries(profile.waterCorrected || {}).map(([day, marker]) => [
+      day,
+      marker === true ? profile.syncStamps?.["water:" + day] || "" : marker,
+    ]),
+  );
+}
+
 // A relay receipt names the exact upload it committed, even when another
 // device has since written a newer version. Keep later local corrections.
 export function acknowledgeUpload(profile, receipt) {
   const sent = profile.syncPendingUploads?.find((attempt) => attempt.id === receipt);
   if (!sent) return;
-  const outstanding = Object.entries(profile.waterCorrected || {}).filter(
-    ([day]) => sent.corrections[day] !== (profile.syncStamps?.["water:" + day] || ""),
+  const outstanding = Object.entries(waterCorrectionStamps(profile)).filter(
+    ([day, marker]) => sent.corrections[day] !== marker,
   );
   markSynced(profile, sent.water);
   for (const [k, at] of Object.entries(sent.edits || {})) {

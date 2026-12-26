@@ -9,7 +9,12 @@ import {
 import { VOLUME_TYPE } from "./volume-format.js";
 import { writeReportFiles } from "./report-write.js";
 import { readBase64, decodeOriginal } from "./report-files.js";
-import { acknowledgeUpload, mergeProfiles, markSynced } from "./sync-merge.js";
+import {
+  acknowledgeUpload,
+  mergeProfiles,
+  markSynced,
+  waterCorrectionStamps,
+} from "./sync-merge.js";
 import { allocatedServings, gramsForServings } from "./workflows.js";
 import { batchReservations, portionTolerance } from "./batch-portions.js";
 import { finishReportDeletion } from "./report-management.js";
@@ -93,12 +98,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
         : await buildBackupFile(p, original, readBase64, options);
     const water = { ...p.water },
       edits = Object.fromEntries(Object.entries(p.syncEdits || {}).map(([k, v]) => [k, v.at])),
-      corrections = Object.fromEntries(
-        Object.keys(p.waterCorrected || {}).map((day) => [
-          day,
-          p.syncStamps?.["water:" + day] || "",
-        ]),
-      );
+      corrections = waterCorrectionStamps(p);
     // A request from this same base version could still be in flight. Retain
     // its water snapshot until the relay advances beyond that version.
     const pending = (p.syncPendingUploads || []).filter((item) => item.version === version);
