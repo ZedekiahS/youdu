@@ -4,7 +4,7 @@ import { profileFor } from "./report-management.js";
 import { DateInput } from "./DateInput";
 import { resolvePending } from "./pending-food";
 import { reviseRecord, addMeal } from "./record-history.js";
-import { mealSlotNow } from "./day-clock.js";
+import { localDate, mealSlotNow } from "./day-clock.js";
 import React, { useState, useEffect, useRef } from "react";
 import {
   X,
@@ -207,6 +207,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         Math.min(1, modal.batchId ? remainingServings(state, modal.batchId) : 1),
     ),
     [chosenType, setChosenType] = useState("habit"),
+    [chosenWaterDate, setWaterDate] = useState(null),
     [url, setUrl] = useState("");
   const [items, setItems] = useState(() =>
     structuredClone(modal.items || modal.entry?.items || []),
@@ -245,6 +246,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const planForm = modal.type === "plan" || modal.type === "editPlan",
     planType = modal.entry?.type || chosenType;
   const isMeal = modal.type === "meal" || modal.type === "editMeal";
+  const defaultDate =
+    modal.entry?.date || modal.date || (isMeal && state.recordContext?.date) || TODAY;
+  const waterDate = chosenWaterDate ?? defaultDate;
   // Only a dish with servings is recorded in portions; anything else in grams.
   const usesPortion = Boolean(batch) || (modal.type === "meal" && modal.portion != null);
   const amount = Number(portion);
@@ -379,9 +383,11 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       );
     if (modal.type === "goal")
       save((s) => {
+        const now = new Date();
         s.changes.push({
           id: uid(),
-          time: new Date().toISOString(),
+          date: localDate(now),
+          time: now.toISOString(),
           kind: "goal",
           before: { ...s.profile },
           reason: "用户手动调整阶段目标",
@@ -588,12 +594,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           日期
           <DateInput
             name="date"
-            defaultValue={
-              modal.entry?.date ||
-              modal.date ||
-              (["meal", "editMeal"].includes(modal.type) ? state.recordContext?.date : null) ||
-              undefined
-            }
+            defaultValue={defaultDate}
+            onChange={modal.type === "water" ? (e) => setWaterDate(e.target.value) : undefined}
             min={batch?.date}
             max={planForm ? undefined : TODAY}
             required
@@ -638,7 +640,12 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               <option value="total">更正为当天总量（填 0 清除）</option>
             </select>
           </label>
-          <Note>今天已记录 {state.water[TODAY] || 0} 毫升。</Note>
+          {waterDate && waterDate <= TODAY && (
+            <Note>
+              {waterDate === TODAY ? "今天" : `${waterDate} `}已记录 {state.water[waterDate] || 0}{" "}
+              毫升。
+            </Note>
+          )}
         </>
       )}
       {["meal", "editMeal"].includes(modal.type) && (

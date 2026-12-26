@@ -2,11 +2,13 @@ import {
   cookingProgress,
   finishCooking,
   checkIngredient,
+  reconcileShoppingChecks,
   resetPreparationChecks,
   recipeAmounts,
 } from "./preparation-state.js";
 import { sessionElapsed, pauseSession, resumeSession } from "./follow-clock.js";
-import { PendingFood, PendingNotice, PendingMatch } from "./PendingFood";
+import { PendingEntry, PendingFood, PendingNotice, PendingMatch } from "./PendingFood";
+import { pendingInRange } from "./pending-food";
 import { FoodLibrary } from "./FoodLibrary";
 import { GramInput } from "./GramInput";
 import { matchesWords } from "./catalog-core.js";
@@ -96,6 +98,8 @@ export function FoodPage({ state, go, route, open, update, notify }) {
   };
   const date = chosenDate || TODAY;
   const meals = state.meals.filter((m) => m.date === date);
+  const pending = pendingInRange(state, date);
+  const intake = tab === "diary" ? totals(meals.flatMap((m) => m.items)) : null;
   // The address holds the diary date, so back and reload return to that day.
   useEffect(() => {
     setDate(route[2] || null);
@@ -281,7 +285,6 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                     go={go}
                     date={date}
                     query={query}
-                    showHistory={false}
                   />
                 }
               />
@@ -325,68 +328,84 @@ export function FoodPage({ state, go, route, open, update, notify }) {
           <PendingNotice state={state} from={date} />
           <div className="diary-layout">
             <div className="diary-meals">
-              {["早餐", "午餐", "晚餐", "加餐"].map((meal) => (
-                <Section
-                  key={meal}
-                  title={meal}
-                  action={
-                    <button
-                      className="text-link"
-                      onClick={() => {
-                        go("food/foods", { date, meal });
-                      }}
-                    >
-                      <Plus size={17} />
-                      添加
-                    </button>
-                  }
-                >
-                  {meals.filter((m) => m.meal === meal).length ? (
-                    meals
-                      .filter((m) => m.meal === meal)
-                      .map((m) => (
-                        <div className="diary-entry" key={m.id}>
-                          <button className="entry-main" onClick={() => go("meal/" + m.id)}>
-                            <strong>{m.title}</strong>
-                            {(m.items.length > 1 || itemNames(m) !== m.title) && (
-                              <span>{itemNames(m)}</span>
-                            )}
-                          </button>
-                          <strong>
-                            {fmt(totals(m.items).kcal)}
-                            <small> 千卡</small>
-                          </strong>
-                          <RemoveRecord kind="meals" record={m} update={update} notify={notify} />
-                        </div>
-                      ))
-                  ) : (
-                    <>
-                      <p className="muted empty-line">还没有记录</p>
-                      <CopyMealSlot
-                        state={state}
-                        date={date}
-                        slot={meal}
-                        update={update}
-                        notify={notify}
-                      />
-                    </>
-                  )}
-                </Section>
-              ))}
+              {["早餐", "午餐", "晚餐", "加餐"].map((meal) => {
+                const entries = meals.filter((m) => m.meal === meal);
+                const waiting = pending.filter((m) => m.meal === meal);
+                return (
+                  <Section
+                    key={meal}
+                    title={meal}
+                    action={
+                      <button
+                        className="text-link"
+                        onClick={() => {
+                          go("food/foods", { date, meal });
+                        }}
+                      >
+                        <Plus size={17} />
+                        添加
+                      </button>
+                    }
+                  >
+                    {entries.map((m) => (
+                      <div className="diary-entry" key={m.id}>
+                        <button className="entry-main" onClick={() => go("meal/" + m.id)}>
+                          <strong>{m.title}</strong>
+                          {(m.items.length > 1 || itemNames(m) !== m.title) && (
+                            <span>{itemNames(m)}</span>
+                          )}
+                        </button>
+                        <strong>
+                          {fmt(totals(m.items).kcal)}
+                          <small> 千卡</small>
+                        </strong>
+                        <RemoveRecord kind="meals" record={m} update={update} notify={notify} />
+                      </div>
+                    ))}
+                    {waiting.map((m) => (
+                      <PendingEntry key={m.id} entry={m} go={go} update={update} notify={notify} />
+                    ))}
+                    {!entries.length && !waiting.length && (
+                      <>
+                        <p className="muted empty-line">还没有记录</p>
+                        <CopyMealSlot
+                          state={state}
+                          date={date}
+                          slot={meal}
+                          update={update}
+                          notify={notify}
+                        />
+                      </>
+                    )}
+                  </Section>
+                );
+              })}
               <div className="manual-record">
                 <PendingFood state={state} update={update} notify={notify} go={go} date={date} />
               </div>
+              <DeletedRecords kind="pendingMeals" state={state} update={update} notify={notify} />
               <DeletedRecords kind="meals" state={state} update={update} notify={notify} />
             </div>
             <div className="diary-summary">
               <Section title="当日已记录营养" sub="记录不完整时，不对全天摄入下结论">
-                <Nutri value={totals(meals.flatMap((m) => m.items))} detailed />
-                <TargetBars profile={state.profile} value={totals(meals.flatMap((m) => m.items))} />
+                {!meals.length && pending.length > 0 ? (
+                  <p className="muted">核对食品和份量后，这里会显示营养数值。</p>
+                ) : (
+                  <>
+                    <Nutri value={intake} detailed />
+                    <TargetBars
+                      profile={state.profile}
+                      value={intake}
+                      showCurrentLabel={date < TODAY}
+                    />
+                  </>
+                )}
                 <label className="form">
                   这一天的记录完整度
                   <select
                     aria-label="记录完整度"
-                    value={state.completeness?.[date] || "partial"}
+                    disabled={pending.length > 0}
+                    value={pending.length ? "partial" : state.completeness?.[date] || "partial"}
                     onChange={(e) =>
                       update((s) => {
                         s.completeness ||= {};
@@ -394,8 +413,12 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                       })
                     }
                   >
-                    <option value="partial">部分记录</option>
-                    <option value="complete">我已完整记录</option>
+                    <option value="partial">
+                      {pending.length ? "请先核对当天饮食" : "部分记录"}
+                    </option>
+                    <option value="complete" disabled={pending.length > 0}>
+                      我已完整记录
+                    </option>
                     <option value="review" disabled>
                       记录已变更，请重新确认
                     </option>
@@ -437,7 +460,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       s.recipeDrafts ??= {};
       s.recipeDrafts[r.id] ??= structuredClone(draft);
       fn(s.recipeDrafts[r.id]);
-      resetPreparationChecks(s, r.id);
+      resetPreparationChecks(s, r.id, recipeById);
     });
   const scaled = recipeAmounts(r, draft);
   const n = totals(scaled);
@@ -608,7 +631,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               const saved = update((s) => {
                 if (!s.shopping.includes(r.id)) {
                   s.shopping.push(r.id);
-                  s.shoppingChecked = {};
+                  reconcileShoppingChecks(s, recipeById);
                 }
                 if (!s.plans.some((p) => p.ref === r.id && p.date === TODAY))
                   s.plans.push({
@@ -764,7 +787,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
                   if (
                     update((s) => {
                       if (s.recipeDrafts) delete s.recipeDrafts[r.id];
-                      resetPreparationChecks(s, r.id);
+                      resetPreparationChecks(s, r.id, recipeById);
                     })
                   ) {
                     setPicker(null);

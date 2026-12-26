@@ -4,7 +4,7 @@ import { fmt } from "./ui";
 import { nutrientReading } from "./nutrition-core.js";
 
 // Recorded intake against the reference values the person set.
-export function TargetBars({ profile, value, onSet }) {
+export function TargetBars({ profile, value, onSet, showCurrentLabel }) {
   const targets = dailyTargets(profile);
   if (!targets.length)
     return onSet ? (
@@ -14,6 +14,9 @@ export function TargetBars({ profile, value, onSet }) {
     ) : null;
   return (
     <div className="target-bars">
+      {showCurrentLabel && (
+        <small className="muted">按当前目标对照，周报按记录当日目标统计。</small>
+      )}
       {targets.map((t) => {
         const { amount: got, text } = nutrientReading(value, t.key),
           ratio = got == null ? 0 : got / t.value,

@@ -48,8 +48,8 @@ export function WeeklyReport({ state, go, date }) {
               : formatNutrientAmount("kcal", w.kcal.value, w.kcal.lowerBound)
           }
           unit="千卡/天"
-          empty={w.recordedDays ? "热量缺失" : "暂无记录"}
-          sub={`${w.kcal.days}/${w.daysElapsed} 天有数据${w.pendingOnlyDays ? `（另有 ${w.pendingOnlyDays} 天待核对）` : ""} · ${previousEnergy}`}
+          empty={w.recordedDays ? "热量缺失" : w.pendingDays ? "待核对" : "暂无记录"}
+          sub={`${w.kcal.days}/${w.daysElapsed} 天有数据${w.pendingDays ? ` · ${w.pendingDays} 天有待核对饮食` : ""} · ${previousEnergy}`}
           icon={ForkKnife}
         />
         <Stat
@@ -96,7 +96,7 @@ export function WeeklyReport({ state, go, date }) {
           </button>
         }
         helpTitle="周报如何生成"
-        help="每项营养只按该项有数据的天数计算日均。当天部分食材缺值时，计入其余食材的已知营养量，以 ≥ 标出下限。周报只汇总已保存的记录，不会自动调整目标或计划。"
+        help="每项营养只按该项有数据的天数计算日均。当天部分食材缺值时，计入其余食材的已知营养量，以 ≥ 标出下限。每日按当天最后设定的目标对照，未设目标的日子不参与比较。周报不会自动调整目标或计划。"
       >
         {w.recordedDays > 0 && (
           <div className="week-averages">
@@ -128,7 +128,12 @@ export function WeeklyReport({ state, go, date }) {
         ) : null}
         {w.moods.length > 0 && <p className="muted">状态记录：{w.moods.join("、")}</p>}
       </Section>
-      {!state.profile.kcal && <Note>在“目标与计划”设定每日热量参考值后，周报会对照参考值。</Note>}
+      {!w.kcalReference && w.recordedDays > 0 && (
+        <Note>有饮食记录的日子未设热量参考值，未统计热量达标天数。</Note>
+      )}
+      {current && !state.profile.kcal && (
+        <Note>在“目标与计划”设定每日热量参考值后，周报从设定当天开始对照。</Note>
+      )}
     </>
   );
 }

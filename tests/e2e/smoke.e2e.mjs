@@ -73,6 +73,31 @@ test("today fits narrow screens and carries its selected day into planning", asy
   }
 });
 
+test("water entry shows the saved total for the selected day, including corrections", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const { page, errors } = await open(context);
+  const water = page.getByRole("button", { name: "记录饮水" });
+  const dialog = page.getByRole("dialog", { name: "记录饮水" });
+  const date = dialog.getByLabel("日期");
+  const total = dialog.locator(".note");
+  await water.click();
+  assert.equal(await total.innerText(), "今天已记录 500 毫升。");
+  await date.fill("2025-01-02");
+  assert.equal(await total.innerText(), "2025-01-02 已记录 0 毫升。");
+  await dialog.getByLabel("记录方式").selectOption("total");
+  await dialog.getByLabel("饮水量").fill("650");
+  await dialog.getByRole("button", { name: "确认保存" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await water.click();
+  assert.equal(await total.innerText(), "今天已记录 500 毫升。");
+  await date.fill("2025-01-02");
+  assert.equal(await total.innerText(), "2025-01-02 已记录 650 毫升。");
+  await date.fill("");
+  assert.doesNotMatch(await dialog.innerText(), /已记录 \d+ 毫升/);
+  assert.deepEqual(errors, []);
+});
+
 test("all twelve staples show sourced per-serving energy and a decodable recipe photo", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
@@ -361,6 +386,76 @@ test("a full-catalog replacement survives backup and is used in shopping and the
   }
 });
 
+test("adding and editing recipes only unchecks groceries whose total changed", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "recipe/tomato-eggs");
+  const list = async () => {
+    await page.getByRole("button", { name: "加入今日计划与备餐清单" }).click();
+    await page.getByRole("button", { name: "菜谱灵感" }).click();
+    await page.getByRole("button", { name: /备餐清单/ }).click();
+  };
+  const dialog = page.getByRole("dialog");
+  const egg = dialog.getByRole("checkbox", { name: /鸡蛋/ });
+  const tomato = dialog.getByRole("checkbox", { name: /番茄/ });
+  await list();
+  await egg.check();
+  await tomato.check();
+  await page.keyboard.press("Escape");
+  await page.goto(base + "recipe/tomato-tofu");
+  await list();
+  assert.equal(await egg.isChecked(), true);
+  assert.equal(await tomato.isChecked(), false);
+  await tomato.check();
+  await page.keyboard.press("Escape");
+  await page.goto(base + "recipe/tomato-eggs");
+  await page.getByLabel("鸡蛋用量").fill("150");
+  await list();
+  assert.equal(await egg.isChecked(), false);
+  assert.equal(await tomato.isChecked(), true);
+  assert.deepEqual(errors, []);
+});
+
+test("family entry skips used batches but keeps a specific batch and its limits", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "settings");
+  for (const name of ["小清", "小禾"]) {
+    if (name === "小禾") await page.getByText("创建另一个个人档案").click();
+    await page.getByLabel("称呼").fill(name);
+    await page.getByLabel("身高（厘米）").fill("165");
+    await page.getByRole("button", { name: /创建并开始个人试用|创建档案/ }).click();
+    await page.locator("h1").filter({ hasText: name }).waitFor();
+    await page.goto(base + "settings");
+  }
+  const cook = async (id) => {
+    await page.goto(base + "cook/" + id);
+    await page.locator(".step-progress button").last().click();
+    await page.getByRole("button", { name: "完成制作，先保存" }).click();
+    await page.getByRole("button", { name: "为家人记录" }).waitFor();
+    return page.url();
+  };
+  const first = await cook("tomato-eggs");
+  await cook("banana-milk");
+  await page.goto(first);
+  await page.getByRole("heading", { name: "番茄炒蛋", exact: true }).waitFor();
+  await page.getByRole("button", { name: "为家人记录" }).click();
+  const batch = page.locator('select[name="batch"]');
+  const save = page.getByRole("button", { name: "保存这位成员的份量" });
+  const firstId = await batch.inputValue();
+  assert.match(await batch.locator("option:checked").innerText(), /番茄炒蛋/);
+  await page.getByLabel("实际吃了几份").fill("2");
+  await page.getByLabel("已经得到同意").check();
+  await save.click();
+  await page.getByText("0 份尚可记录").waitFor();
+  await page.goto(base + "family");
+  assert.match(await batch.locator("option:checked").innerText(), /香蕉牛奶/);
+  assert.equal(await save.isEnabled(), true);
+  await batch.selectOption(firstId);
+  assert.equal(await save.isEnabled(), false);
+  assert.deepEqual(errors, []);
+});
+
 test("a weight survives reload", async () => {
   const context = await browser.newContext();
   const { page, errors } = await open(context);
@@ -447,6 +542,58 @@ test("grams can be cleared and retyped, and two foods go into the same meal in a
   } finally {
     await context.close();
   }
+});
+
+test("a pending lunch stays on its date and blocks a complete day until matched", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  const { page, errors } = await open(context, "food/diary");
+  const date = page.getByLabel("饮食日记日期");
+  const today = await date.inputValue();
+  const complete = page.getByLabel("记录完整度", { exact: true });
+  const lunch = page.locator(".diary-meals section").filter({
+    has: page.getByRole("heading", { name: "午餐", exact: true }),
+  });
+  await complete.selectOption("complete");
+  await page.getByRole("button", { name: "手动记录", exact: true }).click();
+  await page.getByLabel("食品或菜名").fill("鸡蛋");
+  await page.locator('.manual-record [name="meal"]').selectOption("午餐");
+  await page.getByLabel("实际吃了多少").fill("一个");
+  await page.getByRole("button", { name: "保存待核对记录" }).click();
+  await page.getByRole("status").filter({ hasText: "已保留" }).waitFor();
+  await date.fill("2020-05-01");
+  assert.equal(await page.getByText("鸡蛋", { exact: true }).count(), 0);
+  await date.fill(today);
+  await page.reload();
+  await lunch.getByText("鸡蛋", { exact: true }).waitFor();
+  assert.match(await lunch.innerText(), /待核对/);
+  assert.doesNotMatch(await lunch.innerText(), /还没有记录|复制/);
+  assert.notEqual(await complete.inputValue(), "complete");
+  assert.ok(await complete.locator('option[value="complete"]').isDisabled());
+  await page.goto(base + "today");
+  const intake = page.getByRole("button", { name: "记录饮食", exact: true });
+  assert.match(await intake.innerText(), /待核对/);
+  assert.doesNotMatch(await intake.innerText(), /还可摄入/);
+  await page.goto(base + "progress/week");
+  await page
+    .locator(".report-notes")
+    .getByText(/待核对/)
+    .waitFor();
+  await page.goto(base + "food/diary");
+  await lunch.getByRole("button", { name: "查找对应食品或菜谱" }).click();
+  await page.locator('.food-row[href^="#/food-detail/egg/"]').click();
+  await page.getByLabel("食品份量").fill("50");
+  await page.getByRole("button", { name: "记入午餐" }).click();
+  await page.getByLabel("已核对食品对应关系与实际份量").check();
+  await page.getByRole("button", { name: "确认保存" }).click();
+  await lunch.locator(".diary-entry").getByText("鸡蛋", { exact: true }).waitFor();
+  assert.match(await lunch.innerText(), /72\s*千卡/);
+  assert.doesNotMatch(await lunch.innerText(), /待核对/);
+  assert.notEqual(await complete.inputValue(), "complete");
+  await complete.selectOption("complete");
+  await page.reload();
+  assert.equal(await complete.inputValue(), "complete");
+  assert.deepEqual(errors, []);
 });
 
 test("a past diary day survives typing, back, reload and adding food", async () => {

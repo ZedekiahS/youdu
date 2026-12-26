@@ -3,7 +3,7 @@ import React, { useState, useRef } from "react";
 import { TODAY, uid } from "./model";
 import { mealSlotNow } from "./day-clock.js";
 import { Btn, Section, Note } from "./ui";
-import { RemoveRecord, DeletedRecords } from "./RecordRecovery";
+import { RemoveRecord } from "./RecordRecovery";
 import { pendingInRange } from "./pending-food";
 export function PendingNotice({ state, from = TODAY, to = from }) {
   const count = pendingInRange(state, from, to).length;
@@ -31,18 +31,31 @@ export function PendingMatch({ state, update }) {
     </Note>
   ) : null;
 }
-export function PendingFood({
-  state,
-  update,
-  notify,
-  go,
-  date = TODAY,
-  query = "",
-  showHistory = true,
-}) {
+export function PendingEntry({ entry, go, update, notify }) {
+  return (
+    <div className="diary-entry">
+      <div className="entry-main">
+        <strong>{entry.title}</strong>
+        <span>
+          {entry.amountText} · 待核对{entry.note && " · " + entry.note}
+        </span>
+      </div>
+      <button
+        className="text-link"
+        aria-label={`核对${entry.title}，查找对应食品或菜谱`}
+        onClick={() =>
+          go("food/foods", { date: entry.date, meal: entry.meal, pendingId: entry.id })
+        }
+      >
+        核对
+      </button>
+      <RemoveRecord kind="pendingMeals" record={entry} update={update} notify={notify} />
+    </div>
+  );
+}
+export function PendingFood({ state, update, notify, go, date = TODAY, query = "" }) {
   const [editing, setEditing] = useState(false),
-    id = useRef(uid()),
-    pending = state.pendingMeals || [];
+    id = useRef(uid());
   function save(e) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
@@ -71,7 +84,6 @@ export function PendingFood({
   }
   return (
     <>
-      {showHistory && <PendingMatch state={state} update={update} />}
       <Btn kind="secondary" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
         {editing ? "收起手动记录" : "手动记录"}
       </Btn>
@@ -130,37 +142,6 @@ export function PendingFood({
             <Btn type="submit">保存待核对记录</Btn>
           </form>
         </Section>
-      )}
-      {showHistory && pending.length > 0 && (
-        <Section title="待核对的实际摄入" sub="这些记录尚未计入营养总量">
-          {pending
-            .slice()
-            .reverse()
-            .map((m) => (
-              <div className="training-history" key={m.id}>
-                <strong>{m.title}</strong>
-                <p>
-                  {m.date} · {m.meal} · {m.amountText}
-                  <br />
-                  {m.note}
-                </p>
-                <div className="workflow-actions">
-                  <Btn
-                    kind="secondary"
-                    onClick={() => {
-                      go("food/foods", { date: m.date, meal: m.meal, pendingId: m.id });
-                    }}
-                  >
-                    查找对应食品或菜谱
-                  </Btn>
-                  <RemoveRecord kind="pendingMeals" record={m} update={update} notify={notify} />
-                </div>
-              </div>
-            ))}
-        </Section>
-      )}
-      {showHistory && (
-        <DeletedRecords kind="pendingMeals" state={state} update={update} notify={notify} />
       )}
     </>
   );

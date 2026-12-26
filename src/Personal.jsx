@@ -246,7 +246,15 @@ export function SettingsPage({ state, setState, getState, go, notify, update }) 
   );
 }
 export function FamilyPage({ state, update, go, notify, route }) {
-  const [selected, setSelected] = useState(route[1] || state.batches[0]?.id || ""),
+  const [selected, setSelected] = useState(() => {
+      if (route[1]) return route[1];
+      const newest = state.batches
+        .slice()
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .reverse();
+      const next = newest.find((b) => b.date <= TODAY && remainingServings(state, b.id) >= 0.01);
+      return (next || newest[0])?.id || "";
+    }),
     [busy, setBusy] = useState(false),
     portionId = useRef(uid());
   const others = Object.entries(state.otherProfiles || {}).filter(([, p]) => !p.demo),

@@ -22,6 +22,7 @@ import { recipeAmounts } from "./preparation-state";
 import { planStatus } from "./plan-state";
 import { backupDue } from "./backup-reminder";
 import { PendingNotice } from "./PendingFood";
+import { pendingInRange } from "./pending-food";
 import { TodayReminder } from "./PlanControls";
 import { TargetBars } from "./TargetBars";
 import { nutrientReading, perServing } from "./nutrition-core";
@@ -101,13 +102,15 @@ function Metric({ label, art, value, unit, detail, action, onClick }) {
   );
 }
 
-function DailyMetrics({ state, go, open, intake, mealCount }) {
+function DailyMetrics({ state, go, open, intake, mealCount, pendingCount }) {
   const { profile } = state;
   const last = state.weights.at(-1);
   const activities = state.workouts.filter((w) => w.date === TODAY);
   const remaining = profile.kcal && intake.kcal != null ? profile.kcal - intake.kcal : null;
   let intakeDetail = mealCount ? `已记录 ${mealCount} 条饮食` : "记录第一餐";
-  if (mealCount && remaining != null) {
+  if (pendingCount) {
+    intakeDetail = `${pendingCount} 条饮食待核对`;
+  } else if (mealCount && remaining != null) {
     intakeDetail =
       (remaining >= 0 ? "还可摄入约 " : "已超出约 ") + fmt(Math.abs(remaining)) + " 千卡";
   }
@@ -116,10 +119,10 @@ function DailyMetrics({ state, go, open, intake, mealCount }) {
       <Metric
         art="citrus"
         label="已记录热量"
-        value={nutrientReading(intake, "kcal").text}
+        value={pendingCount && !mealCount ? "—" : nutrientReading(intake, "kcal").text}
         unit="千卡"
         action="记录饮食"
-        onClick={() => go("food/foods")}
+        onClick={() => go(pendingCount ? "food/diary" : "food/foods")}
         detail={intakeDetail}
       />
       <Metric
@@ -269,6 +272,7 @@ function Inspiration({ state, go }) {
 
 export function Today({ state, go, open, update }) {
   const meals = state.meals.filter((m) => m.date === TODAY);
+  const pending = pendingInRange(state, TODAY);
   const intake = totals(meals.flatMap((m) => m.items));
   return (
     <div className="today-view">
@@ -284,7 +288,14 @@ export function Today({ state, go, open, update }) {
           </button>
         </Note>
       )}
-      <DailyMetrics state={state} go={go} open={open} intake={intake} mealCount={meals.length} />
+      <DailyMetrics
+        state={state}
+        go={go}
+        open={open}
+        intake={intake}
+        mealCount={meals.length}
+        pendingCount={pending.length}
+      />
       <div className="today-columns">
         <Agenda key={TODAY} state={state} go={go} open={open} />
         <Inspiration state={state} go={go} />
@@ -302,10 +313,19 @@ export function Today({ state, go, open, update }) {
               <Nutri value={intake} />
               <TargetBars profile={state.profile} value={intake} onSet={() => open("goal")} />
             </>
+          ) : pending.length ? (
+            <p className="free-day">核对食品和份量后，这里会显示今天的营养摄入。</p>
           ) : (
             <p className="free-day">记录第一餐后，这里会显示今天的营养摄入。</p>
           )}
           <div className="meal-mini">
+            {pending.map((m) => (
+              <button key={m.id} onClick={() => go("food/diary")}>
+                <span className="pill">{m.meal}</span>
+                <span>{m.title}</span>
+                <strong>待核对</strong>
+              </button>
+            ))}
             {meals.slice(-2).map((m) => (
               <button key={m.id} onClick={() => open("editMeal", { entry: m })}>
                 <span className="pill">{m.meal}</span>

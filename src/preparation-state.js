@@ -38,13 +38,20 @@ export function checkShopping(state, foodId, checked, recipes) {
   else delete state.shoppingChecked[foodId];
 }
 
+export function reconcileShoppingChecks(state, recipes) {
+  const checked = {};
+  for (const { foodId, grams } of shoppingItems(state, recipes))
+    if (state.shoppingChecked?.[foodId] === grams) checked[foodId] = grams;
+  state.shoppingChecked = checked;
+}
+
 export function checkIngredient(state, recipeId, foodId, grams, checked) {
   state.ingredientChecks ||= {};
   state.ingredientChecks[recipeId] ||= {};
   if (checked) state.ingredientChecks[recipeId][foodId] = grams;
   else delete state.ingredientChecks[recipeId][foodId];
 }
-export function resetPreparationChecks(state, recipeId) {
+export function resetPreparationChecks(state, recipeId, recipes) {
   if (state.ingredientChecks) delete state.ingredientChecks[recipeId];
-  if (state.shopping.includes(recipeId)) state.shoppingChecked = {};
+  if (state.shopping.includes(recipeId)) reconcileShoppingChecks(state, recipes);
 }
