@@ -1,5 +1,11 @@
 import { planStatus } from "./plan-state.js";
-import { sessionElapsed, pauseSession, resumeSession, restSeconds } from "./follow-clock.js";
+import {
+  sessionElapsed,
+  pauseSession,
+  resumeSession,
+  restSeconds,
+  followPhase,
+} from "./follow-clock.js";
 import {
   RemoveRecord,
   DeletedRecords,
@@ -36,6 +42,7 @@ import {
   trainingSummary,
   isStructuredPlan,
   beginTraining,
+  freeActivityPlans,
   repeatWorkout,
   exerciseProgress,
   sessionPrescription,
@@ -120,6 +127,7 @@ export function WorkoutPage({ state, go, open, update, notify }) {
     .sort((a, b) => a.time.localeCompare(b.time));
   const current = state.activeWorkout;
   const progress = React.useMemo(() => exerciseProgress(state.workouts), [state.workouts]);
+  const linkDays = tab === "训练历史" && new Set(freeActivityPlans(state).map((p) => p.date));
   return (
     <div className="training-view">
       <div className="page-heading">
@@ -323,6 +331,14 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                       >
                         更正时长
                       </button>
+                      {!w.planId && !w.prescription && linkDays.has(w.date) && (
+                        <button
+                          className="text-link"
+                          onClick={() => open("linkActivity", { entry: w })}
+                        >
+                          关联安排
+                        </button>
+                      )}
                       <UndoCorrection kind="workouts" record={w} update={update} notify={notify} />
                       {state.plans.some((p) => p.id === w.planId) && (
                         <button
@@ -414,7 +430,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
             </Btn>
           ) : (
             <Btn
-              disabled={plan.date > TODAY || plan.done || plan.skipped}
+              disabled={plan.date > TODAY || plan.done || plan.skipped || records.length > 0}
               onClick={() =>
                 open("activity", { planId: plan.id, name: plan.title, date: plan.date })
               }
@@ -569,7 +585,11 @@ export function SessionPage({ state, go, update, notify }) {
             })
           }
         >
-          {session.pausedAt ? "继续训练计时" : "暂停训练计时"}
+          {session.pausedAt
+            ? session.follow && followPhase(session.follow, now).kind === "done"
+              ? "继续手动训练计时"
+              : "继续训练计时"
+            : "暂停训练计时"}
         </Btn>
         {!session.checked.length && (
           <Btn

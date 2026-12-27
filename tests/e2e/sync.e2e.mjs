@@ -59,9 +59,17 @@ async function addWater(page, amount = 250) {
   await page.getByRole("button", { name: "确认保存" }).click();
   await page.getByRole("status").filter({ hasText: "饮水已保存" }).waitFor();
 }
+async function upload(page, button) {
+  const put = page.waitForResponse(
+    (r) => r.request().method() === "PUT" && r.url().includes("/__youdu-sync/profiles/"),
+  );
+  await button.click();
+  assert.equal((await put).status(), 200);
+  await page.getByRole("button", { name: "同步这个档案" }).waitFor();
+}
 async function sync(page) {
   await page.goto(base + "settings");
-  await page.getByRole("button", { name: "同步这个档案" }).click();
+  await upload(page, page.getByRole("button", { name: "同步这个档案" }));
   await page
     .getByRole("status")
     .filter({ hasText: /已合并|两边记录一致|已发送本机记录/ })
@@ -365,6 +373,71 @@ async function loseWaterReply(page) {
   await page.unroute(profileUrl);
   await page.reload();
 }
+
+test("a drink back to the old total survives a shared reset, lost receipt, reload and backup", async (t) => {
+  const [{ page: a, errors: ea }, { page: b, errors: eb }] = await waterPair(t, "补回原水量");
+  for (const p of [a, b]) {
+    await p.goto(base + "today");
+    await clickButton(p, "记录饮水");
+    await p.locator("[name=mode]").selectOption("total");
+    await p.locator("[name=amount]").fill("250");
+    await clickButton(p, "确认保存");
+    await p.getByText("250 毫升已记录").waitFor();
+  }
+  await addWater(b);
+  await sync(a);
+  await loseWaterReply(b);
+  for (const p of [b, a, b]) await sync(p);
+  for (const p of [a, b]) {
+    const { file, data } = await exportProfile(p);
+    assert.deepEqual(Object.values(data.state.water), [500]);
+    await p.getByLabel("导入有度备份").setInputFiles(file);
+    await p.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+    await p.reload();
+    await p.goto(base + "today");
+    await p.getByText("500 毫升已记录").waitFor();
+  }
+  assert.deepEqual([...ea, ...eb], []);
+});
+
+test("deletion on the stale device offers the corrected reading and preserves undo after sync and restore", async (t) => {
+  const [{ page: a, errors: ea }, { page: b, errors: eb }] = await waterPair(t, "更正和删除");
+  await addWeight(a, "2025-01-05", 68);
+  await sync(a);
+  await sync(b);
+  await a.goto(base + "body");
+  await clickButton(a, "更正");
+  await a.locator("input[name=value]").fill("66.4");
+  await clickButton(a, "确认保存");
+  await a.getByRole("dialog").waitFor({ state: "hidden" });
+  await sync(a);
+  await b.goto(base + "body");
+  await b.getByRole("button", { name: /删除.*体重记录/ }).click();
+  await b.goto(base + "settings");
+  await clickButton(b, "同步这个档案");
+  const review = b.getByRole("form", { name: "核对同步记录" });
+  await review.getByText(/删除时.*68 千克/).waitFor();
+  await review.getByText(/更正后.*66.4 千克/).waitFor();
+  await review.getByLabel(/移到已删除记录/).check();
+  await upload(b, review.getByRole("button", { name: "确认并继续同步" }));
+  for (const p of [a, b]) await sync(p);
+  for (const p of [a, b]) {
+    const { file, data } = await exportProfile(p);
+    assert.equal(data.state.weights.length, 0);
+    const w = data.state.deletedRecords.find((d) => d.kind === "weights").record;
+    assert.equal(w.value, 66.4);
+    assert.equal(w.corrections[0].before.value, 68);
+    await p.getByLabel("导入有度备份").setInputFiles(file);
+    await p.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+    await p.reload();
+    await p.goto(base + "body");
+    await p.getByText("查看并恢复").click();
+    await clickButton(p, "恢复这条记录");
+    await clickButton(p, "撤销最近更正");
+    assert.equal((await exportProfile(p)).data.state.weights[0].value, 68);
+  }
+  assert.deepEqual([...ea, ...eb], []);
+});
 
 test("lost upload receipt survives reload and an intervening upload from another device", async (t) => {
   const [a, b] = await waterPair(t, "回执回归");

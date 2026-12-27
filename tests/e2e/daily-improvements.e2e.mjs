@@ -371,6 +371,143 @@ test("backfill actual sets, correct progress, then save individual reps after a 
   assert.equal(state.workouts.length, 2);
   assert.equal(state.workouts.at(-1).prescription[0].reps, 10);
 });
+async function syncActivity(p, id) {
+  await p.goto(base + "settings");
+  // A success toast can still be visible from the previous sync. Wait for
+  // this profile's upload and for the client to finish acknowledging it.
+  const uploaded = p.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      new URL(r.url()).pathname === "/__youdu-sync/profiles/" + id,
+  );
+  await click(p, "同步这个档案");
+  assert.ok((await uploaded).ok());
+  await btn(p, "同步这个档案").waitFor();
+  assert.ok(!(await read(p)).syncPendingUploads?.length);
+  await p
+    .getByRole("status")
+    .filter({ hasText: /已发送本机记录|已合并/ })
+    .waitFor();
+}
+const walkPlan = {
+  id: "walk",
+  type: "workout",
+  templateId: "free",
+  title: "晚饭后散步",
+  time: "19:00",
+  date: today,
+};
+test("free activity on a rescheduled plan stays on its original day across both devices", async (t) => {
+  const s = testProfile("walk-reschedule");
+  s.plans.push({ ...walkPlan });
+  const a = await visit(t, s, "workout-plan/walk", 320);
+  const b = await visit(t, s, "plan", 390);
+  const tomorrow = addDays(today, 1);
+  await b.locator('summary[aria-label="调整晚饭后散步"]').click();
+  await click(b, "修改内容或时间");
+  await b.locator("[name=date]").fill(tomorrow);
+  await click(b, "确认保存");
+  await b.getByRole("dialog").waitFor({ state: "hidden" });
+  await syncActivity(b, s.profileId);
+  await click(a, "记录实际活动");
+  await a.locator("[name=duration]").fill("25");
+  await click(a, "确认保存");
+  await a.getByRole("dialog").waitFor({ state: "hidden" });
+  await syncActivity(a, s.profileId);
+  await syncActivity(b, s.profileId);
+  for (const p of [a, b]) {
+    const { workouts, plans } = await read(p);
+    assert.equal(workouts.length, 1);
+    assert.equal(workouts[0].planId, null);
+    assert.equal(workouts[0].planDate, today);
+    assert.equal(workouts[0].date, today);
+    assert.equal(workouts[0].duration, 25);
+    assert.equal(plans[0].date, tomorrow);
+    assert.ok(!plans[0].done);
+    await p.goto(base + "plan/" + tomorrow);
+    await p.locator('summary[aria-label="调整晚饭后散步"]').click();
+    assert.ok(await btn(p, "修改内容或时间").isEnabled());
+  }
+});
+test("free activity from Today and history only links by choice and preserves independent walks", async (t) => {
+  const s = testProfile("walk-link");
+  s.plans.push(
+    { ...walkPlan },
+    { ...walkPlan, id: "past", date: yesterday },
+    { ...walkPlan, id: "training", templateId: "home-basic" },
+  );
+  const p = await visit(t, s, "today", 320);
+  await click(p, "快捷记录");
+  await click(p.getByRole("dialog"), "记录活动");
+  const options = p.locator("select[name=activityPlan]");
+  assert.equal(await options.inputValue(), "");
+  assert.equal(await options.locator("option").count(), 2);
+  await options.selectOption("walk");
+  await p.locator("[name=date]").fill(yesterday);
+  assert.equal(await options.inputValue(), "");
+  await p.locator("[name=date]").fill(today);
+  await p.locator("[name=duration]").fill("30");
+  await click(p, "确认保存");
+  await p.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.ok(!(await read(p)).plans[0].done);
+  await p.goto(base + "workout");
+  await click(p, "训练历史");
+  await click(p, "关联安排");
+  assert.equal(await options.inputValue(), "");
+  await options.selectOption("walk");
+  await fits(p);
+  await click(p, "确认保存");
+  await btn(p, "查看关联安排").waitFor();
+  const linked = await read(p);
+  assert.equal(linked.workouts.length, 1);
+  assert.equal(linked.workouts[0].duration, 30);
+  assert.equal(linked.plans[0].done, true);
+  await click(p, "撤销最近更正");
+  await btn(p, "关联安排").waitFor();
+  assert.ok(!(await read(p)).plans[0].done);
+  await click(p, "记录活动");
+  await options.selectOption("walk");
+  await click(p, "确认保存");
+  await p.getByRole("dialog").waitFor({ state: "hidden" });
+  const both = await read(p);
+  assert.deepEqual(
+    both.workouts.map((w) => w.planId),
+    [null, "walk"],
+  );
+  assert.equal(both.plans[0].done, true);
+  assert.equal(await btn(p, "关联安排").count(), 0);
+  await fits(p);
+});
+test("guided timer freezes exactly at the last set until the person confirms", async (t) => {
+  const s = testProfile("guided-stop");
+  s.plans.push({
+    ...walkPlan,
+    id: "chair",
+    title: "餐后坐站",
+    training: { minutes: 1, moves: [{ exerciseId: "chair", sets: 1, reps: 10 }] },
+  });
+  const at = (m) => new Date(today + "T10:0" + m + ":00");
+  const p = await visit(t, s, "workout-plan/chair", 320, (p) => p.clock.setFixedTime(at(0)));
+  await click(p, "开始这次训练");
+  await p.getByLabel("每组跟练时间（秒）").fill("55");
+  await click(p, "5 秒准备后开始跟练");
+  await btn(p, "暂停跟练").waitFor();
+  await p.clock.setFixedTime(at(6));
+  await btn(p, "继续手动训练计时").waitFor();
+  const paused = await read(p);
+  assert.equal(paused.activeWorkout.pausedAt, +at(1));
+  assert.deepEqual(paused.activeWorkout.checked, []);
+  assert.equal(paused.workouts.length, 0);
+  const note = await p.getByText(/训练计时已暂停/).boundingBox();
+  const confirm = await btn(p, "我确认这些组已完成").boundingBox();
+  assert.ok(note.y + note.height <= confirm.y, "核对按钮不能盖住暂停说明");
+  await click(p, "我确认这些组已完成");
+  await p.getByText(/保存计入 1 分钟/).waitFor();
+  await fits(p);
+  await click(p, "结束并保存训练");
+  await click(p, "训练历史");
+  assert.equal((await read(p)).workouts[0].duration, 1);
+});
 test("resume excludes time away, review stays paused and the other device can reschedule", async (t) => {
   const s = testProfile("pause-reschedule");
   const tomorrow = addDays(today, 1);
@@ -383,24 +520,7 @@ test("resume excludes time away, review stays paused and the other device can re
     training: { minutes: 10, moves: [{ exerciseId: "chair", sets: 2, reps: 10 }] },
   });
   const at = (minute) => new Date(today + "T10:0" + minute + ":00");
-  const sync = async (p) => {
-    await p.goto(base + "settings");
-    // A success toast can still be visible from the previous sync. Wait for
-    // this profile's upload and for the client to finish acknowledging it.
-    const uploaded = p.waitForResponse(
-      (r) =>
-        r.request().method() === "PUT" &&
-        new URL(r.url()).pathname === "/__youdu-sync/profiles/" + s.profileId,
-    );
-    await click(p, "同步这个档案");
-    assert.ok((await uploaded).ok());
-    await btn(p, "同步这个档案").waitFor();
-    assert.ok(!(await read(p)).syncPendingUploads?.length);
-    await p
-      .getByRole("status")
-      .filter({ hasText: /已发送本机记录|已合并/ })
-      .waitFor();
-  };
+  const sync = (p) => syncActivity(p, s.profileId);
   const route = "workout-plan/chair";
   const a = await visit(t, s, route, 320, (p) => p.clock.setFixedTime(at(0)));
   const b = await visit(t, s, "plan", 390, (p) => p.clock.setFixedTime(at(0)));

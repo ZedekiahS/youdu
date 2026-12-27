@@ -33,6 +33,9 @@ import {
   remainingServings,
   portionItems,
   logPlannedTraining,
+  activityLink,
+  freeActivityPlans,
+  updateWorkoutPlan,
   planTraining,
   trainingResult,
 } from "./workflows";
@@ -49,6 +52,7 @@ const titles = {
   meal: "确认饮食记录",
   water: "记录饮水",
   activity: "记录活动",
+  linkActivity: "关联活动安排",
   workoutDuration: "更正训练时长",
   editWorkout: "更正训练记录",
   logWorkout: "补记训练",
@@ -219,6 +223,10 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const pending = pendingId ? state.pendingMeals?.find((m) => m.id === pendingId) : null;
   const batchId = modal.batchId || modal.entry?.batchId;
   const batch = state.batches?.find((b) => b.id === batchId);
+  const pendingWeight =
+    batch?.cookedGrams && pending?.correctedAmount?.unit === "克"
+      ? pending.correctedAmount.value
+      : null;
   const servings = batch?.servings || modal.servings || 1;
   const left = batch ? remainingServings(state, batch.id, modal.entry?.id) : servings;
   const [error, setError] = useState(""),
@@ -230,11 +238,12 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
       byWeight
         ? modal.entry
           ? gramsForServings(batch, modal.entry.batchPortions)
-          : ""
+          : (pendingWeight ?? "")
         : (modal.portion ?? modal.entry?.batchPortions ?? Math.min(1, left)),
     ),
     [chosenType, setChosenType] = useState("habit"),
     [chosenWaterDate, setWaterDate] = useState(null),
+    [chosenActivityDate, setActivityDate] = useState(null),
     [selectedReport, setSelectedReport] = useState(null),
     [url, setUrl] = useState("");
   const [items, setItems] = useState(() =>
@@ -279,6 +288,12 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const defaultDate =
     modal.entry?.date || modal.date || (isMeal && state.recordContext?.date) || TODAY;
   const waterDate = chosenWaterDate ?? defaultDate;
+  const activityDate = chosenActivityDate ?? defaultDate;
+  const linking = modal.type === "linkActivity";
+  const activityOptions =
+    (linking || modal.type === "activity") && !modal.planId && activityDate
+      ? freeActivityPlans(state, activityDate)
+      : [];
   // Single foods use their original amount unit (g or ml).
   const usesPortion = Boolean(batch) || (modal.type === "meal" && modal.portion != null);
   const amount = Number(portion);
@@ -405,25 +420,32 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     }
     if (modal.type === "activity")
       save((s) => {
-        if (modal.planId) {
-          const plan = s.plans.find((p) => p.id === modal.planId);
-          if (!plan || plan.done || plan.skipped || plan.date > TODAY)
-            throw Error("安排已变更，请返回核对后再记录活动");
-        }
+        const planId = modal.planId || f.activityPlan;
+        const link = planId
+          ? activityLink(s, planId, f.date, modal.planId ? modal.date : f.date)
+          : { planId: null };
         s.workouts.push({
           id: uid(),
-          planId: modal.planId || null,
+          ...link,
           date: f.date,
           title: f.title,
           duration: Number(f.duration),
           sets: 0,
           source: "手动记录",
         });
-        if (modal.planId) {
-          const p = s.plans.find((p) => p.id === modal.planId);
-          if (p) p.done = true;
-        }
+        if (planId)
+          updateWorkoutPlan(
+            s,
+            s.plans.find((p) => p.id === planId),
+          );
       }, "活动已记录");
+    if (linking)
+      save((s) => {
+        const w = s.workouts.find((w) => w.id === modal.entry.id);
+        if (!w || w.planId || w.prescription || w.date !== modal.entry.date)
+          throw Error("活动记录已变更，请重新核对");
+        reviseRecord(s, "workouts", w.id, activityLink(s, f.activityPlan, w.date));
+      }, "已关联安排，活动只计入一次");
     if (modal.type === "plan")
       save((s) => {
         s.plans.push({
@@ -598,9 +620,16 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     );
   if (modal.type === "reviewLabels") {
     const canUpdate = modal.changes.some((c) => c.replacement);
+    const updateRecipe = modal.recipeAction === "更新配方";
     return (
       <>
-        <p>只影响本次记录，以前的饮食保持不变。</p>
+        <p>
+          {updateRecipe
+            ? "按整道菜比较。更新后用于今后的制作和记餐，已有记录保持不变。"
+            : modal.recipeAction
+              ? `按整道菜比较。只影响${modal.recipeAction}，配方和已有记录不变。`
+              : "只影响本次记录，以前的饮食保持不变。"}
+        </p>
         {modal.changes.map((c, i) => (
           <p key={i}>
             {c.name} · {c.reason}
@@ -619,7 +648,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
                 modal.onChoose(true);
               }}
             >
-              用最新标签 · {nutrientReading(modal.after, "kcal").text} 千卡
+              {updateRecipe ? "用最新标签更新配方" : "用最新标签"} ·{" "}
+              {nutrientReading(modal.after, "kcal").text} 千卡
             </Btn>
           )}
           <Btn
@@ -629,7 +659,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
               modal.onChoose(false);
             }}
           >
-            沿用当时记录 · {nutrientReading(modal.before, "kcal").text} 千卡
+            {modal.recipeAction ? "沿用原配方" : "沿用当时记录"} ·{" "}
+            {nutrientReading(modal.before, "kcal").text} 千卡
           </Btn>
         </div>
       </>
@@ -761,8 +792,14 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           <DateInput
             name="date"
             defaultValue={defaultDate}
-            onChange={modal.type === "water" ? (e) => setWaterDate(e.target.value) : undefined}
-            min={batch?.date}
+            onChange={
+              modal.type === "water"
+                ? (e) => setWaterDate(e.target.value)
+                : modal.type === "activity"
+                  ? (e) => setActivityDate(e.target.value)
+                  : undefined
+            }
+            min={modal.type === "activity" && modal.planId ? modal.date : batch?.date}
             max={planForm ? undefined : TODAY}
             required
           />
@@ -846,7 +883,15 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           </label>
           <label>
             份量依据
-            <select name="quantityMethod" defaultValue={modal.entry?.quantityMethod || "估计"}>
+            <select
+              name="quantityMethod"
+              defaultValue={
+                modal.entry?.quantityMethod ||
+                modal.quantityMethod ||
+                (pendingWeight && pending.quantityMethod) ||
+                "估计"
+              }
+            >
               {batch && modal.entry?.quantityMethod?.startsWith("按本次制作") && (
                 <option>{byWeight ? "按本次制作熟重分配" : "按本次制作等分估计"}</option>
               )}
@@ -968,6 +1013,25 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           </label>
           <Note>不根据活动名称推算消耗热量。</Note>
         </>
+      )}
+      {linking && (
+        <Note>
+          {modal.entry.date} · {modal.entry.title} · {modal.entry.duration}
+          分钟。关联后将完成所选安排，时长只计入一次。
+        </Note>
+      )}
+      {(linking || activityOptions.length > 0) && (
+        <label>
+          关联同日自由活动安排
+          <select key={activityDate} name="activityPlan" required={linking} defaultValue="">
+            <option value="">{linking ? "请选择安排" : "不关联，单独记录"}</option>
+            {activityOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.time} · {p.title}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {planForm && (
         <>
@@ -1102,6 +1166,7 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         {pending && (
           <Note>
             补全原记录：{pending.title} · {pending.amountText}
+            {pending.quantityMethod && " · " + pending.quantityMethod}
             。请核对所选食品的品种、生熟状态和实际份量，确认后才计入营养，原始文字会保留。
           </Note>
         )}

@@ -1,5 +1,5 @@
-import { remainingServings, updateWorkoutPlan, workoutPlanConflict } from "./workflows.js";
-import { portionTolerance } from "./batch-portions.js";
+import { remainingServings, updateWorkoutPlan, workoutRecordConflict } from "./workflows.js";
+import { PORTION_TOLERANCE } from "./batch-portions.js";
 import { localDate } from "./day-clock.js";
 import { validDate } from "./validate-profile.js";
 
@@ -42,13 +42,7 @@ export function workoutRestoreConflict(state, entry) {
   const { kind, record } = entry;
   if (kind !== "workouts" || !record.planId) return "";
   const plan = state.plans.find((p) => p.id === record.planId);
-  // A timed workout keeps the date and revision it started with, even if
-  // deletion happened after a reschedule. A manually logged walk can be late.
-  const conflict = workoutPlanConflict(
-    plan,
-    record.prescription ? record.date : entry.planDate || record.date,
-    record.planRevision ?? entry.planRevision,
-  );
+  const conflict = workoutRecordConflict(plan, record, entry);
   if (conflict) return conflict;
   if (hasOtherExecution(state, plan.id, record.id)) return "原安排已有另一次训练";
   return "";
@@ -73,7 +67,7 @@ function checkPlacement(state, kind, record, excludeId, profile = state) {
       !Number.isFinite(record.batchPortions) ||
       record.batchPortions <= 0 ||
       record.date < batch.date ||
-      record.batchPortions > available + (batch.cookedGrams ? portionTolerance(batch) : 0)
+      record.batchPortions > available + (batch.cookedGrams ? PORTION_TOLERANCE : 0)
     )
       throw Error("本次制作的可记录份量不足或日期不符，请先核对其他摄入记录");
   }
@@ -231,6 +225,9 @@ export function undoRecordCorrection(state, kind, id) {
     ...before,
     corrections: record.corrections.slice(0, -1),
   };
-  if (kind === "workouts") updatePlan(state, state[kind][index]);
+  if (kind === "workouts") {
+    if (record.planId !== before.planId) updatePlan(state, record);
+    updatePlan(state, state[kind][index]);
+  }
   state[kind].sort((a, b) => a.date.localeCompare(b.date));
 }

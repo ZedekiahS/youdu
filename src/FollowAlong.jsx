@@ -22,6 +22,12 @@ export function FollowAlong({ state, update, notify, prescription }) {
   }, []);
   const phase = run ? followPhase(run, now) : null;
   useEffect(() => {
+    if (phase?.kind !== "done" || run.pausedAt) return;
+    update((s) => {
+      if (s.activeWorkout?.follow?.startedAt === run.startedAt) pauseSession(s.activeWorkout);
+    });
+  }, [phase?.kind, run?.pausedAt, run?.startedAt]);
+  useEffect(() => {
     if (!run?.voice || run.pausedAt || !phase) return;
     const key = phase.kind + phase.index;
     if (announced.current === key) return;
@@ -117,7 +123,7 @@ export function FollowAlong({ state, update, notify, prescription }) {
     next = run.queue[phase.index + 1];
   return (
     <Section
-      className="follow-panel"
+      className={phase.kind === "done" ? "follow-panel follow-finished" : "follow-panel"}
       title={
         phase.kind === "done"
           ? "跟练计时结束，先休息一下"
@@ -179,7 +185,9 @@ export function FollowAlong({ state, update, notify, prescription }) {
         </>
       ) : (
         <>
-          <Note>计时结束不代表已经做完。可以确认全部完成，或返回逐组核对；此前记录不会丢失。</Note>
+          <Note>
+            训练计时已暂停，核对时间不计入训练。请按实际情况确认组次，想继续练可恢复计时。
+          </Note>
           <div className="workflow-actions">
             <Btn
               onClick={() =>

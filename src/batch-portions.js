@@ -49,10 +49,33 @@ export function recoverRoundedPortions(state) {
   for (const d of state.deletedRecords) if (d?.kind === "meals") visit(d.record);
 }
 
-// Weighed batches can use fractions far smaller than 0.01 serving. Only remove
-// floating-point noise when totalling reservations, never round a meal's share.
-export const portionTotal = (batch, value) => Number(value.toFixed(batch.cookedGrams ? 12 : 2));
-export const portionTolerance = (batch) => (batch.cookedGrams ? 1e-10 : 1e-6);
+// A family copy can predate weighing by the cook. Even on that copy another
+// member may already have used a fraction smaller than 0.01 serving.
+export const portionTotal = (value) => Number(value.toFixed(12));
+export const PORTION_TOLERANCE = 1e-10;
+
+// The cook may have filled in missing details after sharing. Only supplement
+// the active copy; never change past allocations or another member's diary.
+export function supplementSharedBatch(batch, cook) {
+  if (!cook || batch.ownerId !== cook.ownerId) return;
+  if (cook.date < batch.date) batch.date = cook.date;
+  if (cook.cookedGrams && !batch.cookedGrams) {
+    // Resolve old rounded totals while the copy still carries its original unit.
+    if (batch.syncPortions?.length) batch.syncHeld = batchReservations(batch, []).syncHeld;
+    batch.cookedGrams = cook.cookedGrams;
+  }
+}
+
+export function refreshSharedBatches(state) {
+  for (const batch of state.batches) {
+    const cook = state.otherProfiles?.[batch.ownerId];
+    if (cook)
+      supplementSharedBatch(
+        batch,
+        cook.batches?.find((b) => b.id === batch.id),
+      );
+  }
+}
 
 // A reservation identifies the meal, without sharing its contents. Zero portions
 // represent a deletion so that an older copy cannot reintroduce that meal.
@@ -81,8 +104,13 @@ export function batchReservations(batch, profiles, { owner = null, incoming, exc
     }
     // Older releases sent only totals. Keep an unexplained total as a floor
     // until identifiable meals account for it or the sender explicitly releases it.
-    for (const [member, total] of Object.entries(copy.syncHeld || {}))
-      legacy.set(member, total > (known.get(member) || 0) + portionTolerance(batch) ? total : 0);
+    for (const [member, total] of Object.entries(copy.syncHeld || {})) {
+      const amount = known.get(member) || 0;
+      // A stale unweighed copy also rounded identifiable totals upwards.
+      // Don't leave that rounding difference reserved after a correction.
+      const rounded = !copy.cookedGrams && total === Number(amount.toFixed(2));
+      legacy.set(member, !rounded && total > amount + PORTION_TOLERANCE ? total : 0);
+    }
   }
   for (const profile of profiles) {
     const copy = profile.batches?.find((b) => b.id === batch.id);
@@ -123,8 +151,24 @@ export function batchReservations(batch, profiles, { owner = null, incoming, exc
     if (member !== owner) totals.set(member, Math.max(totals.get(member) || 0, floor));
   return {
     syncPortions,
-    syncHeld: Object.fromEntries(
-      [...totals].map(([id, amount]) => [id, portionTotal(batch, amount)]),
-    ),
+    syncHeld: Object.fromEntries([...totals].map(([id, amount]) => [id, portionTotal(amount)])),
   };
+}
+
+// Only a pre-existing shared over-allocation can travel for review. Keep
+// the actual total as a ceiling, never as extra capacity for new meals.
+export function batchReviewTotal(batch, profiles) {
+  if (!batch) return 0;
+  const { syncHeld } = batchReservations(batch, profiles);
+  const reserved = batch.reservedPortions || 0;
+  const claims = Object.values(syncHeld).filter((n) => n > 0);
+  const total = portionTotal(claims.reduce((sum, n) => sum + n, reserved));
+  return (reserved || claims.length > 1) && total > batch.servings + PORTION_TOLERANCE ? total : 0;
+}
+
+export function snapshotReservations(batch, profiles, owner) {
+  Object.assign(batch, batchReservations(batch, profiles, { owner }));
+  const reviewTotal = batchReviewTotal(batch, profiles);
+  if (reviewTotal) batch.reviewTotal = reviewTotal;
+  else delete batch.reviewTotal;
 }

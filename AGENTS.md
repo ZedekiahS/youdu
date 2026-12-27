@@ -106,3 +106,7 @@ Keep old duplicate workout results and answers to the same pending meal recovera
 ## Everyday use, round 6
 
 Review report deletion conflicts before transferring originals again. Allow unrelated records to sync separately. Preserve unlinked readings and their history for explicit reassociation. Sync personal fields independently and distinguish water corrections from additions across retries. Keep training tied to the date and revision at the start. Distinguish timed resumption from reviewing sets. Preserve cooking dates, weighed yields and meal quantity evidence. Updating a saved meal and omitting one item this time are separate choices. Keep historical records intact when correcting a label or a future-dated meal. Show unfinished plans first and link pending days to the corresponding diary.
+
+## Everyday use, round 7
+
+Keep shared portions precise across family profiles. Allow backup and sync of existing over-allocations for review without increasing them. Review concurrent corrections and deletions before discarding a record, and retain undo history. Preserve drinks added after a total correction. Keep completed walks on their actual date when plans move, and let people explicitly link a walk to a plan. Pause the timer at the end of guided exercise and require confirmation of actual results. Offer corrected food labels for new meals and batches separately from updating a recipe. Keep corrected amounts and units on pending meals. Allow shopping separately from meal planning. Show local export times in backup names and history.

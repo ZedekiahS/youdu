@@ -47,7 +47,12 @@ function describeChange({ kind, id }, r) {
       r.duration +
       " 分钟" +
       (r.sets || r.prescription ? " · " + r.sets + " 组" : "") +
-      setSummary(r)
+      setSummary(r) +
+      (r.prescription
+        ? ""
+        : r.planId
+          ? " · 已关联 " + [r.planDate || r.date, r.planTime, r.planTitle].filter(Boolean).join(" ")
+          : " · 单独记录")
     );
   if (kind === "pendingMeals")
     return [r.date, r.meal, r.title, r.amountText, r.note].filter(Boolean).join(" · ");
@@ -107,6 +112,16 @@ function EditedOptions({ group, state, index }) {
         {title}
         {name && " · " + name}
       </legend>
+      {group.removed && (
+        <>
+          <p>
+            {group.deletedHere ? "本机" : "同步副本"}删除时 · {describeChange(group, group.removed)}
+          </p>
+          <p>
+            {group.deletedHere ? "同步副本" : "本机"}更正后 · {describeChange(group, group.edited)}
+          </p>
+        </>
+      )}
       {group.options.map(({ value, record, label }) => (
         <label key={value} className="check-row">
           <input type="radio" required name={"group" + index} value={value} />
@@ -166,11 +181,13 @@ export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
     >
       {edits ? (
         <p>
-          {groups[0].kind === "reports"
-            ? "一端已永久删除报告，另一端有指标变动。请确认是否重新同步原件。"
-            : onCancel
-              ? "请选择每一项要保留的版本。确认后会用选中的内容同步到两端。"
-              : "同一次记录只计入一条，请核对要保留的版本。"}
+          {groups[0].removed
+            ? "两端对同一条记录做了更正和删除。请选择是否保留这条记录。"
+            : groups[0].kind === "reports"
+              ? "一端已永久删除报告，另一端有指标变动。请确认是否重新同步原件。"
+              : onCancel
+                ? "请选择每一项要保留的版本。确认后会用选中的内容同步到两端。"
+                : "同一次记录只计入一条，请核对要保留的版本。"}
         </p>
       ) : (
         <p>同一安排有多条完成记录。多记的会移到已删除记录，可恢复。确实练了多次可全部保留。</p>

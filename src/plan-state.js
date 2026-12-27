@@ -4,6 +4,16 @@ export function planMealContext(plan) {
   if (plan.type === "meal" && plan.ref)
     return { date: plan.date, meal: mealSlotNow(new Date(plan.date + "T" + plan.time)) };
 }
+export function addRecipePlan(state, recipe, id, date, time) {
+  const plan = { id, date, time, type: "meal", title: recipe.name, ref: recipe.id };
+  const { meal } = planMealContext(plan);
+  const existing = state.plans.find(
+    (p) => p.ref === recipe.id && p.date === date && planMealContext(p)?.meal === meal,
+  );
+  if (existing) return existing.skipped ? "这餐已跳过，可在计划中恢复" : "这餐已有安排";
+  state.plans.push(plan);
+  return `已安排 ${date} ${meal}`;
+}
 export function planStatus(p) {
   if (p.skipped) return "已跳过";
   if (p.type === "meal") return `${p.done ? "安排已完成" : "待执行"} · 摄入请在日记核对`;

@@ -1,5 +1,6 @@
 import { cookedPortion, portionItems } from "./workflows.js";
 import { addMeal } from "./record-history.js";
+import { supplementSharedBatch } from "./batch-portions.js";
 import { localDate } from "./day-clock.js";
 import { validDate } from "./validate-profile.js";
 export function recordFamilyPortion(state, { member, batchId, portion, grams, date, meal, id }) {
@@ -36,8 +37,7 @@ export function recordFamilyPortion(state, { member, batchId, portion, grams, da
     (batch.date < shared.date || (batch.cookedGrams && !shared.cookedGrams))
   ) {
     const revised = { ...shared };
-    if (batch.date < revised.date) revised.date = batch.date;
-    if (batch.cookedGrams && !revised.cookedGrams) revised.cookedGrams = batch.cookedGrams;
+    supplementSharedBatch(revised, batch);
     const recipient = {
       ...target,
       batches: target.batches.map((b) => (b === shared ? revised : b)),

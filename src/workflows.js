@@ -1,6 +1,6 @@
 import { localDate } from "./day-clock.js";
 import { sessionElapsed } from "./follow-clock.js";
-import { batchReservations, portionTolerance, portionTotal } from "./batch-portions.js";
+import { batchReservations, PORTION_TOLERANCE, portionTotal } from "./batch-portions.js";
 // Shared prototype workflow rules. No model calls or background health decisions.
 export const trainingFor = (minutes) => ({
   minutes,
@@ -263,10 +263,50 @@ export function workoutPlanConflict(plan, date, revision) {
   return "";
 }
 
+export function freeActivityPlans(state, date) {
+  const linked = new Set(state.workouts.map((w) => w.planId));
+  return state.plans.filter(
+    (p) =>
+      p.type === "workout" &&
+      !isStructuredPlan(p) &&
+      (!date || p.date === date) &&
+      !p.skipped &&
+      !p.done &&
+      !linked.has(p.id) &&
+      state.activeWorkout?.planId !== p.id,
+  );
+}
+
+// A walk may be recorded a day late from its own scheduled page. Keep both
+// dates so that changing the plan on a second device never moves the walk.
+export function activityLink(state, planId, date, plannedDate = date) {
+  const plan = freeActivityPlans(state, plannedDate).find((p) => p.id === planId);
+  if (!plan || !plannedDate || date < plannedDate || date > localDate())
+    throw Error("请核对活动日期和安排，安排可能已更改或已有记录");
+  return {
+    planId,
+    planDate: plan.date,
+    planRevision: plan.revision || 0,
+    planTitle: plan.title,
+    planTime: plan.time,
+    formerPlanId: undefined,
+  };
+}
+
+export function workoutRecordConflict(plan, record, entry) {
+  // Legacy manual entries did not carry a revision. Finishing later is
+  // possible, but a walk before the new planned date cannot complete it.
+  const date =
+    record.prescription || record.date < plan?.date
+      ? record.date
+      : record.planDate || entry?.planDate || plan?.date;
+  return workoutPlanConflict(plan, date, record.planRevision ?? entry?.planRevision);
+}
+
 // A pause is device-local. A second device may have moved or edited the plan
 // while this device was training. Keep the original date, target and results.
 function detachStaleTraining(record, plan) {
-  if (!record.planId || !workoutPlanConflict(plan, record.date, record.planRevision)) return false;
+  if (!record.planId || !workoutRecordConflict(plan, record)) return false;
   record.formerPlanId = record.planId;
   record.planId = null;
   return true;
@@ -280,11 +320,27 @@ export function recoverWorkoutLinks(state) {
     active.date ||= localDate(new Date(active.startedAt));
     detachStaleTraining(active, plans.get(active.planId));
   }
+  const linkedActivities = new Set();
   for (const w of state.workouts) {
-    if (!w.planId || (!w.prescription && w.planRevision == null)) continue;
+    if (!w.planId) continue;
     const plan = plans.get(w.planId);
-    if (detachStaleTraining(w, plan) && plan) changed.add(plan);
+    if (detachStaleTraining(w, plan)) {
+      if (plan) changed.add(plan);
+    } else if (!w.prescription) {
+      linkedActivities.add(plan);
+      if (!plan.done) changed.add(plan);
+    }
   }
+  // A correction on the other device can unlink a walk while its plan still
+  // says complete. Do not carry the obsolete status into the weekly report.
+  for (const plan of state.plans)
+    if (
+      plan.type === "workout" &&
+      !isStructuredPlan(plan) &&
+      plan.progress === "complete" &&
+      !linkedActivities.has(plan)
+    )
+      changed.add(plan);
   // These versions can replace the current record during duplicate review.
   // Normal deleted records still ask before restoring to a changed plan.
   for (const d of state.deletedRecords)
@@ -384,12 +440,14 @@ function findBatch(state, batchId) {
     .flatMap((p) => p.batches || [])
     .find((b) => b.id === batchId);
 }
-export function remainingServings(state, batchId, excludeMealId) {
-  const batch = findBatch(state, batchId);
-  if (!batch) return 0;
+export function batchBalance(state, batch, excludeMealId) {
   const used = allocatedServings(state, batch, excludeMealId);
   const left = batch.servings - (batch.reservedPortions || 0) - used;
-  return left <= portionTolerance(batch) ? 0 : portionTotal(batch, left);
+  return Math.abs(left) <= PORTION_TOLERANCE ? 0 : portionTotal(left);
+}
+export function remainingServings(state, batchId, excludeMealId) {
+  const batch = findBatch(state, batchId);
+  return batch ? Math.max(0, batchBalance(state, batch, excludeMealId)) : 0;
 }
 export function gramsForServings(batch, portions) {
   if (!batch?.cookedGrams) return null;

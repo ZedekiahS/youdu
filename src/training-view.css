@@ -288,6 +288,9 @@
 .training-session .follow-panel .workflow-actions {
   justify-content: center;
 }
+.training-session .follow-finished > .workflow-actions {
+  position: static;
+}
 
 @media (min-width: 960px) {
   .training-view .training-schedule:has(.training-moves) {

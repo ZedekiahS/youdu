@@ -1,5 +1,6 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { preview } from "vite";
@@ -14,6 +15,7 @@ import {
 import { addDays } from "../../src/weekly-report.js";
 import { labelFood } from "../../src/label-food.js";
 import { calculate } from "../../src/nutrition-core.js";
+import { cookedPortion, portionItems } from "../../src/workflows.js";
 import foods from "../../src/foods.json" with { type: "json" };
 
 let server, browser, base;
@@ -35,7 +37,7 @@ const click = (where, name) => button(where, name).click();
 const read = async (p) => unpackState(await p.evaluate((k) => localStorage.getItem(k), key));
 before(async () => {
   process.env.YOUDU_SYNC_CODE = "123456";
-  process.env.YOUDU_SYNC_DIR = path.join(tmpdir(), "youdu-meal-recovery-" + process.pid);
+  process.env.YOUDU_SYNC_DIR = await mkdtemp(path.join(tmpdir(), "youdu-meal-recovery-"));
   server = await preview({ preview: { host: "127.0.0.1", port: 4331 }, logLevel: "silent" });
   base = server.resolvedUrls.local[0] + "?sandbox=1#/";
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH });
@@ -123,6 +125,192 @@ test("an old unweighed preparation can be supplemented without changing a meal a
   assert.equal(saved.batches[0].date, yesterday);
   assert.equal(saved.meals[0].batchPortions, 1);
   assert.deepEqual(saved.meals[0].items, meal.items);
+});
+
+const pot = {
+  id: "pot",
+  ownerId: "p",
+  title: "蒸蛋",
+  recipeId: "tomato-eggs",
+  date: today,
+  servings: 2,
+  items: [item("egg", 200)],
+};
+const relative = (meals = []) =>
+  migrateState({
+    version: 2,
+    profileId: "b",
+    profile: { name: "小林", height: 165 },
+    meals,
+    batches: meals.length ? [pot] : [],
+  });
+
+test("rematching a corrected portion can use a weighed dish but cannot turn ml into grams", async (t) => {
+  for (const unit of ["克", "毫升"]) {
+    const pending = {
+      id: "old",
+      title: "鸡蛋",
+      date: today,
+      meal: "早餐",
+      amountText: "80 " + unit,
+      correctedAmount: { value: 80, unit },
+      quantityMethod: "称量",
+      originalAmountText: "100克",
+    };
+    const p = await visit(t, "food/diary/" + today, {
+      pendingMeals: [pending],
+      batches: [{ ...pot, cookedGrams: 500 }],
+    });
+    await click(p, /核对鸡蛋，查找/);
+    if (unit === "毫升") {
+      await p.locator('.food-row[href^="#/food-detail/egg/"]').click();
+      assert.equal(await p.getByLabel("食品份量").inputValue(), "");
+      assert.ok(await button(p, "记入早餐").isDisabled());
+      await p.getByLabel("食品份量").fill("71");
+      assert.ok(await button(p, "记入早餐").isEnabled());
+      await p.getByText(/当前按 71 克换算/).waitFor();
+    }
+    await p.goto(base + "batch/pot");
+    await click(p, "记录这次吃了多少");
+    const d = p.getByRole("dialog");
+    await d.getByText(/补全原记录/).waitFor();
+    assert.equal(await d.locator("[name=portion]").inputValue(), unit === "克" ? "80" : "");
+    assert.equal(await d.getByLabel("份量依据").inputValue(), unit === "克" ? "称量" : "估计");
+  }
+});
+
+test("family member sees the supplemented weight and can log the final 249 g only", async (t) => {
+  const p = await visit(t, "batch/pot", { batches: [pot], otherProfiles: { b: relative() } });
+  await click(p, "为家人记录");
+  await p.locator("[name=portion]").fill("0.5");
+  await p.getByLabel("已经得到同意").check();
+  await click(p, "保存这位成员的份量");
+  await p.getByText("补录制作日期和熟重").click();
+  await p.getByLabel("整锅实际熟重（克，可选）").fill("500");
+  await click(p, "保存补录");
+  await p.getByText("375 克尚可记录").waitFor();
+  const d = p.getByRole("dialog");
+  await click(p, "记录这次吃了多少");
+  await d.locator("[name=portion]").fill("126");
+  await click(d, "确认保存");
+  await p.getByText("249 克尚可记录").waitFor();
+  await p.goto(base + "settings");
+  await click(p, "切换到小林");
+  await p.waitForURL("**#/today");
+  await p.goto(base + "batch/pot");
+  await p.getByText("249 克尚可记录").waitFor();
+  await click(p, "记录这次吃了多少");
+  await d.locator("[name=portion]").fill("250");
+  assert.equal(await button(d, "确认保存").isDisabled(), true);
+  await click(d, "全部剩余");
+  await click(d, "确认保存");
+  await p.getByText("0 克尚可记录", { exact: true }).waitFor();
+  const state = await read(p);
+  assert.deepEqual(
+    state.meals.map((m) => m.batchPortions),
+    [0.5, 0.996],
+  );
+  assert.equal(state.otherProfiles.p.meals[0].batchPortions, 0.504);
+});
+
+test("family over-allocation is reviewable after restoring a backup and correcting on a second device", async (t) => {
+  const weighed = { ...pot, cookedGrams: 500 };
+  const lunch = { date: today, meal: "午餐", title: pot.title };
+  const member = relative(
+    [0.5, 1].map((n) => ({
+      ...lunch,
+      id: "shared-" + n,
+      batchId: pot.id,
+      batchPortions: n,
+      items: portionItems(pot, n),
+    })),
+  );
+  const a = await visit(
+    t,
+    "food/prepared",
+    {
+      meals: [{ ...lunch, id: "own", ...cookedPortion(weighed, 126) }],
+      batches: [weighed],
+      otherProfiles: { b: member },
+    },
+    1100,
+  );
+  async function review(p) {
+    await p.goto(base + "food/prepared");
+    await click(p, /分餐待核对.*超出 1 克/);
+    await p.getByText(/共分出 501 克/).waitFor();
+    assert.equal(await button(p, "记录这次吃了多少").isDisabled(), true);
+  }
+  async function connect(p) {
+    await p.goto(base + "settings");
+    await p.getByLabel(/同步码/).fill("123456");
+    await click(p, "连接");
+  }
+  async function sync(p) {
+    await p.goto(base + "settings");
+    await click(p, "同步这个档案");
+    await p
+      .getByRole("status")
+      .filter({ hasText: /已合并|两边记录一致|已发送本机记录/ })
+      .waitFor();
+  }
+  await review(a);
+  await connect(a);
+  await button(a, "同步这个档案").waitFor();
+  const download = a.waitForEvent("download");
+  await click(a, "导出备份（含报告原件）");
+  const file = await (await download).path();
+  const backup = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(backup.state.batches[0].reservedPortions, 1.5);
+  assert.equal(backup.state.otherProfiles, undefined);
+  await sync(a);
+  const b = await visit(t, "settings", { profileId: "new", profile: { name: "小王" } });
+  await connect(b);
+  await click(b, "加到本机");
+  await b.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
+  await b.reload();
+  await review(b);
+  await click(b, /小宁 · .* · 午餐/);
+  const d = b.getByRole("dialog");
+  await d.locator("[name=portion]").fill("125");
+  await click(d, "确认保存");
+  await d.waitFor({ state: "hidden" });
+  await sync(b);
+  await sync(a);
+  await a.goto(base + "batch/pot");
+  await a.getByText("0 克尚可记录", { exact: true }).waitFor();
+  assert.equal(await a.getByText(/分餐待核对/).count(), 0);
+  const corrected = await read(a);
+  assert.equal(corrected.meals[0].batchPortions, 0.5);
+  assert.equal(corrected.meals[0].corrections[0].before.batchPortions, 0.504);
+  assert.deepEqual(
+    corrected.otherProfiles.b.meals.map((m) => m.batchPortions),
+    [0.5, 1],
+  );
+  await a.goto(base + "settings");
+  await a.getByLabel("导入有度备份").setInputFiles(file);
+  await a.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await a.reload();
+  await review(a);
+  assert.equal((await read(a)).meals[0].batchPortions, 0.504);
+  delete backup.state.batches[0].reviewTotal;
+  await a.goto(base + "settings");
+  await a.getByLabel("导入有度备份").setInputFiles({
+    name: "legacy.backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await a.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await a.reload();
+  await review(a);
+  const restored = await read(a);
+  assert.equal(restored.batches[0].reservedPortions, 1.5);
+  assert.equal(restored.batches[0].reviewTotal, 2.004);
+  await sync(a);
+  const second = a.waitForEvent("download");
+  await click(a, "导出备份（含报告原件）");
+  const secondBackup = JSON.parse(await readFile(await (await second).path(), "utf8"));
+  assert.equal(secondBackup.state.batches[0].reviewTotal, 2.004);
 });
 
 test("update a saved breakfast, save a separate version, skip banana once without editing either version", async (t) => {

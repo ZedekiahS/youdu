@@ -18,17 +18,35 @@ export function followPhase(run, now = Date.now()) {
   };
 }
 
+// A backgrounded tab or a late frame can miss the exact end of the last set.
+// Keep the time before the guided run and rests between sets, but no final rest.
+function followEnd(run) {
+  return (
+    run.startedAt +
+    (run.pausedMs || 0) +
+    (5 + run.queue.length * run.work + (run.queue.length - 1) * run.rest) * 1000
+  );
+}
 // Session elapsed time includes rests but excludes explicit/automatic pauses.
 export function sessionElapsed(session, now = Date.now()) {
-  return Math.max(0, (session.pausedAt ?? now) - session.startedAt - (session.pausedMs || 0));
+  const until = session.pausedAt ?? now;
+  const end = session.follow ? Math.min(until, followEnd(session.follow)) : until;
+  return Math.max(0, end - session.startedAt - (session.pausedMs || 0));
 }
 export function pauseSession(session, now = Date.now()) {
   if (!session) return;
   session.pausedAt ??= now;
-  if (session.follow) session.follow.pausedAt ??= now;
+  if (session.follow) {
+    session.pausedAt = Math.min(session.pausedAt, followEnd(session.follow));
+    session.follow.pausedAt = session.pausedAt;
+  }
 }
 export function resumeSession(session, now = Date.now()) {
   if (!session) return;
+  if (session.follow && followPhase(session.follow, now).kind === "done") {
+    pauseSession(session, now);
+    delete session.follow;
+  }
   if (session.pausedAt != null) {
     session.pausedMs = (session.pausedMs || 0) + now - session.pausedAt;
     delete session.pausedAt;

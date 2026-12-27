@@ -14,13 +14,15 @@ import { FoodLibrary } from "./FoodLibrary";
 import { GramInput } from "./GramInput";
 import { matchesWords } from "./catalog-core.js";
 import { mealSlotNow } from "./day-clock.js";
+import { addRecipePlan } from "./plan-state.js";
 import { keepSearch, keptSearch } from "./kept-search.js";
 import { LABEL_SOURCE } from "./label-food.js";
 import { RecipeIngredientPicker } from "./RecipeIngredientPicker";
 import { RecipeEditor, RecipeComparison } from "./RecipeEditor";
 import { portionItems } from "./workflows";
 import { RemoveRecord, DeletedRecords, RecoveredReview } from "./RecordRecovery";
-import { CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
+import { checkLabels, CommonMeals, RecentMeals, CopyMealSlot } from "./NutritionTrace";
+import { reviewLabels } from "./quick-log.js";
 import { TargetBars } from "./TargetBars";
 import React, { useState, useEffect } from "react";
 import {
@@ -42,7 +44,7 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from "./model";
 import { PreparedList } from "./Prepared";
-import { RecordContext } from "./DateInput";
+import { DateInput, RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 import {
   amountUnit,
@@ -534,6 +536,83 @@ export function FoodPage({ state, go, route, open, update, notify }) {
     </>
   );
 }
+const mealTimes = { 早餐: "07:30", 午餐: "12:00", 加餐: "15:30", 晚餐: "18:30" };
+function RecipePlanning({ recipe, context, update, notify }) {
+  const [scheduling, setScheduling] = useState(false);
+  function add(shopping, date, time) {
+    const messages = [];
+    const saved = update((s) => {
+      if (date) messages.push(addRecipePlan(s, recipe, uid(), date, time));
+      if (shopping) {
+        if (s.shopping.includes(recipe.id)) messages.push("已在备餐清单");
+        else {
+          s.shopping.push(recipe.id);
+          reconcileShoppingChecks(s, recipeById);
+          messages.push("已加入备餐清单");
+        }
+      }
+    });
+    if (saved) {
+      setScheduling(false);
+      notify(messages.join("，") + "，未计入摄入");
+    }
+  }
+  return (
+    <>
+      <div className="row-between">
+        <button className="text-link" onClick={() => add(true)}>
+          只加备餐清单
+        </button>
+        <button
+          className="text-link"
+          aria-expanded={scheduling}
+          onClick={() => setScheduling(!scheduling)}
+        >
+          {scheduling ? "收起安排" : "安排日期和餐次"}
+        </button>
+      </div>
+      {scheduling ? (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            add(e.nativeEvent.submitter?.value === "both", fields.get("date"), fields.get("time"));
+          }}
+        >
+          <div className="form-grid">
+            <label>
+              计划日期
+              <DateInput name="date" defaultValue={context?.date} max="9999-12-31" required />
+            </label>
+            <label>
+              餐次
+              <select name="time" defaultValue={mealTimes[context?.meal] || mealTimes.晚餐}>
+                {Object.entries(mealTimes).map(([meal, time]) => (
+                  <option key={meal} value={time}>
+                    {meal} · {time}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="recipe-actions">
+            <Btn kind="secondary" type="submit">
+              只加计划
+            </Btn>
+            <Btn type="submit" value="both">
+              计划和清单
+            </Btn>
+          </div>
+        </form>
+      ) : (
+        <button className="add-inline" onClick={() => add(true, TODAY, mealTimes.晚餐)}>
+          加入今日计划与备餐清单
+        </button>
+      )}
+    </>
+  );
+}
 export function RecipePage({ state, go, route, open, update, notify }) {
   const chatAt = route.indexOf("chat"),
     chatKey = chatAt >= 0 ? route[chatAt + 1] : null;
@@ -582,6 +661,18 @@ export function RecipePage({ state, go, route, open, update, notify }) {
     });
   const scaled = recipeAmounts(r, draft);
   const n = totals(scaled);
+  const labels = reviewLabels(state, ingredients);
+  const updated = labels.changes.some((c) => c.replacement)
+    ? totals(recipeAmounts(r, { servings, ingredients: labels.latest }))
+    : null;
+  function updateLabels(useLatest) {
+    if (!useLatest) return;
+    const saved = setDraft((d) => {
+      // Built-in drafts keep amounts at the original yield, not the displayed scale.
+      d.ingredients = labels.latest;
+    });
+    if (saved) notify("配方已更新，已有的制作和饮食记录保持不变");
+  }
   const per = perServing(n, servings);
   const gaps = missingSources(scaled, foodById);
   const amount = Number(portion);
@@ -602,7 +693,8 @@ export function RecipePage({ state, go, route, open, update, notify }) {
       const [item] = snapshotItems([
         { foodId: food.id, grams: (grams * r.servings) / d.servings, snapshot: food },
       ]);
-      if (d.ingredients.some((i) => i.foodId === food.id)) throw Error("这项食材已在用料中。");
+      if (replaceId !== food.id && d.ingredients.some((i) => i.foodId === food.id))
+        throw Error("这项食材已在用料中。");
       if (replaceId) {
         const index = d.ingredients.findIndex((i) => i.foodId === replaceId);
         if (index < 0) throw Error("原食材已移除，请重新选择。");
@@ -737,6 +829,27 @@ export function RecipePage({ state, go, route, open, update, notify }) {
           </div>
         </div>
         <div className="recipe-commands">
+          {labels.changes.length > 0 && (
+            <Note>
+              {updated ? (
+                <>
+                  <strong>食品标签已更正</strong>
+                  <div>
+                    整道菜 · {nutrientReading(n, "kcal").text} →{" "}
+                    {nutrientReading(updated, "kcal").text} 千卡
+                  </div>
+                  <button
+                    className="text-link"
+                    onClick={() => checkLabels(state, open, scaled, updateLabels, "更新配方")}
+                  >
+                    核对并更新配方
+                  </button>
+                </>
+              ) : (
+                "食品已移除或计量单位已变，仍按原配方估算。可在用料中替换。"
+              )}
+            </Note>
+          )}
           <div className="recipe-actions">
             <Btn onClick={() => go("cook/" + r.id)}>
               <Play size={18} weight="fill" />
@@ -746,42 +859,32 @@ export function RecipePage({ state, go, route, open, update, notify }) {
               kind="secondary"
               disabled={!validAmount}
               onClick={() =>
-                open("meal", {
-                  name: r.name,
-                  items: scaled,
-                  recipeId: r.id,
-                  servings,
-                  portion: amount,
-                })
+                checkLabels(
+                  state,
+                  open,
+                  scaled,
+                  (_, items) =>
+                    open("meal", {
+                      name: r.name,
+                      items,
+                      recipeId: r.id,
+                      servings,
+                      portion: amount,
+                    }),
+                  "本次记录",
+                )
               }
             >
               <Plus size={18} />
               记录我吃的
             </Btn>
           </div>
-          <button
-            className="add-inline"
-            onClick={() => {
-              const saved = update((s) => {
-                if (!s.shopping.includes(r.id)) {
-                  s.shopping.push(r.id);
-                  reconcileShoppingChecks(s, recipeById);
-                }
-                if (!s.plans.some((p) => p.ref === r.id && p.date === TODAY))
-                  s.plans.push({
-                    id: uid(),
-                    date: TODAY,
-                    time: "18:30",
-                    type: "meal",
-                    title: r.name,
-                    ref: r.id,
-                  });
-              });
-              if (saved) notify("已加入今日计划和备餐清单，未计入摄入");
-            }}
-          >
-            加入今日计划与备餐清单
-          </button>
+          <RecipePlanning
+            recipe={r}
+            context={state.recordContext}
+            update={update}
+            notify={notify}
+          />
         </div>
       </div>
       <div className="tabs">
@@ -1051,7 +1154,7 @@ export function RecipePage({ state, go, route, open, update, notify }) {
     </>
   );
 }
-export function CookPage({ state, go, route, update, notify }) {
+export function CookPage({ state, go, route, open, update, notify }) {
   const [newId] = useState(uid),
     [now, setNow] = useState(Date.now);
   const r = state.customRecipes?.[route[1]] || recipeById[route[1]];
@@ -1081,16 +1184,14 @@ export function CookPage({ state, go, route, update, notify }) {
   };
   const cookedGrams = Number(cookedWeight);
   const validWeight = cookedWeight === "" || validCookedWeight(cookedGrams);
-  const finish = (event) => {
-    event.preventDefault();
-    if (!validWeight) return;
+  const saveBatch = (_, selected) => {
     const saved = update((s) =>
       finishCooking(s, r.id, {
         id: progress.id,
         ownerId: s.profileId,
         recipeId: r.id,
         title: r.name,
-        items: snapshotItems(items),
+        items: snapshotItems(selected),
         servings: d.servings,
         ...(cookedGrams ? { cookedGrams } : {}),
         date: cookedDate ?? TODAY,
@@ -1100,6 +1201,10 @@ export function CookPage({ state, go, route, update, notify }) {
     if (!saved) return;
     notify("制作已保存，还没有计入饮食");
     go("batch/" + progress.id);
+  };
+  const finish = (event) => {
+    event.preventDefault();
+    if (validWeight) checkLabels(state, open, items, saveBatch, "本次制作");
   };
   return (
     <div className="cook-view">

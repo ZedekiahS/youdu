@@ -37,7 +37,10 @@ export function PendingEntry({ entry, go, update, notify }) {
       <div className="entry-main">
         <strong>{entry.title}</strong>
         <span>
-          {entry.amountText} · 待核对{entry.note && " · " + entry.note}
+          {entry.amountText}
+          {entry.quantityMethod && " · " + entry.quantityMethod} · 待核对
+          {entry.originalAmountText && " · 原识别 " + entry.originalAmountText}
+          {entry.note && " · " + entry.note}
         </span>
       </div>
       <button

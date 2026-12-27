@@ -16,7 +16,7 @@ import {
   waterCorrectionStamps,
 } from "./sync-merge.js";
 import { allocatedServings, gramsForServings } from "./workflows.js";
-import { batchReservations, portionTolerance } from "./batch-portions.js";
+import { snapshotReservations, PORTION_TOLERANCE } from "./batch-portions.js";
 import { finishReportDeletion } from "./report-management.js";
 import { profileSnapshot, validateBackup } from "./storage-core.js";
 import { profileWriter, recipeById, reportStore, STORE_KEY, uid } from "./model";
@@ -90,7 +90,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
       delete copy.syncPendingUploads;
       delete copy.syncReceivedAt;
       delete copy.reportsDeferred;
-      for (const b of copy.batches) Object.assign(b, batchReservations(b, profiles, { owner }));
+      for (const b of copy.batches) snapshotReservations(b, profiles, owner);
       return copy;
     };
     const options = { snapshot, extra: { device: deviceName() } };
@@ -221,7 +221,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
       const together = { ...merged, otherProfiles: base.otherProfiles };
       for (const b of merged.batches) {
         const total = allocatedServings(together, b) + (b.reservedPortions || 0);
-        if (total > b.servings + portionTolerance(b)) {
+        if (total > (b.reviewTotal || b.servings) + PORTION_TOLERANCE) {
           const excess = b.cookedGrams
             ? `${gramsForServings(b, total)} 克，超过熟重 ${b.cookedGrams} 克`
             : `${Number(total.toFixed(2))} 份，超过做好的 ${b.servings} 份`;

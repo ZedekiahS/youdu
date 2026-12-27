@@ -7,12 +7,15 @@ import { addMeal, adjustBatch, removeRecord, restoreRecord } from "./record-hist
 import { batchMeal } from "./meal-sentence.js";
 import { ArrowLeft, ArrowRight, Plus } from "@phosphor-icons/react";
 import { foodById, totals, TODAY, uid, makeMeal } from "./model";
-import { remainingServings, batchEntries, gramsForServings } from "./workflows";
+import { batchBalance, batchEntries, gramsForServings } from "./workflows";
 import { amountUnit, perServing } from "./nutrition-core.js";
 import { Btn, Section, Help, Empty, Note, Nutri, fmt } from "./ui";
 
-const portionText = (batch, count) =>
-  batch.cookedGrams ? fmt(gramsForServings(batch, count), 3) + " 克" : count + " 份";
+function portionText(batch, count) {
+  if (!batch.cookedGrams) return fmt(count, 12) + " 份";
+  const grams = gramsForServings(batch, count);
+  return grams > 0 && grams < 0.001 ? "不足 0.001 克" : fmt(grams, 3) + " 克";
+}
 
 function BatchSelection({ rows, state, update, go, notify, cancel }) {
   const [chosen, setChosen] = useState({});
@@ -121,8 +124,9 @@ export function PreparedList({ state, go, update, notify }) {
   const rows = state.batches
     .slice()
     .reverse()
-    .map((b) => ({ b, left: remainingServings(state, b.id) }));
+    .map((b) => ({ b, left: batchBalance(state, b) }));
   const available = rows.filter(({ left }) => left > 0);
+  const review = rows.filter(({ left }) => left < 0);
   const archived = rows.filter(({ left }) => !left);
   function renderRow({ b, left }) {
     const kcal = totals(b.items).kcal;
@@ -132,7 +136,11 @@ export function PreparedList({ state, go, update, notify }) {
           <strong>{b.title}</strong>
           <p>
             {b.date} 制作 · 共 {b.servings} 份 ·{" "}
-            {left ? "尚可记录 " + portionText(b, left) : "已分完"}
+            {left < 0
+              ? "分餐待核对 · 超出 " + portionText(b, -left)
+              : left
+                ? "尚可记录 " + portionText(b, left)
+                : "已分完"}
             {left > 0 && kcal != null && ` · 约 ${fmt((kcal * left) / b.servings)} 千卡`}
           </p>
         </div>
@@ -165,11 +173,9 @@ export function PreparedList({ state, go, update, notify }) {
         />
       ) : rows.length ? (
         <>
-          {available.length ? (
-            available.map(renderRow)
-          ) : (
-            <p className="muted">这几次做的菜都已分完。</p>
-          )}
+          {review.map(renderRow)}
+          {available.map(renderRow)}
+          {!available.length && !review.length && <p className="muted">这几次做的菜都已分完。</p>}
           {archived.length > 0 && (
             <details>
               <summary>已分完的菜（{archived.length}）</summary>
@@ -322,7 +328,8 @@ export function BatchPage({ state, route, go, open, update, notify }) {
         action={<Btn onClick={() => go("food/prepared")}>返回已做好的菜</Btn>}
       />
     );
-  const remaining = remainingServings(state, batch.id),
+  const balance = batchBalance(state, batch),
+    remaining = Math.max(0, balance),
     entries = batchEntries(state, batch.id);
   const energy = totals(batch.items).kcal;
   const per = perServing(
@@ -351,6 +358,17 @@ export function BatchPage({ state, route, go, open, update, notify }) {
             {batch.cookedGrams ? fmt(gramsForServings(batch, remaining), 3) : remaining}
             <small> {batch.cookedGrams ? "克" : "份"}尚可记录</small>
           </p>
+          {balance < 0 && (
+            <Note tone="warning">
+              分餐待核对。共分出 {portionText(batch, batch.servings - balance)}，超出{" "}
+              {portionText(batch, -balance)}。原记录已保留。
+              {batch.reservedPortions > batch.servings
+                ? "其他成员的份量已超过整锅，请先在原档案更正后重新备份。"
+                : "请在下方更正饮食记录或撤销多扣的份量。"}
+              {Object.values(batch.syncHeld || {}).some((n) => n > 0) &&
+                "家人的份量请在对应档案中更正后再同步。"}
+            </Note>
+          )}
           {remaining > 0 && energy != null && (
             <p className="muted">剩余约 {fmt((energy * remaining) / batch.servings)} 千卡</p>
           )}

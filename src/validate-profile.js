@@ -1,5 +1,5 @@
 import { calculate } from "./nutrition-core.js";
-import { portionTolerance } from "./batch-portions.js";
+import { PORTION_TOLERANCE, portionTotal } from "./batch-portions.js";
 import { LABEL_SOURCE, labelFood, validBottleMl } from "./label-food.js";
 import foods from "./foods.json" with { type: "json" };
 import recipeFoods from "./recipe-foods.json" with { type: "json" };
@@ -146,6 +146,9 @@ function record(kind, r, state, history = false) {
       typeof r.title !== "string" ||
       !r.title.trim() ||
       typeof r.amountText !== "string" ||
+      (r.correctedAmount != null &&
+        (!positive(r.correctedAmount.value) ||
+          !["克", "毫升", "份"].includes(r.correctedAmount.unit))) ||
       !r.amountText.trim())
   )
     fail("待核对摄入记录无效");
@@ -157,7 +160,7 @@ function record(kind, r, state, history = false) {
       r.date < b.date ||
       !["送出", "丢弃"].includes(r.kind) ||
       !positive(r.batchPortions) ||
-      r.batchPortions > b.servings + portionTolerance(b) ||
+      r.batchPortions > b.servings + PORTION_TOLERANCE ||
       (!b.cookedGrams && Math.abs(r.batchPortions * 100 - Math.round(r.batchPortions * 100)) > 1e-7)
     )
       fail("送出或丢弃的份量与制作记录不符");
@@ -228,6 +231,7 @@ const textFields = [
   "source",
   "meal",
   "amountText",
+  "originalAmountText",
   "kind",
   "unit",
   "comparator",
@@ -288,6 +292,15 @@ function displayFields(s) {
     if (!optText(c.reason) || !optText(c.explanation)) fail("调整记录无效");
   for (const v of Object.values(s.water || {}))
     if (!Number.isFinite(v) || v < 0) fail("饮水记录无效");
+  if (
+    s.waterTotals != null &&
+    (typeof s.waterTotals !== "object" ||
+      Array.isArray(s.waterTotals) ||
+      Object.entries(s.waterTotals).some(
+        ([day, value]) => !validDate(day) || !Number.isFinite(value) || value < 0,
+      ))
+  )
+    fail("饮水更正无效");
   for (const v of Object.values(s.moods || {})) if (typeof v !== "string") fail("状态记录无效");
   for (const v of Object.values(s.completeness || {}))
     if (!["partial", "complete", "review"].includes(v)) fail("记录完整度无效");
@@ -301,7 +314,7 @@ function displayFields(s) {
     if (value != null && !["string", "boolean", "number"].includes(typeof value))
       fail("设置无效：" + key);
 }
-export function validateProfileRecords(s) {
+export function validateProfileRecords(s, { recoverRoundedShares = false } = {}) {
   displayFields(s);
   for (const key of [
     "settings",
@@ -426,7 +439,8 @@ export function validateProfileRecords(s) {
       (b.reservedPortions != null &&
         (!Number.isFinite(b.reservedPortions) ||
           b.reservedPortions < 0 ||
-          b.reservedPortions > b.servings + portionTolerance(b)))
+          b.reservedPortions > Math.max(b.servings, b.reviewTotal || 0) + PORTION_TOLERANCE)) ||
+      (b.reviewTotal != null && (!positive(b.reviewTotal) || b.reviewTotal <= b.servings))
     )
       fail("制作日期或份量无效");
     items(b.items);
@@ -457,9 +471,25 @@ export function validateProfileRecords(s) {
     )
       fail("分餐同步记录无效");
     if (held.some((v) => !Number.isFinite(v) || v < 0)) fail("制作份量记录无效");
+    const other = (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0);
+    const total = used + other;
+    // An old single-profile backup could contain the precise reservation,
+    // while the family member was offered a remainder rounded to 0.01 serving.
+    // Only recover that rounding gap on import, never during a new merge.
     if (
-      used + (b.reservedPortions || 0) + held.reduce((n, v) => n + v, 0) >
-      b.servings + portionTolerance(b)
+      recoverRoundedShares &&
+      b.reviewTotal == null &&
+      used > 0 &&
+      other > 0 &&
+      total > b.servings + PORTION_TOLERANCE &&
+      (used === Number((b.servings - other).toFixed(2)) ||
+        other === Number((b.servings - used).toFixed(2)))
+    ) {
+      b.reviewTotal = portionTotal(total);
+    }
+    if (
+      total > b.servings + PORTION_TOLERANCE &&
+      (!other || !b.reviewTotal || Math.abs(total - b.reviewTotal) > PORTION_TOLERANCE)
     )
       fail("摄入份量超过本次制作");
   }

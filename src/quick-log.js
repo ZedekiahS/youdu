@@ -6,7 +6,7 @@ import { localDate } from "./day-clock.js";
 import { validDate } from "./validate-profile.js";
 import { isLabelFoodId, findLabelFood } from "./label-food.js";
 
-// A corrected package label can replace an old snapshot for a NEW meal only.
+// A corrected label can replace a snapshot for future use, never in history.
 // The amount must still refer to the same unit. Never revive a deleted food.
 export function reviewLabels(state, items) {
   const changes = [];

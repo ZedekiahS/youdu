@@ -9,6 +9,7 @@ import { BackupCapacity, downloadFile } from "./BackupControls";
 import { readBase64, decodeOriginal } from "./report-files.js";
 import { LanSync } from "./LanSync";
 import { ProfileList } from "./ProfileList";
+import { localDate } from "./day-clock.js";
 import { OfflineLibraryStatus } from "./offline-library.js";
 import { writeReportFiles, pendingReportWrites, retryReportWrites } from "./report-write.js";
 import { recordFamilyPortion } from "./family-batches.js";
@@ -27,6 +28,7 @@ export function SettingsPage({ state, setState, getState, go, notify, update, op
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
   const restoring = useRef(false);
+  const lastBackup = state.lastBackupAt && new Date(state.lastBackupAt);
   function checkPending() {
     try {
       setPending(pendingReportWrites(localStorage, STORE_KEY).length);
@@ -66,7 +68,13 @@ export function SettingsPage({ state, setState, getState, go, notify, update, op
     setBusy(true);
     setError("");
     try {
-      const exportedAt = new Date().toISOString();
+      const exported = new Date();
+      const exportedAt = exported.toISOString();
+      const prefix =
+        "youdu-" +
+        localDate(exported) +
+        "-" +
+        exported.toTimeString().slice(0, 8).replaceAll(":", "");
       const markExported = () =>
         update((s) => {
           const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
@@ -82,14 +90,14 @@ export function SettingsPage({ state, setState, getState, go, notify, update, op
         open("backupVolumes", {
           name: profile.profile.name,
           parts,
-          prefix: "youdu-" + TODAY + "-" + setId.slice(0, 8),
+          prefix: prefix + "-" + setId.slice(0, 8),
           confirm: markExported,
         });
       } else {
         const blob = await profileWriter.withFiles(() =>
           buildBackupFile(profile, original, readBase64),
         );
-        downloadFile(blob, "youdu-" + TODAY + ".backup.json");
+        downloadFile(blob, prefix + ".backup.json");
         if (markExported()) notify(`已导出“${profile.profile.name}”，含本地报告原件`);
       }
     } catch (e) {
@@ -222,8 +230,8 @@ export function SettingsPage({ state, setState, getState, go, notify, update, op
             sub="仅导出当前档案，包含报告原件。导入时会新增档案，单个文件最多 120 MiB。"
           >
             <p>
-              {state.lastBackupAt
-                ? `上次导出：${state.lastBackupAt.slice(0, 10)}`
+              {lastBackup && Number.isFinite(lastBackup.getTime())
+                ? `上次导出：${localDate(lastBackup)} ${lastBackup.toTimeString().slice(0, 8)}`
                 : "这个档案还没有导出过备份。"}
             </p>
             <p className="muted">长期未访问时，浏览器可能清除本地资料。建议每两周导出一次。</p>

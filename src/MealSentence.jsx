@@ -133,7 +133,11 @@ export function MealSentence({ day, state, update, notify, go, open }) {
       choice,
       food,
       version: menuVersion(source),
-      amount: byServing(source) ? "" : amountFor(item, food),
+      amount: byServing(source)
+        ? item.correctedAmount?.unit === "份" && item.correctedAmount.choice === choice
+          ? item.correctedAmount.value
+          : ""
+        : amountFor(item, food),
     };
   }
   async function read(e) {
@@ -220,9 +224,15 @@ export function MealSentence({ day, state, update, notify, go, open }) {
     // Keep the correction for another choice in this unit. The old estimate in
     // the other unit no longer describes the corrected portion.
     const volume = row.food?.basisUnit === "ml";
+    const unit = byServing(menu.get(row.choice)) ? "份" : amountUnit(row.food);
+    const value = Number(amount);
     setRow(index, {
       ...row,
       amount,
+      correctedAmount:
+        Number.isFinite(value) && value > 0 && value <= 100000
+          ? { value, unit, choice: row.choice }
+          : null,
       grams: volume || byServing(menu.get(row.choice)) ? null : amount,
       ml: volume ? amount : null,
       estimated: false,
@@ -349,7 +359,14 @@ export function MealSentence({ day, state, update, notify, go, open }) {
           title: r.name,
           date,
           meal,
-          amountText: r.amountText,
+          amountText: r.correctedAmount
+            ? r.correctedAmount.value + " " + r.correctedAmount.unit
+            : r.amountText,
+          ...(r.correctedAmount && {
+            originalAmountText: r.amountText,
+            correctedAmount: { value: r.correctedAmount.value, unit: r.correctedAmount.unit },
+            quantityMethod,
+          }),
           note: sentence || "拍照记餐，照片没有保存",
           source: fromPhoto ? "AI 从照片认出；营养待核对" : "用户原始文字；营养待核对",
           createdAt: new Date().toISOString(),
@@ -516,6 +533,9 @@ export function MealSentence({ day, state, update, notify, go, open }) {
                 <legend>
                   {row.name}
                   <small>
+                    {row.correctedAmount && !row.choice
+                      ? `已核对 ${row.correctedAmount.value} ${row.correctedAmount.unit} · 原识别 `
+                      : ""}
                     {row.amountText}
                     {row.estimated && " · 重量为 AI 估计"}
                   </small>

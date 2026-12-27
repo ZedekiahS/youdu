@@ -113,19 +113,31 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
   const viewKey =
       "youdu-food-view:" + state.profileId + "/" + route[1] + "/" + (recipe?.id || "standard"),
     saved = record ? null : readView(viewKey);
+  const pending =
+    !record &&
+    !recipe &&
+    state.recordContext?.pendingId &&
+    state.pendingMeals.find((m) => m.id === state.recordContext.pendingId);
+  const corrected = pending?.correctedAmount;
+  const unit = amountUnit(f);
+  const compatible = corrected?.unit === unit && corrected.value >= 0.1 && corrected.value <= 10000;
   const [mode, setMode] = useState(saved?.mode || (currentGrams != null ? "recipe" : "standard")),
-    [manual, setManual] = useState(stored?.grams ?? saved?.manual ?? 100);
+    [override, setManual] = useState(null);
+  // Wait for the actual food before comparing units. A later edit here takes
+  // priority over the pending amount, including on the confirmation screen.
+  const manual =
+    override ??
+    (corrected ? (compatible ? corrected.value : "") : (stored?.grams ?? saved?.manual ?? 100));
   const selectView = (nextMode, nextManual) => {
     setMode(nextMode);
     setManual(nextManual);
-    if (record) return;
+    if (record || corrected) return;
     try {
       sessionStorage.setItem(viewKey, JSON.stringify({ mode: nextMode, manual: nextManual }));
     } catch {
       // The view still works for this visit without saving the preference.
     }
   };
-  const unit = amountUnit(f);
   if (loading) return <p role="status">正在读取食品原始数据…</p>;
   if (loadError)
     return (
@@ -147,7 +159,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
       <Empty title="当前档案没有这条食品版本" text="没有自动换成其他版本；请返回原记录核对。" />
     );
   const grams = mode === "recipe" ? currentGrams : manual,
-    n = totals([{ foodId: f.id, grams, snapshot: f }]);
+    n = grams === "" ? null : totals([{ foodId: f.id, grams, snapshot: f }]);
   const household = f.basisUnit === "ml" ? [] : portions.foods[f.id] || [],
     amounts = [
       ...(stored ? [{ label: "这次记录", grams: stored.grams }] : []),
@@ -226,7 +238,7 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
       <div className="detail-columns">
         <Section
           title={mode === "recipe" ? "这份食材在菜谱中的营养贡献" : "食品营养成分"}
-          sub={`原始基准：${f.basis} · 当前按 ${grams} ${unit}换算`}
+          sub={`原始基准：${f.basis} · ${n ? "当前按 " + grams + " " + unit + "换算" : "填写份量后计算营养"}`}
         >
           <div className="chips">
             {currentGrams != null && (
@@ -271,6 +283,11 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
               <p className="muted">大小因品种和餐具而异，称过的以称量为准。</p>
             </details>
           )}
+          {corrected && !compatible && (
+            <p>
+              原记录为 {pending.amountText}，请按{unit}重新填写实际用量。
+            </p>
+          )}
           <label className="food-weight">
             吃了多少
             <GramInput
@@ -281,20 +298,26 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
             />
             {unit}
           </label>
-          <Nutri value={n} />
-          <div className="facts-row">
-            <span>膳食纤维</span>
-            <strong>{n.fiber == null ? "缺失" : `${fmt(n.fiber, 1)} 克`}</strong>
-          </div>
-          <div className="facts-row">
-            <span>钠</span>
-            <strong>{n.sodium == null ? "缺失" : `${fmt(n.sodium, 1)} 毫克`}</strong>
-          </div>
+          {n && (
+            <>
+              <Nutri value={n} />
+              <div className="facts-row">
+                <span>膳食纤维</span>
+                <strong>{n.fiber == null ? "缺失" : `${fmt(n.fiber, 1)} 克`}</strong>
+              </div>
+              <div className="facts-row">
+                <span>钠</span>
+                <strong>{n.sodium == null ? "缺失" : `${fmt(n.sodium, 1)} 毫克`}</strong>
+              </div>
+            </>
+          )}
           <div className="workflow-actions">
             <Btn
+              disabled={!(grams > 0)}
               onClick={() =>
                 checkLabels(state, open, [{ foodId: f.id, grams, snapshot: f }], (_, items) =>
                   open("meal", {
+                    quantityMethod: compatible ? pending.quantityMethod : undefined,
                     name: items[0].snapshot.name,
                     items,
                     date: state.recordContext?.date,

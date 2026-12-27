@@ -10,6 +10,8 @@ test("dev watch exclusions cover backup downloads and preserve source files", ()
   const included = createFilter(null, config.server.watch?.ignored);
   for (const file of [
     "youdu-2026-12-01.backup.json",
+    "youdu-2026-12-27-070503.backup.json",
+    "downloads/youdu-2026-12-27-070503.backup.json.crdownload",
     "downloads/youdu-2026-12-26-1-of-2.youdu",
     "downloads/youdu-2026-12-01.backup (1).json",
     "downloads/Unconfirmed 42.crdownload",

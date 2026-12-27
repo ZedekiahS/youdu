@@ -7,7 +7,12 @@
 // keeps, for each record or value, the side changed most recently. Soft-deleted
 // records stay recoverable on both devices.
 import { validateProfileRecords } from "./validate-profile.js";
-import { batchReservations } from "./batch-portions.js";
+import {
+  batchReservations,
+  batchReviewTotal,
+  supplementSharedBatch,
+  PORTION_TOLERANCE,
+} from "./batch-portions.js";
 import { resolveWorkoutDuplicates, workoutDuplicates } from "./record-history.js";
 import {
   confirmRecovered,
@@ -74,8 +79,24 @@ const sig = (v) =>
 // Separately correcting the same value creates two different history times,
 // which is not a decision the person can make from two identical readings.
 const reviewedValue = (v) =>
-  JSON.stringify(v, (k, x) => (["syncAt", "updatedAt", "corrections"].includes(k) ? undefined : x));
+  JSON.stringify(v, (k, x) =>
+    ["syncAt", "updatedAt", "corrections", "ownerId", "restoredFrom"].includes(k) ? undefined : x,
+  );
+const includesRevision = (record, prior) =>
+  record.corrections?.some(
+    ({ before }) =>
+      stampOf(before) === stampOf(prior) && reviewedValue(before) === reviewedValue(prior),
+  );
 const key = (kind, id) => kind + ":" + id;
+function waterReading(amount, total) {
+  return (
+    amount +
+    " 毫升" +
+    (Number.isFinite(total) && amount > total
+      ? "（更正为 " + total + "，又喝了 " + (amount - total) + " 毫升）"
+      : "")
+  );
+}
 const reviewable = new Set([
   "profile",
   "waterTotal",
@@ -125,6 +146,7 @@ function stampProfile(prev, next, now) {
         // An edit (including a restore) follows the version we actually saw,
         // even if the other device's clock runs ahead of ours.
         const prior = old ? stampOf(old) : previouslyDeleted.get(key(kind, r.id))?.deletedAt;
+        if (!old && prior) r.restoredFrom = prior;
         r.syncAt = prior ? nextChangeTime(now, prior) : now;
         if (old) trackEdit(kind, r.id, prior, r.syncAt);
       }
@@ -145,16 +167,18 @@ function stampProfile(prev, next, now) {
     const a = prev[m] || {},
       b = next[m] || {};
     if (a === b) continue;
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
-      if (sig(a[k]) !== sig(b[k])) {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    if (m === "water") for (const day of Object.keys(next.waterCorrected || {})) keys.add(day);
+    for (const k of keys) {
+      const newTotal =
+        m === "water" &&
+        next.waterCorrected?.[k] &&
+        prev.waterCorrected?.[k] !== next.waterCorrected[k];
+      if (sig(a[k]) !== sig(b[k]) || newTotal) {
         const tag = key(m, k);
         const prior = stamps[tag] || "";
         // Older clients saved a boolean and sent the water timestamp. Freeze
         // that original stamp before the first new addition changes it.
-        const newTotal =
-          m === "water" &&
-          next.waterCorrected?.[k] &&
-          prev.waterCorrected?.[k] !== next.waterCorrected[k];
         if (
           m === "water" &&
           prior &&
@@ -169,11 +193,13 @@ function stampProfile(prev, next, now) {
           const total = key("waterTotal", k);
           trackEdit("waterTotal", k, stamps[total] || "", stamps[tag]);
           stamps[total] = stamps[tag];
+          next.waterTotals = { ...next.waterTotals, [k]: b[k] || 0 };
         }
         if (k in b && (k in a || m === "recipeDrafts" || m === "shoppingServings"))
           trackEdit(m, k, prior, stamps[tag]);
         changed = true;
       }
+    }
   }
   for (const kind of recipeLists) {
     const before = new Set(prev[kind]),
@@ -312,6 +338,89 @@ export function mergeProfiles(
         },
       ].filter(Boolean);
       let best = options.reduce((a, b) => (b.at > a.at ? b : a));
+      // An old device may have deleted the original again. Keep the later
+      // deletion, but recover the version containing the actual corrections.
+      if (best.gone && ourDeleted.has(k) && theirDeleted.has(k)) {
+        const other = best.gone === ourDeleted.get(k) ? theirDeleted.get(k) : ourDeleted.get(k);
+        if (
+          !other.duplicateOf &&
+          !best.gone.duplicateOf &&
+          includesRevision(other.record, best.gone.record)
+        )
+          best.gone.record = other.record;
+      }
+      const gone = ourDeleted.get(k) || theirDeleted.get(k);
+      const live = ours.get(id) || their.get(id);
+      // A deletion carries the exact record that was visible on that device.
+      // Never discard a different correction simply because deletion was later.
+      if (
+        reviewWeights &&
+        reviewable.has(kind) &&
+        !best.tomb &&
+        live &&
+        gone &&
+        !gone.duplicateOf &&
+        live.restoredFrom !== (gone.deletedAt || "") &&
+        reviewedValue(live) !== reviewedValue(gone.record) &&
+        !includesRevision(gone.record, live)
+      ) {
+        const decisionKey = JSON.stringify([
+          "deletion",
+          kind,
+          id,
+          stampOf(live),
+          gone.deletedAt,
+          stampOf(gone.record),
+        ]);
+        const choice = choices.get(decisionKey);
+        if (choice !== "keep" && choice !== "delete") {
+          const e = Error("一端更正了记录，另一端删除了它，请核对后再同步。");
+          e.recordConflicts = [
+            {
+              kind,
+              id,
+              key: decisionKey,
+              removed: gone.record,
+              edited: live,
+              deletedHere: !!ourDeleted.get(k),
+              options: [
+                { value: "keep", label: "保留更正后的记录" },
+                { value: "delete", label: "移到已删除记录，保留更正历史供恢复" },
+              ],
+            },
+          ];
+          throw e;
+        }
+        const at = nextChangeTime(now, stampOf(live), gone.deletedAt || "");
+        // If the device that deleted it also made a different correction,
+        // retain that reading as an undoable version of the reconciliation.
+        if (
+          (kind === "weights" || kind === "measurements") &&
+          !includesRevision(live, gone.record)
+        ) {
+          const before = { ...gone.record };
+          delete before.corrections;
+          const missing = (gone.record.corrections || []).filter(
+            (c) => !includesRevision(live, c.before),
+          );
+          live.corrections = [...(live.corrections || []), ...missing, { before, changedAt: at }];
+        }
+        if (choice === "keep") {
+          live.restoredFrom = gone.deletedAt || "";
+          live.syncAt = at;
+          best = { live, mine: ours.has(id), at };
+        } else {
+          best = { gone: { ...gone, record: live, deletedAt: at }, at };
+        }
+        if (out.syncEdits?.[k]) delete out.syncEdits[k];
+      }
+      if (
+        best.gone &&
+        live &&
+        includesRevision(live, best.gone.record) &&
+        reviewedValue(live) === reviewedValue(best.gone.record)
+      )
+        best.gone.record = live;
       if (best.live && ours.has(id) && their.has(id)) {
         const a = ours.get(id),
           b = their.get(id);
@@ -493,7 +602,12 @@ export function mergeProfiles(
   const legacyTotals = !local.syncBase?.water && (local.lastSyncAt || remote.lastSyncAt);
   const waterDates = legacyTotals
     ? []
-    : new Set([...Object.keys(ourWater), ...Object.keys(theirWater)]);
+    : new Set([
+        ...Object.keys(ourWater),
+        ...Object.keys(theirWater),
+        ...Object.keys(local.waterTotals || {}),
+        ...Object.keys(theirs.waterTotals || {}),
+      ]);
   for (const date of waterDates) {
     const was = agreed[date] || 0,
       mine = ourWater[date] || 0,
@@ -511,18 +625,33 @@ export function mergeProfiles(
       total = key("waterTotal", date);
     const ours = ourStamps[total] || (local.waterCorrected?.[date] && ourStamps[stamp]) || "",
       their = theirStamps[total] || (theirs.waterCorrected?.[date] && theirStamps[stamp]) || "";
-    if (their || ours) ourStamps[total] = their > ours ? their : ours;
+    const mineTotal = local.waterTotals?.[date],
+      otherTotal = theirs.waterTotals?.[date];
+    if (their || ours) {
+      ourStamps[total] = their > ours ? their : ours;
+      if (their > ours) {
+        out.waterTotals ||= {};
+        if (otherTotal == null) delete out.waterTotals[date];
+        else out.waterTotals[date] = otherTotal;
+      }
+    }
+    // A reset to 250 followed by a 250 ml drink can look identical to the
+    // original 500. Compare the corrections, not just the final readings.
+    const correctedHere = !!local.waterCorrected?.[date],
+      correctedThere = !!their && their !== (local.syncEdits?.[total]?.from ?? ours);
     let value = mine !== was ? mine : other;
-    if (mine !== was && other !== was) {
-      const correctedHere = !!local.waterCorrected?.[date],
-        correctedThere = !!their && their !== (local.syncEdits?.[total]?.from ?? ours);
+    if ((mine !== was || correctedHere) && (other !== was || correctedThere)) {
       const sum = Math.max(0, mine + other - was);
       const twoTotals = correctedHere && correctedThere;
       const correction = correctedHere ? mine : other;
       const uncertain = correctedHere
         ? (theirStamps[stamp] || "") <= ours
         : correctedThere && (ourStamps[stamp] || "") <= their;
-      if (twoTotals && mine === other) value = mine;
+      if (twoTotals && mineTotal != null && mineTotal === otherTotal) {
+        value = mine + other - mineTotal;
+        if (out.syncEdits?.[total]) out.syncEdits[total].from = their;
+      } else if (twoTotals && mine === other && (mineTotal == null || otherTotal == null))
+        value = mine;
       else if (reviewWater && (twoTotals || uncertain)) {
         const choiceKey = JSON.stringify([
           total,
@@ -531,10 +660,15 @@ export function mergeProfiles(
           other,
           ourStamps[stamp],
           theirStamps[stamp],
+          mineTotal,
+          otherTotal,
         ]);
         const options = [
-          { value: "local", label: "本机 " + mine + " 毫升" },
-          { value: "remote", label: "同步副本 " + other + " 毫升" },
+          { value: "local", label: "本机 " + waterReading(mine, correctedHere && mineTotal) },
+          {
+            value: "remote",
+            label: "同步副本 " + waterReading(other, correctedThere && otherTotal),
+          },
         ];
         if (!twoTotals && sum !== mine && sum !== other)
           options.unshift({ value: "sum", label: "在更正总量上另计新增饮水，共 " + sum + " 毫升" });
@@ -551,6 +685,7 @@ export function mergeProfiles(
           const at = nextChangeTime(now, ourStamps[stamp] || "", theirStamps[stamp] || "");
           ourStamps[stamp] = ourStamps[total] = at;
           out.waterCorrected = { ...out.waterCorrected, [date]: at };
+          out.waterTotals = { ...out.waterTotals, [date]: value };
           out.syncEdits = { ...out.syncEdits, [total]: { from: their, at } };
         }
       } else if (twoTotals) value = their > ours ? other : mine;
@@ -567,13 +702,32 @@ export function mergeProfiles(
   const theirBatches = new Map((theirs.batches || []).map((b) => [b.id, b])),
     ourBatches = new Map((local.batches || []).map((b) => [b.id, b]));
   for (const b of out.batches) {
+    const ours = ourBatches.get(b.id),
+      theirs = theirBatches.get(b.id);
     Object.assign(
       b,
-      batchReservations(ourBatches.get(b.id) || b, family, {
+      batchReservations(ours || b, family, {
         owner: out.profileId,
-        incoming: theirBatches.get(b.id),
+        incoming: theirs,
       }),
     );
+    supplementSharedBatch(b, ours);
+    supplementSharedBatch(b, theirs);
+    supplementSharedBatch(
+      b,
+      family.find((p) => p.profileId === b.ownerId)?.batches?.find((x) => x.id === b.id),
+    );
+    // Carry existing over-allocations for manual review, but never create or
+    // increase one by combining otherwise valid edits from two devices.
+    const total = batchReviewTotal(b, [out]);
+    if (
+      total &&
+      total <=
+        Math.max(batchReviewTotal(ours, [local, ...family]), batchReviewTotal(theirs, [remote])) +
+          PORTION_TOLERANCE
+    )
+      b.reviewTotal = total;
+    else delete b.reviewTotal;
   }
   // A "complete" mark covers the diary that device saw. If the merged diary for
   // that day differs from it, ask for the day to be confirmed again.

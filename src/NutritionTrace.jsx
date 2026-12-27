@@ -195,11 +195,12 @@ export function NutrientTrace({ state, route, go }) {
     </>
   );
 }
-export function checkLabels(state, open, items, proceed) {
+export function checkLabels(state, open, items, proceed, recipeAction) {
   const { changes, latest } = reviewLabels(state, items);
   if (!changes.length) return proceed(false, items);
   open("reviewLabels", {
     changes,
+    recipeAction,
     before: totals(items),
     after: totals(latest),
     onChoose: (useLatest) => proceed(useLatest, useLatest ? latest : items),

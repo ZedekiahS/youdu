@@ -1,5 +1,11 @@
 import { validateProfileRecords, validDate } from "./validate-profile.js";
-import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch-portions.js";
+import {
+  batchReservations,
+  portionTotal,
+  recoverRoundedPortions,
+  refreshSharedBatches,
+  snapshotReservations,
+} from "./batch-portions.js";
 import { pauseSession } from "./follow-clock.js";
 import { reportCrc32 } from "./report-files.js";
 import { recoverDuplicates } from "./recovered-records.js";
@@ -108,6 +114,7 @@ export function migrateState(input, id = "legacy-local", route) {
   s.settings.cloudAI = false;
   s.settings.sync = false;
   for (const k of owned) for (const r of s[k] || []) r.ownerId ||= s.profileId;
+  refreshSharedBatches(s);
   recoverDuplicates(s);
   recoverMissingReports(s);
   return s;
@@ -134,9 +141,9 @@ export function backupSnapshot(state) {
   for (const d of Object.values(copy.cookingDrafts || {})) pauseSession(d);
   const profiles = [state, ...Object.values(state.otherProfiles || {})];
   for (const b of copy.batches) {
-    const { syncHeld } = batchReservations(b, profiles, { owner: state.profileId });
-    const held = Object.values(syncHeld).reduce((a, n) => a + n, 0);
-    b.reservedPortions = portionTotal(b, (b.reservedPortions || 0) + held);
+    snapshotReservations(b, profiles, state.profileId);
+    const held = Object.values(b.syncHeld).reduce((a, n) => a + n, 0);
+    b.reservedPortions = portionTotal((b.reservedPortions || 0) + held);
     delete b.syncHeld;
     delete b.syncPortions;
   }
@@ -148,6 +155,7 @@ export function switchProfile(s, id) {
   const next = migrateState(target);
   next.otherProfiles = { ...s.otherProfiles, [s.profileId]: profileSnapshot(s) };
   delete next.otherProfiles[id];
+  refreshSharedBatches(next);
   return next;
 }
 // Permanently removes another profile from this device. What its owner ate from
@@ -195,7 +203,7 @@ export function validateBackup(input) {
         if (v !== null && (!Number.isFinite(v) || v < 0)) throw Error("营养数值无效");
     }
   }
-  validateProfileRecords(s);
+  validateProfileRecords(s, { recoverRoundedShares: true });
   const reports = new Map(s.reports.map((r) => [r.id, r]));
   const checks = input.fileCrc32;
   if (
@@ -252,6 +260,7 @@ export function asNewProfile(backup, newId, makeId) {
   delete s.reportsDeferred;
   delete s.syncBase;
   delete s.waterCorrected;
+  delete s.waterTotals;
   delete s.syncStamps;
   delete s.syncTombstones;
   const batchIds = new Map(s.batches.map((b) => [b.id, makeId()]));

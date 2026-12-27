@@ -26,14 +26,18 @@ export function RecipeIngredientPicker({ state, current, ingredients, onPick, on
   }, []);
   async function select(id) {
     if (busy || selected) return;
-    if (ingredients.some((i) => i.foodId === id)) {
+    const label = findLabelFood(state, id);
+    const existing = ingredients.find((i) => i.foodId === id);
+    const replacingOldLabel =
+      current?.id === id && label && existing?.snapshot?.revision !== label.revision;
+    if (existing && !replacingOldLabel) {
       setError("这项食材已在用料中，可以直接调整用量。");
       return;
     }
     setError("");
     setBusy(true);
     try {
-      const food = findLabelFood(state, id) || (await loadFood(id));
+      const food = label || (await loadFood(id));
       if (!active.current) return;
       // A previous amount is meaningful only in the same unit.
       if (amountUnit(food) !== unit || !valid) {
