@@ -413,7 +413,7 @@ test("a full-catalog replacement survives backup and is used in shopping and the
     await page.getByLabel("导入有度备份").setInputFiles(file);
     await page.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
     await page.goto(base + "food/recipes");
-    await page.getByRole("button", { name: /备餐清单/ }).click();
+    await page.getByRole("button", { name: /^备餐清单 \d+$/ }).click();
     await page.getByRole("dialog").getByText("醬油膏", { exact: true }).waitFor();
     await page.getByRole("button", { name: "关闭对话框" }).click();
     await page.goto(base + "recipe/pepper-pork-rice");
@@ -441,7 +441,7 @@ test("adding and editing recipes only unchecks groceries whose total changed", a
   const list = async () => {
     await page.getByRole("button", { name: "加入今日计划与备餐清单" }).click();
     await page.getByRole("button", { name: "菜谱灵感" }).click();
-    await page.getByRole("button", { name: /备餐清单/ }).click();
+    await page.getByRole("button", { name: /^备餐清单 \d+$/ }).click();
   };
   const dialog = page.getByRole("dialog");
   const egg = dialog.getByRole("checkbox", { name: /鸡蛋/ });
@@ -523,7 +523,7 @@ test("a personal recipe with a liquid label keeps its weighed family portions th
   await click("保存菜谱");
   await click("加入今日计划与备餐清单");
   await click("菜谱灵感");
-  await page.getByRole("button", { name: /备餐清单/ }).click();
+  await page.getByRole("button", { name: /^备餐清单 \d+$/ }).click();
   assert.match(await dialog.innerText(), /200 毫升/);
   await page.keyboard.press("Escape");
   await click("我的配方");

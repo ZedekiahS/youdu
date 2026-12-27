@@ -247,7 +247,7 @@ test("return to a recipe draft, enter a missing label in ml, copy and compare wi
   assert.deepEqual(final.recipeEdits, {});
   await click(p, "加入今日计划与备餐清单");
   await click(p, "菜谱灵感");
-  await click(p, /备餐清单/);
+  await click(p, /^备餐清单 \d+$/);
   await dlg.getByLabel("燕麦饮小份采购份数").selectOption("3");
   await dlg.getByText("375 毫升").waitFor();
   await click(dlg, "移出清单 燕麦饮小份");

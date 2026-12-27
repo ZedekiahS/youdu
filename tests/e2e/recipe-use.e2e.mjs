@@ -176,7 +176,7 @@ test("shopping quantities, scheduled meals and actual intake stay independent", 
   const { page, click, read, dialog } = await visit(t);
   await click("只加备餐清单");
   await click(/菜谱灵感/);
-  await click(/备餐清单/);
+  await click(/^备餐清单 \d+$/);
   await dialog.getByLabel(/采购份数/).selectOption("3");
   assert.equal((await read()).shoppingServings[bowl.id], 3);
   await click(/移出清单/);
