@@ -4,6 +4,7 @@ import { TODAY, exerciseById, uid } from "./model";
 import { Btn, Section, Help, Empty, Note, LinkOut } from "./ui";
 import { MotionPlayer } from "./MotionPlayer";
 import { beginTraining } from "./workflows";
+import { resumeSession } from "./follow-clock.js";
 import media from "./motion.json";
 export function ExercisePage({ route, go, state, update }) {
   const e = exerciseById[route[1]],
@@ -96,7 +97,13 @@ export function ExercisePage({ route, go, state, update }) {
           {route[2] === "plan" ? (
             <Btn onClick={() => go("workout-plan/" + route[3])}>返回原训练安排</Btn>
           ) : state.activeWorkout ? (
-            <Btn onClick={() => go("session")}>继续原训练，组数和计时保留</Btn>
+            <Btn
+              onClick={() => {
+                if (update((s) => resumeSession(s.activeWorkout))) go("session");
+              }}
+            >
+              继续原训练并恢复计时
+            </Btn>
           ) : (
             <form className="form" onSubmit={start}>
               <h3>按自己的安排练习</h3>

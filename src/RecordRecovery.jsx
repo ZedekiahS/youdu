@@ -11,6 +11,7 @@ import { recipeById, foodById, exerciseById } from "./model";
 import { confirmRecovered, recoveredGroups } from "./recovered-records.js";
 import { amountUnit } from "./nutrition-core.js";
 import { recipeAmounts } from "./preparation-state.js";
+import { profileFields } from "./sync-merge.js";
 
 function setSummary(w) {
   return w.completedSets?.length
@@ -29,6 +30,7 @@ function setSummary(w) {
     : "";
 }
 function describeChange({ kind, id }, r) {
+  if (kind === "profile") return String(r || "未设置");
   if (kind === "shoppingServings") return r + " 份";
   if (kind === "weights") return r.date + " · " + r.value + " 千克";
   if (kind === "measurements") return r.date + " · " + r.kind + " " + r.value + " 厘米";
@@ -94,7 +96,10 @@ function describeChange({ kind, id }, r) {
 
 function EditedOptions({ group, state, index }) {
   const { kind, id, byDate } = group;
-  const title = recordKinds[kind] || (kind === "shoppingServings" ? "备餐份数" : "配方");
+  const title =
+    group.title ||
+    (kind === "profile" ? profileFields[id] : recordKinds[kind]) ||
+    (kind === "shoppingServings" ? "备餐份数" : "配方");
   const name = state.customRecipes?.[id]?.name || recipeById[id]?.name;
   return (
     <fieldset>
@@ -102,19 +107,23 @@ function EditedOptions({ group, state, index }) {
         {title}
         {name && " · " + name}
       </legend>
-      {group.options.map(({ value, record }) => (
+      {group.options.map(({ value, record, label }) => (
         <label key={value} className="check-row">
           <input type="radio" required name={"group" + index} value={value} />
-          <span>
-            {group.recovered
-              ? record.id === id
-                ? "当前计入"
-                : "另一份记录"
-              : (byDate ? state.weights.some((w) => w.id === record.id) : value === "local")
-                ? "本机"
-                : "同步副本"}{" "}
-            · {describeChange(group, record)}
-          </span>
+          {label ? (
+            <span>{label}</span>
+          ) : (
+            <span>
+              {group.recovered
+                ? record.id === id
+                  ? "当前计入"
+                  : "另一份记录"
+                : (byDate ? state.weights.some((w) => w.id === record.id) : value === "local")
+                  ? "本机"
+                  : "同步副本"}{" "}
+              · {describeChange(group, record)}
+            </span>
+          )}
         </label>
       ))}
       {byDate && <p>未选中的读数会移到已删除记录，可恢复。</p>}
@@ -157,9 +166,11 @@ export function RecordReview({ groups, state, busy, onConfirm, onCancel }) {
     >
       {edits ? (
         <p>
-          {onCancel
-            ? "请选择每一项要保留的版本。确认后会用选中的内容同步到两端。"
-            : "同一次记录只计入一条，请核对要保留的版本。"}
+          {groups[0].kind === "reports"
+            ? "一端已永久删除报告，另一端有指标变动。请确认是否重新同步原件。"
+            : onCancel
+              ? "请选择每一项要保留的版本。确认后会用选中的内容同步到两端。"
+              : "同一次记录只计入一条，请核对要保留的版本。"}
         </p>
       ) : (
         <p>同一安排有多条完成记录。多记的会移到已删除记录，可恢复。确实练了多次可全部保留。</p>

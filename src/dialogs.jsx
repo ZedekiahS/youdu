@@ -240,6 +240,8 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
   const [items, setItems] = useState(() =>
     structuredClone(modal.items || modal.entry?.items || []),
   );
+  const [excluded, setExcluded] = useState([]);
+  const chooseFoods = modal.combination && items.length > 1;
   const available = byWeight ? gramsForServings(batch, left) : left;
   useEffect(() => {
     if (modal.type === "preview") {
@@ -289,7 +291,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
     ? validPortion
       ? (weighed?.items ?? portionItems(batch || { items, servings }, amount))
       : []
-    : items;
+    : chooseFoods
+      ? items.filter((_, i) => !excluded.includes(i))
+      : items;
   const validMeal =
     mealItems.length > 0 && mealItems.every((i) => Number.isFinite(i.grams) && i.grams > 0);
   const mealPreview = validMeal ? (
@@ -300,7 +304,9 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         ? "请输入实际吃掉的克数，不能超过尚可记录的熟重。"
         : usesPortion
           ? "请核对份数与可记录的份量。"
-          : "请输入大于零的食材用量。"}
+          : chooseFoods && !mealItems.length
+            ? "请至少选择一项食品。"
+            : "请输入大于零的食材用量。"}
     </p>
   );
   const submit = async (e) => {
@@ -344,8 +350,11 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
         const again = modal.backToSearch && !pendingId;
         const recorded = (s) => {
           if (s.meals.some((m) => m.id === entryId.current)) return;
+          const title = excluded.length
+            ? mealItems.map((i) => (i.snapshot || foodById[i.foodId]).name).join("、")
+            : modal.name;
           const meal = {
-            ...makeMeal(modal.name, mealItems, f.meal, f.date),
+            ...makeMeal(title, mealItems, f.meal, f.date),
             id: entryId.current,
             quantityMethod: f.quantityMethod,
             recipeId: modal.recipeId,
@@ -815,7 +824,13 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
           {batch && defaultDate < batch.date && (
             <Note tone="warning">这道菜于 {batch.date} 制作，请选择制作当天或之后的日期。</Note>
           )}
-          {defaultDate > TODAY && <Note tone="warning">未来的计划不能提前记为已吃。</Note>}
+          {defaultDate > TODAY && (
+            <Note tone="warning">
+              {modal.entry
+                ? "这条记录晚于今天，请更正为实际摄入日期。"
+                : "未来的计划不能提前记为已吃。"}
+            </Note>
+          )}
           <label>
             餐次
             <select
@@ -856,30 +871,59 @@ function Content({ modal, state, update, getState, go, open, notify, close }) {
             </>
           ) : (
             <>
-              {items.map((i, idx) => (
-                <label key={idx}>
-                  {items.length > 1 ? (i.snapshot || foodById[i.foodId]).name : "吃了多少"}（
-                  {amountUnit(i.snapshot || foodById[i.foodId])}）
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    max={Math.max(10000, modal.entry?.items[idx].grams || 0)}
-                    step="any"
-                    value={i.grams}
-                    onChange={(e) =>
-                      setItems(
-                        items.map((x, j) =>
-                          j === idx
-                            ? { ...x, grams: e.target.value === "" ? "" : Number(e.target.value) }
-                            : x,
-                        ),
-                      )
-                    }
-                    required
-                  />
-                </label>
-              ))}
+              {chooseFoods && <p className="muted">取消勾选的食品本次不计入，原组合不变。</p>}
+              {items.map((i, idx) => {
+                const food = i.snapshot || foodById[i.foodId];
+                const name =
+                  (items.length > 1 ? food.name : "吃了多少") + "（" + amountUnit(food) + "）";
+                return (
+                  <div key={idx} className={chooseFoods ? "form-grid" : undefined}>
+                    {chooseFoods && (
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={!excluded.includes(idx)}
+                          onChange={(e) =>
+                            setExcluded(
+                              e.target.checked
+                                ? excluded.filter((j) => j !== idx)
+                                : [...excluded, idx],
+                            )
+                          }
+                        />
+                        计入{food.name}
+                      </label>
+                    )}
+                    {!excluded.includes(idx) && (
+                      <label>
+                        {chooseFoods ? "用量（" + amountUnit(food) + "）" : name}
+                        <input
+                          type="number"
+                          aria-label={name}
+                          inputMode="decimal"
+                          min="0"
+                          max={Math.max(10000, modal.entry?.items[idx].grams || 0)}
+                          step="any"
+                          value={i.grams}
+                          onChange={(e) =>
+                            setItems(
+                              items.map((x, j) =>
+                                j === idx
+                                  ? {
+                                      ...x,
+                                      grams: e.target.value === "" ? "" : Number(e.target.value),
+                                    }
+                                  : x,
+                              ),
+                            )
+                          }
+                          required
+                        />
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
               {mealPreview}
             </>
           )}

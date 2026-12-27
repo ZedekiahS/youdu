@@ -122,16 +122,23 @@ function plan(p) {
 function record(kind, r, state, history = false) {
   if (!r || typeof r.id !== "string" || (r.date != null && !validDate(r.date)))
     fail("记录编号或日期无效");
-  if (
-    kind === "indicators" &&
-    (!validDate(r.date) ||
+  if (kind === "indicators") {
+    const awaitingReport =
+      r.reportId === null &&
+      typeof r.unlinkedReportId === "string" &&
+      r.unlinkedReportId.trim() &&
+      r.confirmed === false;
+    const linked = r.unlinkedReportId == null && state.reports.some((x) => x.id === r.reportId);
+    if (
+      !validDate(r.date) ||
       !Number.isFinite(r.value) ||
       !["=", "<", ">", "≤", "≥"].includes(r.comparator) ||
       typeof r.name !== "string" ||
       typeof r.unit !== "string" ||
-      !state.reports.some((x) => x.id === r.reportId))
-  )
-    fail("指标或关联报告无效");
+      (!awaitingReport && !linked)
+    )
+      fail("指标或关联报告无效");
+  }
   if (
     kind === "pendingMeals" &&
     (!validDate(r.date) ||
@@ -321,6 +328,8 @@ export function validateProfileRecords(s) {
   for (const d of Object.values(s.cookingDrafts)) {
     if (
       !d ||
+      (d.cookedDate != null && typeof d.cookedDate !== "string") ||
+      (d.cookedWeight != null && typeof d.cookedWeight !== "string") ||
       typeof d.id !== "string" ||
       !d.id ||
       !Number.isInteger(d.step) ||

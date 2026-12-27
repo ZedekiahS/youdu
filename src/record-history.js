@@ -1,4 +1,4 @@
-import { remainingServings, updateWorkoutPlan } from "./workflows.js";
+import { remainingServings, updateWorkoutPlan, workoutPlanConflict } from "./workflows.js";
 import { portionTolerance } from "./batch-portions.js";
 import { localDate } from "./day-clock.js";
 import { validDate } from "./validate-profile.js";
@@ -42,11 +42,14 @@ export function workoutRestoreConflict(state, entry) {
   const { kind, record } = entry;
   if (kind !== "workouts" || !record.planId) return "";
   const plan = state.plans.find((p) => p.id === record.planId);
-  if (!plan) return "原安排已不存在";
-  if (plan.skipped) return "原安排已跳过";
-  if (plan.date && plan.date !== (entry.planDate || record.date)) return "原安排已改期";
-  const revision = entry.planRevision ?? record.planRevision;
-  if (revision != null && (plan.revision || 0) !== revision) return "原安排已修改";
+  // A timed workout keeps the date and revision it started with, even if
+  // deletion happened after a reschedule. A manually logged walk can be late.
+  const conflict = workoutPlanConflict(
+    plan,
+    record.prescription ? record.date : entry.planDate || record.date,
+    record.planRevision ?? entry.planRevision,
+  );
+  if (conflict) return conflict;
   if (hasOtherExecution(state, plan.id, record.id)) return "原安排已有另一次训练";
   return "";
 }
@@ -55,6 +58,7 @@ function checkPlacement(state, kind, record, excludeId, profile = state) {
   if (
     kind === "indicators" &&
     typeof record !== "undefined" &&
+    !record.unlinkedReportId &&
     !state.reports.some((r) => r.id === record.reportId)
   )
     throw Error("对应报告已删除，无法恢复指标");
@@ -215,10 +219,16 @@ export function undoRecordCorrection(state, kind, id) {
     record = state[kind][index],
     last = record?.corrections?.at(-1);
   if (!last) return;
-  checkPlacement(state, kind, last.before, id);
+  const before = structuredClone(last.before);
+  // Undo the correction, not a later decision to detach a changed plan.
+  if (kind === "workouts" && !record.planId && before.planId) {
+    before.planId = null;
+    if (record.formerPlanId) before.formerPlanId = record.formerPlanId;
+  }
+  checkPlacement(state, kind, before, id);
   if (kind === "meals") invalidateMeals(state, record.date, last.before.date);
   state[kind][index] = {
-    ...structuredClone(last.before),
+    ...before,
     corrections: record.corrections.slice(0, -1),
   };
   if (kind === "workouts") updatePlan(state, state[kind][index]);

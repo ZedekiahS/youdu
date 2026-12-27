@@ -371,6 +371,90 @@ test("backfill actual sets, correct progress, then save individual reps after a 
   assert.equal(state.workouts.length, 2);
   assert.equal(state.workouts.at(-1).prescription[0].reps, 10);
 });
+test("resume excludes time away, review stays paused and the other device can reschedule", async (t) => {
+  const s = testProfile("pause-reschedule");
+  const tomorrow = addDays(today, 1);
+  s.plans.push({
+    id: "chair",
+    type: "workout",
+    title: "餐后坐站",
+    date: today,
+    time: "10:00",
+    training: { minutes: 10, moves: [{ exerciseId: "chair", sets: 2, reps: 10 }] },
+  });
+  const at = (minute) => new Date(today + "T10:0" + minute + ":00");
+  const sync = async (p) => {
+    await p.goto(base + "settings");
+    // A success toast can still be visible from the previous sync. Wait for
+    // this profile's upload and for the client to finish acknowledging it.
+    const uploaded = p.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        new URL(r.url()).pathname === "/__youdu-sync/profiles/" + s.profileId,
+    );
+    await click(p, "同步这个档案");
+    assert.ok((await uploaded).ok());
+    await btn(p, "同步这个档案").waitFor();
+    assert.ok(!(await read(p)).syncPendingUploads?.length);
+    await p
+      .getByRole("status")
+      .filter({ hasText: /已发送本机记录|已合并/ })
+      .waitFor();
+  };
+  const route = "workout-plan/chair";
+  const a = await visit(t, s, route, 320, (p) => p.clock.setFixedTime(at(0)));
+  const b = await visit(t, s, "plan", 390, (p) => p.clock.setFixedTime(at(0)));
+  await click(a, "开始这次训练");
+  await btn(a, "完成这一组").first().click();
+  await a.clock.setFixedTime(at(1));
+  await click(a, "暂时离开，暂停并保留进度");
+  await sync(a);
+  await b.locator('summary[aria-label="调整餐后坐站"]').click();
+  await click(b, "修改内容或时间");
+  await b.locator("[name=date]").fill(tomorrow);
+  await click(b, "确认保存");
+  await b.getByRole("dialog").waitFor({ state: "hidden" });
+  await sync(b);
+  await sync(a);
+  assert.equal((await read(a)).activeWorkout.planId, null);
+  await a.goto(base + "workout");
+  await a.getByText(/原安排已变更/).waitFor();
+  await fits(a);
+  await a.clock.setFixedTime(at(2));
+  await click(a, "只核对组次");
+  await btn(a, "继续训练计时").waitFor();
+  await a.clock.setFixedTime(at(3));
+  await click(a, "完成这一组");
+  await a.getByText(/已暂停.*保存计入 1 分钟.*2 组/).waitFor();
+  await click(a, "暂时离开，暂停并保留进度");
+  await click(a, "继续计时训练");
+  await btn(a, "暂停训练计时").waitFor();
+  await a.clock.setFixedTime(at(8));
+  await a.getByText(/保存计入 6 分钟.*2 组/).waitFor();
+  await fits(a);
+  await click(a, "结束并保存训练");
+  await click(a, "训练历史");
+  await a.getByText(/原安排已变更，本次训练已单独保存/).waitFor();
+  const [record] = (await read(a)).workouts;
+  assert.equal(record.duration, 6);
+  assert.equal(record.planId, null);
+  assert.equal(record.date, today);
+  await click(a, "更正时长");
+  await a.locator("[name=duration]").fill("15");
+  await click(a, "确认保存");
+  await a.getByRole("dialog").waitFor({ state: "hidden" });
+  await sync(a);
+  await sync(b);
+  await b.clock.setFixedTime(new Date(tomorrow + "T10:00:00"));
+  await b.goto(base + route);
+  await b.reload();
+  await click(b, "开始这次训练");
+  await btn(b, "暂停训练计时").waitFor();
+  const after = await read(b);
+  assert.equal(after.workouts[0].duration, 15);
+  assert.equal(after.activeWorkout.date, tomorrow);
+  assert.equal(after.activeWorkout.planId, "chair");
+});
 test("replace a model mismatch locally and add omitted items, without a second model request", async (t) => {
   const s = testProfile("ai");
   s.customFoods.push({

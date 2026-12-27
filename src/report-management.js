@@ -7,6 +7,7 @@ export function profileFor(state, id) {
 export function indicatorSeries(indicators) {
   const groups = new Map();
   for (const row of indicators) {
+    if (row.unlinkedReportId) continue;
     const name = row.name.trim(),
       unit = row.unit.trim(),
       key = JSON.stringify([name, unit]);
@@ -16,6 +17,23 @@ export function indicatorSeries(indicators) {
   return [...groups.values()]
     .filter(({ rows }) => new Set(rows.map((row) => row.reportId)).size >= 2)
     .map((group) => ({ ...group, rows: group.rows.sort((a, b) => b.date.localeCompare(a.date)) }));
+}
+// Old copies can have readings whose report metadata is already gone. Preserve
+// the evidence, including undo history, without guessing a replacement file.
+export function recoverMissingReports(profile) {
+  const ids = new Set(profile.reports.map((r) => r.id));
+  for (const row of [
+    ...profile.indicators,
+    ...profile.deletedRecords.filter((d) => d.kind === "indicators").map((d) => d.record),
+  ]) {
+    for (const value of [row, ...(row.corrections || []).map((c) => c.before)]) {
+      if (typeof value?.reportId !== "string" || !value.reportId.trim() || ids.has(value.reportId))
+        continue;
+      value.unlinkedReportId = value.reportId;
+      value.reportId = null;
+      value.confirmed = false;
+    }
+  }
 }
 export function stageReportDeletion(state, ownerId, id) {
   const p = profileFor(state, ownerId),

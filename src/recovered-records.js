@@ -1,5 +1,5 @@
 import { invalidateMeals, removeRecord, restoreRecord } from "./record-history.js";
-import { updateWorkoutPlan } from "./workflows.js";
+import { recoverWorkoutLinks, updateWorkoutPlan } from "./workflows.js";
 
 export const stampOf = (r) =>
   r?.syncAt || r?.updatedAt || r?.corrections?.at(-1)?.changedAt || r?.createdAt || "";
@@ -129,6 +129,7 @@ function separateCopies(s, kind) {
 // Run on private working copies, including old backups, before building ID
 // maps or validating batch totals. A normal, unrelated paused session stays local.
 export function recoverDuplicates(s) {
+  recoverWorkoutLinks(s);
   separateCopies(s, "workouts");
   separateCopies(s, "meals");
   const active = s.activeWorkout?.id;

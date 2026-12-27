@@ -609,7 +609,14 @@ export function MealSentence({ day, state, update, notify, go, open }) {
           </Btn>
           <label>
             份量依据
-            <select name="quantityMethod" defaultValue="估计">
+            <select
+              name="quantityMethod"
+              value={result.quantityMethod ?? "估计"}
+              onChange={(e) => {
+                const quantityMethod = e.target.value;
+                setResult((r) => ({ ...r, quantityMethod }));
+              }}
+            >
               <option>称量</option>
               <option>包装标示份量</option>
               <option>估计</option>

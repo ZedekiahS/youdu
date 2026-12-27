@@ -102,3 +102,7 @@ Keep the selected date, meal and pending item when choosing prepared dishes. Gif
 ## Everyday use, round 5
 
 Keep old duplicate workout results and answers to the same pending meal recoverable through backup, restore and sync. Count each source once and allow the person to choose between versions. Keep independent meals distinct. Paused workouts stay on the originating device and in backups. Preserve actual reps separately from planned reps, the meal and date of a scheduled recipe, and the actual cooking date. Preserve explicit decimal amounts, nutrient lower bounds and consistent weekly weight comparisons.
+
+## Everyday use, round 6
+
+Review report deletion conflicts before transferring originals again. Allow unrelated records to sync separately. Preserve unlinked readings and their history for explicit reassociation. Sync personal fields independently and distinguish water corrections from additions across retries. Keep training tied to the date and revision at the start. Distinguish timed resumption from reviewing sets. Preserve cooking dates, weighed yields and meal quantity evidence. Updating a saved meal and omitting one item this time are separate choices. Keep historical records intact when correcting a label or a future-dated meal. Show unfinished plans first and link pending days to the corresponding diary.

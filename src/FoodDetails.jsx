@@ -1,4 +1,5 @@
 import { RecordContext } from "./DateInput";
+import { checkLabels } from "./NutritionTrace";
 import { nameStatus } from "./catalog-core.js";
 import { amountUnit, revisionOf, nutrientLabels } from "./nutrition-core.js";
 import { loadFood } from "./catalog";
@@ -292,14 +293,16 @@ export function FoodDetail({ state, go, route, open, update, notify }) {
           <div className="workflow-actions">
             <Btn
               onClick={() =>
-                open("meal", {
-                  name: f.name,
-                  items: [{ foodId: f.id, grams, snapshot: f }],
-                  date: state.recordContext?.date,
-                  meal: state.recordContext?.meal,
-                  // Someone adding a meal usually has another food to add.
-                  backToSearch: !recipe && !chatKey && !record,
-                })
+                checkLabels(state, open, [{ foodId: f.id, grams, snapshot: f }], (_, items) =>
+                  open("meal", {
+                    name: items[0].snapshot.name,
+                    items,
+                    date: state.recordContext?.date,
+                    meal: state.recordContext?.meal,
+                    // Someone adding a meal usually has another food to add.
+                    backToSearch: !recipe && !chatKey && !record,
+                  }),
+                )
               }
             >
               <Plus size={18} />

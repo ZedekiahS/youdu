@@ -109,6 +109,7 @@ export function BodyRecords({ state, update, open, notify, initialReportId }) {
       const data = {
         ownerId: s.profileId,
         reportId: f.reportId,
+        unlinkedReportId: undefined,
         date: f.date,
         name: f.name.trim(),
         value: Number(f.value),
@@ -340,7 +341,7 @@ export function BodyRecords({ state, update, open, notify, initialReportId }) {
         )}
       </Section>
       <IndicatorHistory state={state} open={open} />
-      <Section title="已核对指标">
+      <Section title={state.indicators.some((i) => i.unlinkedReportId) ? "报告指标" : "已核对指标"}>
         {(state.indicators || []).map((i) => (
           <div className="training-history" key={i.id}>
             <strong>
@@ -353,26 +354,32 @@ export function BodyRecords({ state, update, open, notify, initialReportId }) {
               <br />
               原文：{i.originalText}
             </p>
-            <button
-              className="text-link"
-              onClick={() => {
-                const report = state.reports.find((r) => r.id === i.reportId);
-                if (report) open("preview", { report });
-              }}
-            >
-              核对原件
-            </button>
-            <div className="workflow-actions">
+            {i.unlinkedReportId ? (
+              <p role="status">原件待重新关联。请先添加对应报告，再对照原件核对这条指标。</p>
+            ) : (
               <button
                 className="text-link"
                 onClick={() => {
-                  setSelected(i.reportId);
-                  setCustomDate(i.date);
-                  setIndicatorEdit(i);
+                  const report = state.reports.find((r) => r.id === i.reportId);
+                  if (report) open("preview", { report });
                 }}
               >
-                更正指标
+                核对原件
               </button>
+            )}
+            <div className="workflow-actions">
+              {(!i.unlinkedReportId || !!state.reports.length) && (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    setSelected(i.reportId);
+                    setCustomDate(i.date);
+                    setIndicatorEdit(i);
+                  }}
+                >
+                  {i.unlinkedReportId ? "重新关联原件" : "更正指标"}
+                </button>
+              )}
               <UndoCorrection kind="indicators" record={i} update={update} notify={notify} />
               <RemoveRecord kind="indicators" record={i} update={update} notify={notify} />
             </div>

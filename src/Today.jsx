@@ -162,10 +162,17 @@ function DailyMetrics({ state, go, open, intake, mealCount, pendingCount }) {
 
 function Agenda({ state, go, open }) {
   const [selected, select] = useState(TODAY);
+  const [expanded, setExpanded] = useState(false);
+  const time = useSyncExternalStore(subscribeMinute, () => new Date().toTimeString().slice(0, 5));
   const planRoute = "plan/" + selected;
+  const priority = (plan) => {
+    if (plan.done || plan.skipped) return 2;
+    return selected === TODAY && plan.time < time ? 1 : 0;
+  };
   const plans = state.plans
     .filter((p) => p.date === selected)
-    .sort((a, b) => a.time.localeCompare(b.time));
+    .sort((a, b) => priority(a) - priority(b) || a.time.localeCompare(b.time));
+  const limit = 3;
   return (
     <Section
       className="agenda"
@@ -185,7 +192,10 @@ function Agenda({ state, go, open }) {
               className={hasPlan ? "scheduled" : ""}
               aria-label={date + (date === TODAY ? "，今天" : "") + (hasPlan ? "，有安排" : "")}
               aria-pressed={selected === date}
-              onClick={() => select(date)}
+              onClick={() => {
+                select(date);
+                setExpanded(false);
+              }}
             >
               <span>{date === TODAY ? "今天" : "周" + "一二三四五六日"[i]}</span>
               <strong>{Number(date.slice(-2))}</strong>
@@ -193,7 +203,7 @@ function Agenda({ state, go, open }) {
           );
         })}
       </div>
-      {plans.slice(0, 3).map((p) => {
+      {(expanded ? plans : plans.slice(0, limit)).map((p) => {
         const Icon = p.done
           ? CheckCircle
           : p.type === "workout"
@@ -226,6 +236,15 @@ function Agenda({ state, go, open }) {
           </button>
         );
       })}
+      {plans.length > limit && (
+        <button
+          className="text-link"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "收起其余安排" : `展开其余 ${plans.length - limit} 项`}
+        </button>
+      )}
       {!plans.length && (
         <p className="free-day">{selected === TODAY ? "今天" : "这一天"}还没有安排</p>
       )}

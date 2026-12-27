@@ -28,8 +28,12 @@ function payloadFor(state, snapshot, extra) {
   };
 }
 function jsonPayload(state, snapshot, extra, added) {
-  const payload = payloadFor(state, snapshot, extra);
-  if (added) payload.state.reports.push(added);
+  // Include a pending original before checking the snapshot's indicator links.
+  const payload = payloadFor(
+    added ? { ...state, reports: [...state.reports, added] } : state,
+    snapshot,
+    extra,
+  );
   // Keep the checks outside the profile. Fixed-width values make the estimate exact.
   payload.fileCrc32 = Object.fromEntries(payload.state.reports.map((r) => [r.id, "00000000"]));
   return payload;

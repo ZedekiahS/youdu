@@ -2,6 +2,8 @@
 // earlier day. Copies keep the original food snapshots and go through addMeal,
 // so they invalidate completeness and can be corrected or deleted as usual.
 import { addMeal } from "./record-history.js";
+import { localDate } from "./day-clock.js";
+import { validDate } from "./validate-profile.js";
 import { isLabelFoodId, findLabelFood } from "./label-food.js";
 
 // A corrected package label can replace an old snapshot for a NEW meal only.
@@ -72,6 +74,7 @@ export function copyMealSlot(
   state,
   { from, to, slot, makeId, useLatest = false, now = new Date().toISOString() },
 ) {
+  if (!validDate(to) || to > localDate()) throw Error("请核对摄入日期，不能晚于今天");
   const source = state.meals.filter((m) => m.date === from && m.meal === slot && !m.batchId);
   if (!source.length) throw Error("那一天的这一餐已没有可复制的记录");
   for (const m of source) {

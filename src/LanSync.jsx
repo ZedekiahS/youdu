@@ -24,6 +24,7 @@ import { reconcileShoppingChecks } from "./preparation-state.js";
 import { callComputer, readCode, saveCode } from "./lan-client";
 import { Btn, Section, Help, Note } from "./ui";
 import { RecordReview } from "./RecordRecovery";
+import { withReports } from "./report-conflicts.js";
 
 const BASE = "/__youdu-sync/";
 const deviceName = () =>
@@ -75,10 +76,11 @@ export function LanSync({ state, setState, getState, notify, update }) {
   // `version` (the one this device just took in). If another device stored a
   // newer copy meanwhile, the computer answers 409 and nothing is replaced.
   // Shared batches carry only meal identifiers, portion counts and change times.
-  async function upload(owner, version, client) {
+  async function upload(owner, version, client, held) {
     const latest = getState(),
-      p = latest.profileId === owner ? latest : latest.otherProfiles?.[owner];
-    if (!p) throw Error("这个档案已不在本机，未发送");
+      current = latest.profileId === owner ? latest : latest.otherProfiles?.[owner];
+    if (!current) throw Error("这个档案已不在本机，未发送");
+    const p = held ? withReports(current, held.state) : current;
     const profiles = [latest, ...Object.values(latest.otherProfiles || {})];
     const snapshot = (profile) => {
       const copy = profileSnapshot(profile);
@@ -87,18 +89,24 @@ export function LanSync({ state, setState, getState, notify, update }) {
       delete copy.syncEdits;
       delete copy.syncPendingUploads;
       delete copy.syncReceivedAt;
+      delete copy.reportsDeferred;
       for (const b of copy.batches) Object.assign(b, batchReservations(b, profiles, { owner }));
       return copy;
     };
     const options = { snapshot, extra: { device: deviceName() } };
-    const original = (id) => reportStore("get", id);
+    const original = (id) =>
+      held ? decodeOriginal(held.files.find((f) => f.id === id)).blob : reportStore("get", id);
     const { bytes, unknown } = backupEstimate(p, options);
     const blob =
       bytes > MAX_BACKUP_BYTES || unknown
         ? (await buildVolumes(p, original, { ...options, setId: uid(), forSync: true }))[0]
         : await buildBackupFile(p, original, readBase64, options);
     const water = { ...p.water },
-      edits = Object.fromEntries(Object.entries(p.syncEdits || {}).map(([k, v]) => [k, v.at])),
+      edits = Object.fromEntries(
+        Object.entries(p.syncEdits || {})
+          .filter(([k]) => !held || !k.startsWith("indicators:"))
+          .map(([k, v]) => [k, v.at]),
+      ),
       corrections = waterCorrectionStamps(p);
     // A request from this same base version could still be in flight. Retain
     // its water snapshot until the relay advances beyond that version.
@@ -174,6 +182,7 @@ export function LanSync({ state, setState, getState, notify, update }) {
     if (base.loadError) throw Error("本机档案读取失败，暂不能同步");
     if (base.reportDeletions?.length) throw Error("请先在身体资料中完成原件删除，再同步");
     let data = null,
+      held = null,
       receipt = null,
       version = "none";
     const clientKey = STORE_KEY + "-sync-client";
@@ -193,15 +202,20 @@ export function LanSync({ state, setState, getState, notify, update }) {
     if (data) {
       const local = profileSnapshot(base);
       acknowledgeUpload(local, receipt);
-      const { state: merged, counts } = mergeProfiles(
+      const {
+        state: merged,
+        counts,
+        holdReports,
+      } = mergeProfiles(
         local,
         data.state,
         undefined,
         Object.values(base.otherProfiles || {}),
         choices,
-        { reviewWeights: true },
+        { reviewWeights: true, reviewWater: true },
       );
       reconcileShoppingChecks(merged, recipeById);
+      if (holdReports) held = data;
       // Shared batches: all profiles on this device plus other devices' family
       // portions must still fit in what was cooked.
       const together = { ...merged, otherProfiles: base.otherProfiles };
@@ -237,7 +251,6 @@ export function LanSync({ state, setState, getState, notify, update }) {
               ...(now.reportDeletions || []),
               ...dropped.map((r) => ({ id: r.id, name: r.name })),
             ],
-            activeWorkout: merged.activeWorkout ? now.activeWorkout : null,
             otherProfiles: now.otherProfiles,
           }));
         },
@@ -252,15 +265,19 @@ export function LanSync({ state, setState, getState, notify, update }) {
           : "已合并，电脑已收到本机记录") + (warning ? "；" + warning : "");
     }
     // Only a confirmed upload moves the starting point for the next merge.
-    const sent = await upload(owner, version, client);
+    const sent = await upload(owner, version, client, held);
     if (
       !update((s) => {
         const p = s.profileId === owner ? s : s.otherProfiles?.[owner];
-        if (p) acknowledgeUpload(p, sent);
+        if (p) {
+          acknowledgeUpload(p, sent);
+          if (held) p.reportsDeferred = true;
+          else delete p.reportsDeferred;
+        }
       })
     )
       throw Error("电脑已收到副本，本机尚未确认，请再同步一次");
-    return summary;
+    return held ? "其他记录已同步，报告与指标暂未同步" : summary;
   }
   const take = (entry) =>
     run(async () => {
@@ -318,6 +335,11 @@ export function LanSync({ state, setState, getState, notify, update }) {
               : "这个档案还没有同步过。"}
             {mine && ` · 副本来自${mine.device || "另一台设备"}`}
           </p>
+          {state.reportsDeferred && (
+            <Note tone="warning">
+              上次只同步了其他记录。报告和指标仍各自保留，请再次同步并核对。
+            </Note>
+          )}
           {(state.syncReceivedAt || state.syncPendingUploads?.length > 0) && (
             <Note tone="warning">
               {state.syncReceivedAt ? "已接收电脑副本，" : ""}本机记录待上传确认

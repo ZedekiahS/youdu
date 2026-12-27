@@ -20,6 +20,66 @@ import {
 } from "./nutrition-core.js";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 const displayAmount = (grams) => (grams > 0 && grams < 0.001 ? "< 0.001" : fmt(grams, 3));
+function SaveCombo({ state, meal, update, notify }) {
+  const linked = (state.combos || []).filter((c) => c.originMealId === meal.id);
+  const save = (title, existingId) => {
+    if (
+      update((s) => {
+        s.combos ||= [];
+        const items = structuredClone(meal.items);
+        if (existingId) {
+          const combo = s.combos.find((c) => c.id === existingId && c.originMealId === meal.id);
+          if (!combo) throw Error("组合已移除，请重新保存");
+          combo.items = items;
+        } else {
+          if (!title) throw Error("请输入组合名称");
+          s.combos.push({ id: uid(), originMealId: meal.id, title, items });
+        }
+      })
+    )
+      notify(existingId ? "已更新常吃组合" : "已保存为常吃组合");
+  };
+  if (!linked.length)
+    return (
+      <Btn kind="secondary" onClick={() => save(meal.title)}>
+        保存为常吃组合
+      </Btn>
+    );
+  return (
+    <details className="panel">
+      <summary>常吃组合 · 更新或另存</summary>
+      <p className="muted">更新会用这一餐的食品和份量替换原组合，已有饮食记录不变。</p>
+      {linked.map((c) => (
+        <div className="workflow-actions" key={c.id}>
+          <span>
+            {c.title} · {fmt(totals(c.items).kcal)} 千卡
+          </span>
+          <Btn kind="secondary" onClick={() => save(c.title, c.id)}>
+            更新原组合
+          </Btn>
+        </div>
+      ))}
+      <form
+        className="form"
+        key={linked.length}
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(new FormData(event.currentTarget).get("title").trim());
+        }}
+      >
+        <label>
+          新组合名称
+          <input
+            name="title"
+            defaultValue={meal.title + "（" + (linked.length + 1) + "）"}
+            required
+          />
+        </label>
+        <Btn>另存为新组合</Btn>
+      </form>
+    </details>
+  );
+}
 export function MealPage({ state, route, go, open, update, notify }) {
   const meal = state.meals.find((m) => m.id === route[1]);
   if (!meal) return <Empty title="当前档案没有这条饮食记录" />;
@@ -78,24 +138,7 @@ export function MealPage({ state, route, go, open, update, notify }) {
           </button>
         ))}
       </Section>
-      <Btn
-        kind="secondary"
-        onClick={() => {
-          update((s) => {
-            s.combos ||= [];
-            if (!s.combos.some((c) => c.originMealId === meal.id))
-              s.combos.push({
-                id: meal.id,
-                originMealId: meal.id,
-                title: meal.title,
-                items: structuredClone(meal.items),
-              });
-          });
-          notify("已保存为常吃组合");
-        }}
-      >
-        保存为常吃组合
-      </Btn>
+      <SaveCombo state={state} meal={meal} update={update} notify={notify} />
       <Note>食品库以后更新不会静默改写这条记录。更正只作用于这次摄入，汇总立即重算。</Note>
     </>
   );
@@ -152,7 +195,7 @@ export function NutrientTrace({ state, route, go }) {
     </>
   );
 }
-function checkLabels(state, open, items, proceed) {
+export function checkLabels(state, open, items, proceed) {
   const { changes, latest } = reviewLabels(state, items);
   if (!changes.length) return proceed(false, items);
   open("reviewLabels", {
@@ -171,7 +214,7 @@ export function CommonMeals({ state, open, update, notify }) {
             className="source-row"
             onClick={() =>
               checkLabels(state, open, c.items, (_, items) =>
-                open("meal", { name: c.title, items }),
+                open("meal", { name: c.title, items, combination: true }),
               )
             }
           >
@@ -195,7 +238,10 @@ export function CommonMeals({ state, open, update, notify }) {
 }
 // Meals eaten in the last 30 days, one tap to log again after checking the amount.
 export function RecentMeals({ state, open, title = "最近吃过" }) {
-  const list = recentMeals(state.meals, { since: dateOffset(-30) });
+  const list = recentMeals(
+    state.meals.filter((m) => m.date <= TODAY),
+    { since: dateOffset(-30) },
+  );
   return list.length ? (
     <Section title={title} sub="点一下，核对份量后记录">
       <div className="chips">

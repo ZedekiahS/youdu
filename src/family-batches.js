@@ -27,7 +27,33 @@ export function recordFamilyPortion(state, { member, batchId, portion, grams, da
           items: portionItems(batch, portion),
         }),
   };
+  const shared = target.batches.find((b) => b.id === batchId);
+  // A previous allocation may predate the cook filling in the date or weight.
+  // Check placement against the supplemented batch before updating the copy.
+  if (
+    shared &&
+    batch.ownerId === state.profileId &&
+    (batch.date < shared.date || (batch.cookedGrams && !shared.cookedGrams))
+  ) {
+    const revised = { ...shared };
+    if (batch.date < revised.date) revised.date = batch.date;
+    if (batch.cookedGrams && !revised.cookedGrams) revised.cookedGrams = batch.cookedGrams;
+    const recipient = {
+      ...target,
+      batches: target.batches.map((b) => (b === shared ? revised : b)),
+    };
+    if (
+      !addMeal(
+        { ...state, otherProfiles: { ...state.otherProfiles, [member]: recipient } },
+        record,
+        member,
+      )
+    )
+      return false;
+    target.batches = recipient.batches;
+    return true;
+  }
   if (!addMeal(state, record, member)) return false;
-  if (!target.batches.some((b) => b.id === batchId)) target.batches.push(structuredClone(batch));
+  if (!shared) target.batches.push(structuredClone(batch));
   return true;
 }

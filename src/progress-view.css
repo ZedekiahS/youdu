@@ -177,6 +177,9 @@
   border: 1px solid var(--line);
   border-radius: 50%;
 }
+.week-summary .chips {
+  align-items: center;
+}
 .week-summary .report-notes {
   color: var(--ink);
   margin: 16px 0;

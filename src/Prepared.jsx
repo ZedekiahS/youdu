@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { DateInput, RecordContext } from "./DateInput";
 import { mealSlotNow } from "./day-clock.js";
 import { PortionInput } from "./PortionInput";
+import { canSupplementBatch, supplementBatch } from "./preparation-state.js";
 import { addMeal, adjustBatch, removeRecord, restoreRecord } from "./record-history.js";
 import { batchMeal } from "./meal-sentence.js";
 import { ArrowLeft, ArrowRight, Plus } from "@phosphor-icons/react";
@@ -365,6 +366,51 @@ export function BatchPage({ state, route, go, open, update, notify }) {
             {batch.cookedGrams && "假设食材分布均匀，按吃掉的熟重占整锅熟重的比例计算营养。"}
             按这次制作的原料和食品来源估算；之后修改菜谱不会改动这次制作。
           </Help>
+          {canSupplementBatch(state, batch) && (
+            <details key={batch.date}>
+              <summary>补录制作日期和熟重</summary>
+              <form
+                className="form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const f = new FormData(event.currentTarget);
+                  const weight = f.get("cookedGrams");
+                  if (
+                    update((s) =>
+                      supplementBatch(s, batch.id, f.get("date"), weight ? Number(weight) : null),
+                    )
+                  )
+                    notify("已补录，原来的分餐份数和营养不变");
+                }}
+              >
+                <p className="muted">
+                  可补填更早的制作日期。请填写整锅出锅时的熟重，已分出的比例不变。熟重保存后无法再修改。
+                </p>
+                <label>
+                  实际制作日期
+                  <input
+                    type="date"
+                    name="date"
+                    defaultValue={batch.date}
+                    max={batch.date < TODAY ? batch.date : TODAY}
+                    required
+                  />
+                </label>
+                <label>
+                  整锅实际熟重（克，可选）
+                  <input
+                    name="cookedGrams"
+                    type="number"
+                    inputMode="decimal"
+                    min="0.1"
+                    max="100000"
+                    step="0.1"
+                  />
+                </label>
+                <Btn kind="secondary">保存补录</Btn>
+              </form>
+            </details>
+          )}
           <div className="workflow-actions">
             <Btn
               disabled={!remaining}

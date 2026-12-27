@@ -1,6 +1,7 @@
 import {
   cookingProgress,
   finishCooking,
+  validCookedWeight,
   checkIngredient,
   reconcileShoppingChecks,
   resetPreparationChecks,
@@ -41,7 +42,7 @@ import {
 } from "@phosphor-icons/react";
 import { TODAY, foodById, recipes, recipeById, totals, uid, snapshotItems } from "./model";
 import { PreparedList } from "./Prepared";
-import { DateInput, RecordContext } from "./DateInput";
+import { RecordContext } from "./DateInput";
 import { Btn, Section, Empty, Note, Nutri, fmt } from "./ui";
 import {
   amountUnit,
@@ -162,7 +163,7 @@ export function FoodPage({ state, go, route, open, update, notify }) {
                   (id === "diary" && diaryDate && diaryDate <= TODAY ? "/" + diaryDate : ""),
                 id === "diary"
                   ? undefined
-                  : tab === "diary" && chosenDate && chosenDate !== TODAY
+                  : tab === "diary" && chosenDate && chosenDate < TODAY
                     ? { date: chosenDate, meal: mealSlotNow() }
                     : state.recordContext,
               );
@@ -176,6 +177,61 @@ export function FoodPage({ state, go, route, open, update, notify }) {
         <>
           <RecordContext state={state} />
           <PendingMatch state={state} update={update} />
+        </>
+      )}
+      {tab === "diary" && (
+        <>
+          <div className="row-between diary-toolbar">
+            <label className="inline-date">
+              记录日期
+              <input
+                aria-label="饮食日记日期"
+                type="date"
+                max={TODAY}
+                value={date}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDate(value);
+                  // Typing 27 also emits 02. Replace that intermediate address
+                  // even when 27 is in the future so it cannot restore 02.
+                  go("food/diary" + (value ? "/" + value : ""), undefined, true);
+                }}
+              />
+            </label>
+            <div className="diary-actions">
+              <Btn disabled={date > TODAY} onClick={() => go("assistant/meal/" + date)}>
+                <Sparkle size={18} />
+                拍照或一句话记餐
+              </Btn>
+              <Btn
+                kind="secondary"
+                disabled={date > TODAY}
+                onClick={() => {
+                  go("food/foods", { date, meal: mealSlotNow() });
+                }}
+              >
+                <Plus size={18} />
+                添加食品
+              </Btn>
+            </div>
+          </div>
+          {state.meals.some((m) => m.date > TODAY) && (
+            <Section title="待更正的饮食日期" sub="这些记录晚于今天，请核对实际日期或删除误记。">
+              {state.meals
+                .filter((m) => m.date > TODAY)
+                .map((m) => (
+                  <div className="diary-entry" key={m.id}>
+                    <span>
+                      {m.date} · {m.meal} · {m.title}
+                    </span>
+                    <button className="text-link" onClick={() => open("editMeal", { entry: m })}>
+                      更正日期
+                    </button>
+                    <RemoveRecord kind="meals" record={m} update={update} notify={notify} />
+                  </div>
+                ))}
+            </Section>
+          )}
         </>
       )}
       {tab === "prepared" ? (
@@ -346,39 +402,21 @@ export function FoodPage({ state, go, route, open, update, notify }) {
             </>
           )}
         </>
+      ) : date > TODAY ? (
+        <Note tone="warning">
+          摄入日期不能晚于今天。
+          <button
+            className="text-link"
+            onClick={() => {
+              setDate(null);
+              go("food/diary", undefined, true);
+            }}
+          >
+            回到今天
+          </button>
+        </Note>
       ) : (
         <>
-          <div className="row-between diary-toolbar">
-            <label className="inline-date">
-              记录日期
-              <input
-                aria-label="饮食日记日期"
-                type="date"
-                max={TODAY}
-                value={date}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setDate(value);
-                  go("food/diary" + (value ? "/" + value : ""), undefined, true);
-                }}
-              />
-            </label>
-            <div className="diary-actions">
-              <Btn onClick={() => go("assistant/meal/" + date)}>
-                <Sparkle size={18} />
-                拍照或一句话记餐
-              </Btn>
-              <Btn
-                kind="secondary"
-                onClick={() => {
-                  go("food/foods", { date, meal: mealSlotNow() });
-                }}
-              >
-                <Plus size={18} />
-                添加食品
-              </Btn>
-            </div>
-          </div>
           <PendingNotice state={state} from={date} />
           <RecoveredReview kind="meals" state={state} update={update} notify={notify} />
           <div className="diary-layout">
@@ -1015,11 +1053,10 @@ export function RecipePage({ state, go, route, open, update, notify }) {
 }
 export function CookPage({ state, go, route, update, notify }) {
   const [newId] = useState(uid),
-    [cookedDate, setCookedDate] = useState(null),
-    [cookedWeight, setCookedWeight] = useState(""),
     [now, setNow] = useState(Date.now);
   const r = state.customRecipes?.[route[1]] || recipeById[route[1]];
   const progress = cookingProgress(state, route[1], newId, now),
+    { cookedDate, cookedWeight = "" } = progress,
     running = progress.pausedAt == null;
   useEffect(() => {
     if (!running) return;
@@ -1043,15 +1080,14 @@ export function CookPage({ state, go, route, update, notify }) {
     return saved;
   };
   const cookedGrams = Number(cookedWeight);
-  const validWeight =
-    cookedWeight === "" ||
-    (cookedGrams >= 0.1 && cookedGrams <= 100000 && Number.isInteger(cookedGrams * 10));
+  const validWeight = cookedWeight === "" || validCookedWeight(cookedGrams);
   const finish = (event) => {
     event.preventDefault();
     if (!validWeight) return;
     const saved = update((s) =>
       finishCooking(s, r.id, {
         id: progress.id,
+        ownerId: s.profileId,
         recipeId: r.id,
         title: r.name,
         items: snapshotItems(items),
@@ -1140,10 +1176,15 @@ export function CookPage({ state, go, route, update, notify }) {
           <form id="cooked-weight" className="form" onSubmit={finish}>
             <label>
               制作日期
-              <DateInput
+              <input
+                type="date"
                 name="date"
-                defaultValue={cookedDate}
-                onChange={(e) => setCookedDate(e.target.value)}
+                value={cookedDate ?? TODAY}
+                onChange={(e) =>
+                  change((p) => {
+                    p.cookedDate = e.target.value;
+                  })
+                }
                 max={TODAY}
                 required
               />
@@ -1159,7 +1200,11 @@ export function CookPage({ state, go, route, update, notify }) {
                 step="0.1"
                 placeholder="称好后减去锅或容器的重量"
                 value={cookedWeight}
-                onChange={(e) => setCookedWeight(e.target.value)}
+                onChange={(e) =>
+                  change((p) => {
+                    p.cookedWeight = e.target.value;
+                  })
+                }
               />
             </label>
             <p className="muted" role="status">

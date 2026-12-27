@@ -233,6 +233,9 @@ export function sessionPrescription(session) {
     session.prescription || session.moves.map((exerciseId) => ({ exerciseId, sets: 2, reps: 5 }))
   );
 }
+export function trainingMinutes(session, now = Date.now()) {
+  return Math.max(1, Math.round(sessionElapsed(session, now) / 60000));
+}
 // Short sets count toward the actual workload but do not meet the full target.
 export function workoutComplete(record) {
   if (!record.prescription) return true;
@@ -250,6 +253,44 @@ export function updateWorkoutPlan(state, plan) {
   const records = state.workouts.filter((w) => w.planId === plan.id);
   plan.done = records.some(workoutComplete);
   plan.progress = plan.done ? "complete" : records.length ? "partial" : "pending";
+}
+
+export function workoutPlanConflict(plan, date, revision) {
+  if (!plan) return "原安排已不存在";
+  if (plan.skipped) return "原安排已跳过";
+  if (plan.date && date && plan.date !== date) return "原安排已改期";
+  if (revision != null && (plan.revision || 0) !== revision) return "原安排已修改";
+  return "";
+}
+
+// A pause is device-local. A second device may have moved or edited the plan
+// while this device was training. Keep the original date, target and results.
+function detachStaleTraining(record, plan) {
+  if (!record.planId || !workoutPlanConflict(plan, record.date, record.planRevision)) return false;
+  record.formerPlanId = record.planId;
+  record.planId = null;
+  return true;
+}
+
+export function recoverWorkoutLinks(state) {
+  const plans = new Map(state.plans.map((p) => [p.id, p]));
+  const changed = new Set();
+  const active = state.activeWorkout;
+  if (active?.planId) {
+    active.date ||= localDate(new Date(active.startedAt));
+    detachStaleTraining(active, plans.get(active.planId));
+  }
+  for (const w of state.workouts) {
+    if (!w.planId || (!w.prescription && w.planRevision == null)) continue;
+    const plan = plans.get(w.planId);
+    if (detachStaleTraining(w, plan) && plan) changed.add(plan);
+  }
+  // These versions can replace the current record during duplicate review.
+  // Normal deleted records still ask before restoring to a changed plan.
+  for (const d of state.deletedRecords)
+    if (d.kind === "workouts" && d.duplicateOf && d.record.planId)
+      detachStaleTraining(d.record, plans.get(d.record.planId));
+  for (const plan of changed) updateWorkoutPlan(state, plan);
 }
 export function trainingResult(prescription, checked, actualReps = {}) {
   const completedSets = [];
@@ -278,7 +319,7 @@ function addTraining(state, record) {
     throw Error("本次训练已有记录，请先核对训练历史或已删除记录");
   state.workouts.push(record);
   const plan = state.plans.find((p) => p.id === record.planId);
-  if (plan && (plan.revision || 0) === record.planRevision) updateWorkoutPlan(state, plan);
+  if (!detachStaleTraining(record, plan)) updateWorkoutPlan(state, plan);
 }
 export function logPlannedTraining(state, planId, id, duration, actualReps) {
   const plan = state.plans.find((p) => p.id === planId);
@@ -313,10 +354,11 @@ export function finishTraining(state) {
   addTraining(state, {
     id: s.id,
     planId: s.planId || null,
+    ...(s.formerPlanId ? { formerPlanId: s.formerPlanId } : {}),
     planRevision: s.planRevision || 0,
     date: s.date || localDate(new Date(s.startedAt)),
     title: s.title || "居家基础练习",
-    duration: Math.max(1, Math.round(sessionElapsed(s) / 60000)),
+    duration: trainingMinutes(s),
     targetMinutes: s.targetMinutes ?? 20,
     prescription: structuredClone(prescription),
     ...trainingResult(prescription, s.checked, s.actualReps),

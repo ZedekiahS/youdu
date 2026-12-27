@@ -189,6 +189,167 @@ async function waterPair(t, name) {
   await b.page.getByRole("status").filter({ hasText: "加到本机并切换" }).waitFor();
   return [a, b];
 }
+const clickButton = (p, name) => p.getByRole("button", { name, exact: true }).click();
+async function exportProfile(p) {
+  await p.goto(base + "settings");
+  const download = p.waitForEvent("download");
+  await clickButton(p, "导出备份（含报告原件）");
+  const file = await (await download).path();
+  return { file, data: JSON.parse(await readFile(file, "utf8")) };
+}
+
+test("corrected daily water and a later drink survive extra sync, reload and profile changes on separate devices", async (t) => {
+  const [{ page: a, errors: ea }, { page: b, errors: eb }] = await waterPair(t, "更正和新增");
+  const height = async (p, value) => {
+    await p.goto(base + "body");
+    await clickButton(p, "基础资料");
+    await p.locator("input[name=height]").fill(value);
+    await clickButton(p, "保存基础资料");
+    await p.getByRole("status").filter({ hasText: "基础资料已保存" }).waitFor();
+  };
+  await a.goto(base + "plan");
+  await clickButton(a, "调整目标");
+  await a.locator("[name=targetWeight]").fill("64");
+  await clickButton(a, "确认保存");
+  await a.getByRole("dialog").waitFor({ state: "hidden" });
+  await height(b, "172");
+  for (const [index, total] of ["300", "200"].entries()) {
+    await a.goto(base + "today");
+    await clickButton(a, "记录饮水");
+    await a.locator("[name=mode]").selectOption("total");
+    await a.locator("[name=amount]").fill(total);
+    await clickButton(a, "确认保存");
+    await a.getByText(total + " 毫升已记录").waitFor();
+    await sync(a);
+    if (index) await sync(a);
+    await addWater(b, 100);
+    for (const p of [b, a, b]) await sync(p);
+    for (const p of [a, b]) {
+      await p.goto(base + "today");
+      await p.reload();
+      await p.getByText(Number(total) + 100 + " 毫升已记录").waitFor();
+      const {
+        data: {
+          state: { profile },
+        },
+      } = await exportProfile(p);
+      assert.equal(profile.height, 172);
+      assert.equal(profile.targetWeight, 64);
+    }
+  }
+  await height(a, "173");
+  await height(b, "174");
+  await sync(a);
+  await b.goto(base + "settings");
+  await clickButton(b, "同步这个档案");
+  const review = b.getByRole("form", { name: "核对同步记录" });
+  await review.getByText("身高（厘米）").waitFor();
+  await review.getByLabel(/同步副本.*173/).check();
+  await clickButton(review, "确认并继续同步");
+  await review.waitFor({ state: "hidden" });
+  await sync(a);
+  for (const p of [a, b]) assert.equal((await exportProfile(p)).data.state.profile.height, 173);
+  assert.deepEqual([...ea, ...eb], []);
+});
+
+test("report deletion versus a new reading can defer files, sync a weight, restore the original and relink old data", async (t) => {
+  const [{ page: a, errors: ea }, { page: b, errors: eb }] = await waterPair(t, "原件冲突");
+  await b.setViewportSize({ width: 390, height: 844 });
+  const reports = async (p) => {
+    await p.goto(base + "body");
+    await clickButton(p, "报告资料");
+  };
+  const png = await a.screenshot({ type: "png", clip: { x: 0, y: 0, width: 26, height: 26 } });
+  await reports(a);
+  await clickButton(a, "添加资料");
+  const dialog = a.getByRole("dialog");
+  await dialog
+    .locator("input[type=file]")
+    .setInputFiles({ name: "复查.png", mimeType: "image/png", buffer: png });
+  await clickButton(dialog, "确认保存");
+  await dialog.waitFor({ state: "hidden" });
+  await sync(a);
+  await sync(b);
+  await reports(b);
+  await clickButton(b, "录入指标 复查.png");
+  const form = b.getByRole("form", { name: "录入报告指标" });
+  for (const [name, value] of Object.entries({
+    name: "测试指标",
+    value: "3",
+    unit: "U",
+    location: "1",
+    originalText: "测试指标 3 U",
+  }))
+    await form.locator("[name=" + name + "]").fill(value);
+  await form.getByRole("checkbox").check();
+  await clickButton(form, "保存核对指标");
+  await b.getByRole("status").filter({ hasText: "指标已保存" }).waitFor();
+  await addWeight(b, "2025-01-02", 68);
+  await reports(a);
+  await clickButton(a, "删除报告");
+  await clickButton(a, "确认永久删除");
+  await a.getByRole("status").filter({ hasText: "已删除此报告" }).waitFor();
+  await sync(a);
+  await b.goto(base + "settings");
+  const review = b.getByRole("form", { name: "核对同步记录" });
+  await clickButton(b, "同步这个档案");
+  await review.getByText(/复查.png.*测试指标/).waitFor();
+  await clickButton(review, "取消同步");
+  await clickButton(b, "同步这个档案");
+  await review.getByLabel(/暂不合并报告/).check();
+  await clickButton(review, "确认并继续同步");
+  await b.getByText(/上次只同步了其他记录/).waitFor();
+  await sync(a);
+  const partial = (await exportProfile(a)).data;
+  assert.equal(partial.state.weights[0].value, 68);
+  assert.equal(partial.files.length, 0);
+  await b.reload();
+  await b.getByText(/上次只同步了其他记录/).waitFor();
+  await clickButton(b, "同步这个档案");
+  await review.getByLabel(/保留列出的报告/).check();
+  await clickButton(review, "确认并继续同步");
+  await b.getByRole("status").filter({ hasText: "已合并" }).waitFor();
+  await sync(a);
+  await sync(b);
+  const { file, data } = await exportProfile(a);
+  assert.equal(data.state.indicators[0].reportId, data.state.reports[0].id);
+  assert.deepEqual(Buffer.from(data.files[0].base64, "base64"), png);
+  await a.getByLabel("导入有度备份").setInputFiles(file);
+  await a.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await a.reload();
+  await reports(a);
+  await clickButton(a, "查看原件");
+  await dialog.locator(".report-preview").evaluate((img) => img.decode());
+  const original = a.waitForEvent("download");
+  await dialog.getByRole("link", { name: /下载原件/ }).click();
+  assert.deepEqual(await readFile(await (await original).path()), png);
+
+  // A legacy reading lost its report link. Require explicit association.
+  data.state.indicators[0].reportId = "older-missing-id";
+  await b.getByLabel("导入有度备份").setInputFiles({
+    name: "旧档案.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await b.getByRole("status").filter({ hasText: "已恢复为新档案" }).waitFor();
+  await b.reload();
+  await sync(b);
+  await b.goto(base + "body");
+  await clickButton(b, "测量与指标");
+  await b.getByText(/原件待重新关联/).waitFor();
+  await clickButton(b, "重新关联原件");
+  assert.equal(await form.locator("select[name=reportId]").inputValue(), "");
+  await form.locator("select[name=reportId]").selectOption({ index: 1 });
+  await form.getByRole("checkbox").check();
+  await clickButton(form, "保存指标更正");
+  await b.getByRole("status").filter({ hasText: "指标已保存" }).waitFor();
+  await sync(b);
+  const fixed = (await exportProfile(b)).data.state;
+  assert.equal(fixed.indicators[0].reportId, fixed.reports[0].id);
+  assert.equal(fixed.indicators[0].corrections[0].before.unlinkedReportId, "older-missing-id");
+  assert.deepEqual([...ea, ...eb], []);
+});
+
 async function loseWaterReply(page) {
   const profileUrl = /__youdu-sync\/profiles\/[^?]+/;
   let committed;

@@ -98,6 +98,20 @@ export function WeeklyReport({ state, go, date }) {
         helpTitle="周报如何生成"
         help="每项营养只按该项有数据的天数计算日均。当天部分食材缺值时，计入其余食材的已知营养量，以 ≥ 标出下限。每日按当天最后设定的目标对照，未设目标的日子不参与比较。周报不会自动调整目标或计划。"
       >
+        {w.pendingDays > 0 && (
+          <div className="chips">
+            <span className="muted">待核对饮食</span>
+            {w.pendingDates.map((day) => (
+              <button
+                key={day}
+                aria-label={day + " 待核对饮食"}
+                onClick={() => go("food/diary/" + day)}
+              >
+                {day.slice(5)}
+              </button>
+            ))}
+          </div>
+        )}
         {w.recordedDays > 0 && (
           <div className="week-averages">
             {["protein", "fiber", "sodium"].map((key) => {

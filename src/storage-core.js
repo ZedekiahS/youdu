@@ -3,6 +3,7 @@ import { batchReservations, portionTotal, recoverRoundedPortions } from "./batch
 import { pauseSession } from "./follow-clock.js";
 import { reportCrc32 } from "./report-files.js";
 import { recoverDuplicates } from "./recovered-records.js";
+import { recoverMissingReports } from "./report-management.js";
 export const SCHEMA_VERSION = 2;
 const lists = [
   "batchAdjustments",
@@ -108,6 +109,7 @@ export function migrateState(input, id = "legacy-local", route) {
   s.settings.sync = false;
   for (const k of owned) for (const r of s[k] || []) r.ownerId ||= s.profileId;
   recoverDuplicates(s);
+  recoverMissingReports(s);
   return s;
 }
 export function profileSnapshot(s) {
@@ -123,10 +125,12 @@ export function profileSnapshot(s) {
 export function backupSnapshot(state) {
   const copy = profileSnapshot(state);
   recoverDuplicates(copy);
+  recoverMissingReports(copy);
   delete copy.recipeEdits;
   delete copy.syncEdits;
   delete copy.syncPendingUploads;
   delete copy.syncReceivedAt;
+  delete copy.reportsDeferred;
   for (const d of Object.values(copy.cookingDrafts || {})) pauseSession(d);
   const profiles = [state, ...Object.values(state.otherProfiles || {})];
   for (const b of copy.batches) {
@@ -235,7 +239,6 @@ export function validateBackup(input) {
   const ids = new Set(input.files.map((f) => f.id));
   if (ids.size !== input.files.length) throw Error("文件重复");
   if (s.reports.some((r) => !ids.has(r.id))) throw Error("备份缺少报告原件");
-  if (s.indicators.some((i) => !reports.has(i.reportId))) throw Error("指标没有对应报告");
   delete s.otherProfiles;
   return { state: s, files: input.files };
 }
@@ -246,6 +249,7 @@ export function asNewProfile(backup, newId, makeId) {
   delete s.reportDeletions;
   delete s.lastSyncAt;
   delete s.syncReceivedAt;
+  delete s.reportsDeferred;
   delete s.syncBase;
   delete s.waterCorrected;
   delete s.syncStamps;

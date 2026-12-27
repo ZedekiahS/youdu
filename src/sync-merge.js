@@ -1,7 +1,7 @@
 // Record-level merge for LAN sync between two copies of the same profile.
 //
 // Every local save stamps what changed (stampChanges): records get `syncAt`,
-// keyed values (water, moods, …) and whole values (profile, settings, …) get an
+// keyed values (water, profile fields, …) and whole values (settings, …) get an
 // entry in `syncStamps`, and records that disappear without a recoverable copy
 // (for example a permanently deleted report) leave a tombstone. Merging then
 // keeps, for each record or value, the side changed most recently. Soft-deleted
@@ -18,6 +18,8 @@ import {
   stampOf,
 } from "./recovered-records.js";
 import { workoutComplete } from "./workflows.js";
+import { reviewReports } from "./report-conflicts.js";
+import { recoverMissingReports } from "./report-management.js";
 
 export const SYNC_LISTS = [
   "batchAdjustments",
@@ -48,7 +50,23 @@ export const SYNC_MAPS = [
   "ingredientChecks",
 ];
 const recipeLists = ["saved", "shopping"];
-export const SYNC_VALUES = ["profile", "settings", "sharedRecipes", "recordingMode"];
+export const SYNC_VALUES = ["settings", "sharedRecipes", "recordingMode"];
+export const profileFields = {
+  name: "姓名",
+  height: "身高（厘米）",
+  preference: "饮食偏好",
+  constraints: "限制",
+  goal: "目标",
+  targetWeight: "目标体重（千克）",
+  kcal: "能量目标（千卡）",
+  proteinTarget: "蛋白质目标（克）",
+  fiberTarget: "膳食纤维目标（克）",
+  sodiumLimit: "钠上限（毫克）",
+  sex: "性别",
+  birthYear: "出生年份",
+  activity: "活动水平",
+};
+const profileValue = (profile, field) => profile?.[field] ?? "";
 // Snapshots never change after a record is made, so comparing without them is
 // enough and much cheaper on long diaries.
 const sig = (v) =>
@@ -59,6 +77,8 @@ const reviewedValue = (v) =>
   JSON.stringify(v, (k, x) => (["syncAt", "updatedAt", "corrections"].includes(k) ? undefined : x));
 const key = (kind, id) => kind + ":" + id;
 const reviewable = new Set([
+  "profile",
+  "waterTotal",
   "weights",
   "measurements",
   "meals",
@@ -86,11 +106,12 @@ function stampProfile(prev, next, now) {
     next.syncEdits ||= {};
     next.syncEdits[k] = { from: prev.syncEdits?.[k]?.from ?? from, at };
   }
-  const bury = (kind, id) => {
-    if (!tombstones.some((t) => t.kind === kind && t.id === id)) {
-      tombstones.push({ kind, id, at: now });
-      changed = true;
-    }
+  const bury = (kind, id, from) => {
+    const index = tombstones.findIndex((t) => t.kind === kind && t.id === id);
+    const tomb = { kind, id, at: nextChangeTime(now, from, tombstones[index]?.at || "") };
+    if (kind === "indicators") tomb.from = from;
+    tombstones[index < 0 ? tombstones.length : index] = tomb;
+    changed = true;
   };
   const softDeleted = deletedByKey(next);
   const previouslyDeleted = deletedByKey(prev);
@@ -111,13 +132,14 @@ function stampProfile(prev, next, now) {
     for (const [id, old] of before) {
       const deleted = softDeleted.get(key(kind, id));
       if (deleted) deleted.deletedAt = nextChangeTime(deleted.deletedAt || now, stampOf(old));
-      else bury(kind, id);
+      else bury(kind, id, stampOf(old));
     }
   }
   const live = new Set(SYNC_LISTS.flatMap((k) => (next[k] || []).map((r) => key(k, r.id))));
   for (const d of prev.deletedRecords || []) {
     const k = key(d.kind, d.record?.id);
-    if (!softDeleted.has(k) && !live.has(k)) bury(d.kind, d.record?.id);
+    if (!softDeleted.has(k) && !live.has(k))
+      bury(d.kind, d.record?.id, d.deletedAt || stampOf(d.record));
   }
   for (const m of SYNC_MAPS) {
     const a = prev[m] || {},
@@ -129,6 +151,10 @@ function stampProfile(prev, next, now) {
         const prior = stamps[tag] || "";
         // Older clients saved a boolean and sent the water timestamp. Freeze
         // that original stamp before the first new addition changes it.
+        const newTotal =
+          m === "water" &&
+          next.waterCorrected?.[k] &&
+          prev.waterCorrected?.[k] !== next.waterCorrected[k];
         if (
           m === "water" &&
           prior &&
@@ -137,6 +163,13 @@ function stampProfile(prev, next, now) {
         )
           next.waterCorrected[k] = prior;
         stamps[tag] = prior ? nextChangeTime(now, prior) : now;
+        // A total correction changes the baseline. Keep its own revision
+        // after the upload receipt clears the local pending marker.
+        if (newTotal) {
+          const total = key("waterTotal", k);
+          trackEdit("waterTotal", k, stamps[total] || "", stamps[tag]);
+          stamps[total] = stamps[tag];
+        }
         if (k in b && (k in a || m === "recipeDrafts" || m === "shoppingServings"))
           trackEdit(m, k, prior, stamps[tag]);
         changed = true;
@@ -151,6 +184,14 @@ function stampProfile(prev, next, now) {
       stamps[key(kind, id)] = now;
       changed = true;
     }
+  }
+  for (const field of Object.keys(profileFields)) {
+    if (profileValue(prev.profile, field) === profileValue(next.profile, field)) continue;
+    const tag = key("profile", field);
+    const prior = stamps[tag] || stamps.profile || "";
+    stamps[tag] = nextChangeTime(now, prior);
+    trackEdit("profile", field, prior, stamps[tag]);
+    changed = true;
   }
   for (const v of SYNC_VALUES)
     if (prev[v] !== next[v] && sig(prev[v]) !== sig(next[v])) {
@@ -194,13 +235,16 @@ export function mergeProfiles(
   now = new Date().toISOString(),
   family = [],
   choices = new Map(),
-  { reviewWeights = false } = {},
+  { reviewWeights = false, reviewWater = false } = {},
 ) {
   if (local.profileId !== remote.profileId) throw Error("不是同一个档案，不能合并");
   const out = structuredClone(local),
     theirs = structuredClone(remote);
   recoverDuplicates(out);
   recoverDuplicates(theirs);
+  recoverMissingReports(out);
+  recoverMissingReports(theirs);
+  const holdReports = reviewReports(out, theirs, choices, now);
   const counts = { added: 0, updated: 0, removed: 0 };
   const decisions = [];
   // A choice only applies to the two versions the person actually reviewed.
@@ -271,6 +315,15 @@ export function mergeProfiles(
       if (best.live && ours.has(id) && their.has(id)) {
         const a = ours.get(id),
           b = their.get(id);
+        if (
+          kind === "plans" &&
+          a.type === "workout" &&
+          b.type === "workout" &&
+          (a.revision || 0) !== (b.revision || 0)
+        ) {
+          const mine = (a.revision || 0) > (b.revision || 0);
+          best = { live: mine ? a : b, mine };
+        }
         if (kind === "workouts" && !reviewedSessions.has(id) && separateFinishes(a, b)) {
           list.push(a, b);
           continue;
@@ -379,6 +432,22 @@ export function mergeProfiles(
     }
   }
   const fromThem = new Set();
+  for (const field of Object.keys(profileFields)) {
+    const tag = key("profile", field),
+      mine = profileValue(out.profile, field),
+      other = profileValue(theirs.profile, field),
+      a = ourStamps[tag] || ourStamps.profile || "",
+      b = theirStamps[tag] || theirStamps.profile || "";
+    const decision = chooseEdit("profile", field, mine, other, a, b);
+    if (decision ? !decision.mine : b > a) {
+      if (mine !== other) counts.updated++;
+      if (field in theirs.profile) out.profile[field] = theirs.profile[field];
+      else delete out.profile[field];
+    }
+    // Older versions stamped the entire form. Remember which version each
+    // individual field inherited before accepting any newer form stamp.
+    if (a || b || decision) ourStamps[tag] = decision?.at || (b > a ? b : a);
+  }
   for (const m of SYNC_MAPS) {
     out[m] ||= {};
     const their = theirs[m] || {};
@@ -403,11 +472,6 @@ export function mergeProfiles(
       }
     }
   }
-  if (decisions.length) {
-    const error = Error("两端对同一项有不同记录，请选择要保留的内容。两边资料都未改动。");
-    error.recordConflicts = decisions;
-    throw error;
-  }
   const byPlan = new Map(
     out.workouts.filter((w) => w.planId && w.prescription).map((w) => [w.planId, w]),
   );
@@ -419,12 +483,11 @@ export function mergeProfiles(
   }
   // Water is usually added in steps, so two devices adding 100 and 200 ml must
   // both count. Each side is compared with the amount in the computer's copy it
-  // last took in (syncBase): both changes are kept. A day whose total was
-  // corrected on either side since then is not added up; the newer entry wins.
+  // last took in (syncBase). A correction replaces the shared amount exactly
+  // once. A later addition on the other copy contributes only its increment.
   const agreed = local.syncBase?.water || {},
     ourWater = local.water || {},
-    theirWater = theirs.water || {},
-    corrected = { ...(theirs.waterCorrected || {}), ...(local.waterCorrected || {}) };
+    theirWater = theirs.water || {};
   // Before syncBase existed, synchronized profiles stored totals and per-day
   // change stamps. Keep the keyed merge above on their first upgrade.
   const legacyTotals = !local.syncBase?.water && (local.lastSyncAt || remote.lastSyncAt);
@@ -444,18 +507,62 @@ export function mergeProfiles(
       ourStamps["water:" + date] === theirStamps["water:" + date]
     )
       continue;
-    const value =
-      mine !== was && other !== was
-        ? corrected[date]
-          ? newer("water:" + date)
-            ? other
-            : mine
-          : Math.max(0, mine + other - was)
-        : mine !== was
-          ? mine
-          : other;
+    const stamp = key("water", date),
+      total = key("waterTotal", date);
+    const ours = ourStamps[total] || (local.waterCorrected?.[date] && ourStamps[stamp]) || "",
+      their = theirStamps[total] || (theirs.waterCorrected?.[date] && theirStamps[stamp]) || "";
+    if (their || ours) ourStamps[total] = their > ours ? their : ours;
+    let value = mine !== was ? mine : other;
+    if (mine !== was && other !== was) {
+      const correctedHere = !!local.waterCorrected?.[date],
+        correctedThere = !!their && their !== (local.syncEdits?.[total]?.from ?? ours);
+      const sum = Math.max(0, mine + other - was);
+      const twoTotals = correctedHere && correctedThere;
+      const correction = correctedHere ? mine : other;
+      const uncertain = correctedHere
+        ? (theirStamps[stamp] || "") <= ours
+        : correctedThere && (ourStamps[stamp] || "") <= their;
+      if (twoTotals && mine === other) value = mine;
+      else if (reviewWater && (twoTotals || uncertain)) {
+        const choiceKey = JSON.stringify([
+          total,
+          was,
+          mine,
+          other,
+          ourStamps[stamp],
+          theirStamps[stamp],
+        ]);
+        const options = [
+          { value: "local", label: "本机 " + mine + " 毫升" },
+          { value: "remote", label: "同步副本 " + other + " 毫升" },
+        ];
+        if (!twoTotals && sum !== mine && sum !== other)
+          options.unshift({ value: "sum", label: "在更正总量上另计新增饮水，共 " + sum + " 毫升" });
+        const choice = choices.get(choiceKey);
+        if (!options.some((o) => o.value === choice))
+          decisions.push({
+            key: choiceKey,
+            kind: "water",
+            title: date + " 饮水 · 上次 " + was + " 毫升",
+            options,
+          });
+        else {
+          value = choice === "sum" ? sum : choice === "local" ? mine : other;
+          const at = nextChangeTime(now, ourStamps[stamp] || "", theirStamps[stamp] || "");
+          ourStamps[stamp] = ourStamps[total] = at;
+          out.waterCorrected = { ...out.waterCorrected, [date]: at };
+          out.syncEdits = { ...out.syncEdits, [total]: { from: their, at } };
+        }
+      } else if (twoTotals) value = their > ours ? other : mine;
+      else value = uncertain ? correction : sum;
+    }
     if (value) out.water[date] = value;
     else delete out.water[date];
+  }
+  if (decisions.length) {
+    const error = Error("两端对同一项有不同记录，请选择要保留的内容。两边资料都未改动。");
+    error.recordConflicts = decisions;
+    throw error;
   }
   const theirBatches = new Map((theirs.batches || []).map((b) => [b.id, b])),
     ourBatches = new Map((local.batches || []).map((b) => [b.id, b]));
@@ -493,10 +600,7 @@ export function mergeProfiles(
   out.syncBase = { water: { ...(theirs.water || {}) } };
   out.syncReceivedAt = now;
   validateProfileRecords(out);
-  const reportIds = new Set(out.reports.map((r) => r.id));
-  if (out.indicators.some((i) => !reportIds.has(i.reportId)))
-    throw Error("两边的报告与指标对应不上，未合并；两台设备的资料都没有改动");
-  return { state: out, counts };
+  return { state: out, counts, holdReports };
 }
 
 // After the computer confirmed it stored `water` for this profile: that copy is

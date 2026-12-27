@@ -39,10 +39,37 @@ import {
   repeatWorkout,
   exerciseProgress,
   sessionPrescription,
+  trainingMinutes,
   finishTraining,
   toggleTrainingSet,
   adjustmentLabel,
 } from "./workflows";
+
+function ResumeActions({ session, update, go }) {
+  function open(timed) {
+    if (
+      update((s) => {
+        if (timed) resumeSession(s.activeWorkout);
+        else {
+          pauseSession(s.activeWorkout);
+          delete s.activeWorkout.follow;
+        }
+      })
+    )
+      go("session");
+  }
+  return (
+    <>
+      <Btn onClick={() => open(true)}>
+        <Play size={17} weight="fill" />
+        继续计时训练
+      </Btn>
+      <Btn kind="secondary" onClick={() => open(false)}>
+        {session.follow ? "结束跟练，只核对组次" : "只核对组次"}
+      </Btn>
+    </>
+  );
+}
 
 function RepeatButton({ record, update, go, notify }) {
   return (
@@ -126,11 +153,9 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                   {current.pausedAt ? "已暂停" : "进行中"} · 已完成 {current.checked.length} /{" "}
                   {sessionPrescription(current).reduce((n, move) => n + move.sets, 0)} 组
                 </p>
+                {current.formerPlanId && <p>原安排已变更，本次训练将单独保存。</p>}
               </div>
-              <Btn onClick={() => go("session")}>
-                <Play size={17} weight="fill" />
-                继续本次训练
-              </Btn>
+              <ResumeActions session={current} update={update} go={go} />
             </section>
           )}
           {plans.map((plan) => {
@@ -274,6 +299,7 @@ export function WorkoutPage({ state, go, open, update, notify }) {
                       w.moves && <p>{w.moves.map((id) => exerciseById[id].name).join("、")}</p>
                     )}
                     {!!w.targetMinutes && <small>开始时安排：{w.targetMinutes} 分钟</small>}
+                    {w.formerPlanId && <p>原安排已变更，本次训练已单独保存。</p>}
                     {progress.history.get(w.id).map(({ exerciseId, prev, diff }) => (
                       <p className="muted" key={exerciseId}>
                         {exerciseById[exerciseId]?.name} · 上次 {prev.sets} 组共 {prev.reps}{" "}
@@ -370,7 +396,13 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
           <TrainingMoves moves={training.moves} planId={plan?.id || "template"} go={go} />
         )}
         <div className="workflow-actions">
-          {structured ? (
+          {structured &&
+          state.activeWorkout &&
+          (template
+            ? !state.activeWorkout.planId && !state.activeWorkout.formerPlanId
+            : state.activeWorkout.planId === plan.id) ? (
+            <ResumeActions session={state.activeWorkout} update={update} go={go} />
+          ) : structured ? (
             <Btn
               disabled={
                 !!plan && (plan.date !== TODAY || plan.done || plan.skipped || records.length > 0)
@@ -378,9 +410,7 @@ export function WorkoutPlanPage({ state, go, route, update, open, notify }) {
               onClick={start}
             >
               <Play size={18} />
-              {state.activeWorkout?.planId === plan?.id && state.activeWorkout
-                ? "继续本次训练"
-                : "开始这次训练"}
+              开始这次训练
             </Btn>
           ) : (
             <Btn
@@ -487,7 +517,7 @@ export function SessionPage({ state, go, update, notify }) {
       })
     )
       return;
-    notify("已保存实际训练及对应安排的进度");
+    notify(session.planId ? "已保存实际训练及对应安排的进度" : "已保存本次训练");
     go("workout");
   };
   return (
@@ -501,6 +531,9 @@ export function SessionPage({ state, go, update, notify }) {
         <ArrowLeft />
         暂时离开，暂停并保留进度
       </button>
+      {session.formerPlanId && (
+        <Note>原安排已变更，本次训练按开始日期单独保存，不计入新安排。</Note>
+      )}
       <div className="page-heading">
         <div>
           <div className="eyebrow">{session.title || "居家基础练习"} · 开始时的安排</div>
@@ -673,7 +706,13 @@ export function SessionPage({ state, go, update, notify }) {
         <form id="session-sets" className="session-bottom" onSubmit={(e) => e.preventDefault()}>
           <span>
             <Clock size={18} />
-            {rest ? `休息计时 ${rest} 秒` : "按自己的节奏休息"}
+            <span>
+              {session.pausedAt ? "已暂停 · " : ""}
+              {session.checked.length
+                ? `保存计入 ${trainingMinutes(session, now)} 分钟 · ${session.checked.length} 组`
+                : "还没有记录组次"}
+              {rest > 0 && ` · 休息计时 ${rest} 秒`}
+            </span>
           </span>
           <Btn
             type="button"

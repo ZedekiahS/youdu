@@ -72,12 +72,14 @@ function summarize(state, start, today, lookup, changes) {
   const comparable = counted.filter((d) => d.complete && d.n.kcal != null && d.targets.kcal);
   const kcalReference = referenceRange(counted, "kcal");
   const water = days.map((d) => state.water?.[d]).filter((v) => v > 0);
+  const pendingDates = perDay.filter((d) => d.pending).map((d) => d.date);
   return {
     start,
     end: addDays(start, 6),
     daysElapsed: days.length,
     recordedDays: counted.length,
-    pendingDays: perDay.filter((d) => d.pending).length,
+    pendingDays: pendingDates.length,
+    pendingDates,
     // Days with only entries still waiting for a matching food and amount.
     pendingOnlyDays: perDay.filter((d) => d.pending && !d.recorded).length,
     completeDays: perDay.filter((d) => d.recorded && d.complete).length,

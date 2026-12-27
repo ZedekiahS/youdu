@@ -1,3 +1,6 @@
+import { localDate } from "./day-clock.js";
+import { validDate } from "./validate-profile.js";
+
 // Preparation progress and shopping checks belong to the current local profile.
 export function recipeAmounts(recipe, draft = recipe) {
   // Personal recipes already store the amount for the whole dish. Keep the
@@ -18,6 +21,33 @@ export function finishCooking(state, recipeId, batch) {
   if (!state.batches.some((b) => b.id === batch.id)) state.batches.push(batch);
   if (state.cookingDrafts) delete state.cookingDrafts[recipeId];
   if (state.ingredientChecks) delete state.ingredientChecks[recipeId];
+}
+
+export const validCookedWeight = (grams) =>
+  Number.isFinite(grams) && grams >= 0.1 && grams <= 100000 && Number.isInteger(grams * 10);
+
+export function canSupplementBatch(state, batch) {
+  if (!batch || batch.ownerId !== state.profileId || batch.cookedGrams) return false;
+  // Some old shared copies only identified the cook on the allocation.
+  const shared = (m) => m.batchId === batch.id && m.recordedBy && m.recordedBy !== state.profileId;
+  return (
+    !state.meals.some(shared) &&
+    !state.deletedRecords.some((d) => d.kind === "meals" && shared(d.record))
+  );
+}
+
+// Earlier versions could lose the entered date and weight when resuming.
+// Adding the whole weight changes the unit we can show, never the shares used.
+export function supplementBatch(state, id, date, grams) {
+  const batch = state.batches.find((b) => b.id === id);
+  if (!canSupplementBatch(state, batch)) throw Error("只能补录自己尚未填写熟重的制作记录");
+  if (!validDate(date) || date > batch.date || date > localDate())
+    throw Error("补录日期不能晚于原制作日期或今天");
+  if (grams != null && !validCookedWeight(grams))
+    throw Error("请输入 0.1 到 100000 克，最多一位小数");
+  if (date === batch.date && grams == null) throw Error("请补录熟重或更早的制作日期");
+  batch.date = date;
+  if (grams != null) batch.cookedGrams = grams;
 }
 export function shoppingItems(state, recipes) {
   const grouped = {};
